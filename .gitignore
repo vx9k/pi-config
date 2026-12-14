@@ -1,0 +1,21 @@
+# --- credenciales ---
+auth.json
+**/auth*.json
+*.key
+*.pem
+.env
+.env.*
+
+**/sessions/
+
+agent/git/
+agent/npm/
+**/node_modules/
+
+**/.cache/
+**/*.log
+**/tmp/
+*.swp
+*~
+agent/models-store.json
+agent/models-store.json

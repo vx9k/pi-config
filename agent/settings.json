@@ -1,0 +1,16 @@
+{
+  "lastChangelogVersion": "1.10.0",
+  "showHardwareCursor": true,
+  "terminal": {
+    "clearOnShrink": true,
+    "showTerminalProgress": true
+  },
+  "markdown": {
+    "mermaid": "streaming"
+  },
+  "defaultProjectTrust": "ask",
+  "doubleEscapeAction": "tree",
+  "treeFilterMode": "default",
+  "tuiMode": "fullscreen",
+  "theme": "system/system"
+}
