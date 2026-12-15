@@ -1,0 +1,13 @@
+{
+  "name": "pi-lsp-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sandboxed multi-language LSP extension for pi.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

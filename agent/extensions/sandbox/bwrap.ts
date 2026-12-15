@@ -80,7 +80,7 @@ export interface MaskEntry {
   kind: "file" | "dir";
 }
 
-export interface BashSandboxArgsOptions {
+export interface SandboxCommandArgsOptions {
   workspace: string;
   cwd: string;
   home: string;
@@ -90,10 +90,15 @@ export interface BashSandboxArgsOptions {
   extraWritable: readonly string[];
   masks: readonly MaskEntry[];
   env: readonly (readonly [string, string])[];
+  argv: readonly string[];
+  hostname?: string;
+}
+
+export interface BashSandboxArgsOptions extends Omit<SandboxCommandArgsOptions, "argv" | "hostname"> {
   command: string;
 }
 
-export function buildBashSandboxArgs(options: BashSandboxArgsOptions): string[] {
+export function buildSandboxCommandArgs(options: SandboxCommandArgsOptions): string[] {
   const args: string[] = [
     "--die-with-parent",
     "--clearenv",
@@ -106,7 +111,7 @@ export function buildBashSandboxArgs(options: BashSandboxArgsOptions): string[] 
     "--cap-drop",
     "ALL",
     "--hostname",
-    "pi-tool",
+    options.hostname ?? "pi-tool",
     "--ro-bind",
     "/nix",
     "/nix",
@@ -116,6 +121,9 @@ export function buildBashSandboxArgs(options: BashSandboxArgsOptions): string[] 
   );
   for (const p of ["/bin", "/usr", "/lib64", "/sys", "/run/current-system", "/run/wrappers"]) {
     args.push("--ro-bind-try", p, p);
+  }
+  if (options.network) {
+    for (const p of ["/run/systemd/resolve", "/run/nscd"]) args.push("--ro-bind-try", p, p);
   }
   args.push(
     "--dev",
@@ -147,6 +155,13 @@ export function buildBashSandboxArgs(options: BashSandboxArgsOptions): string[] 
     else args.push("--ro-bind", "/dev/null", mask.path);
   }
   for (const [name, value] of options.env) args.push("--setenv", name, value);
-  args.push("--chdir", resolve(options.cwd), "--", "/run/current-system/sw/bin/bash", "-c", options.command);
+  args.push("--chdir", resolve(options.cwd), "--", ...options.argv);
   return args;
+}
+
+export function buildBashSandboxArgs(options: BashSandboxArgsOptions): string[] {
+  return buildSandboxCommandArgs({
+    ...options,
+    argv: ["/run/current-system/sw/bin/bash", "-c", options.command],
+  });
 }

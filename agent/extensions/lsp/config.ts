@@ -1,0 +1,383 @@
+// config.ts — LSP server presets and config loading (pure Node).
+import { readFileSync } from "node:fs";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+
+export interface LspServerConfig {
+  id: string;
+  language: string;
+  extensions: string[];
+  markers: string[];
+  command: string;
+  fallbackCommands: string[];
+  args: string[];
+  enabled: boolean;
+  network: boolean;
+  sandbox: boolean;
+  env: Record<string, string>;
+  extraReadOnly: string[];
+  extraWritable: string[];
+  initializationOptions?: Record<string, unknown>;
+}
+
+export interface LspConfig {
+  enabled: boolean;
+  autoDiscover: boolean;
+  timeoutSec: number;
+  diagnosticsWaitMs: number;
+  servers: LspServerConfig[];
+}
+
+export const DEFAULT_LSP_SERVERS: LspServerConfig[] = [
+  {
+    id: "clangd",
+    language: "cpp",
+    extensions: [".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"],
+    markers: ["compile_commands.json", ".clangd", "CMakeLists.txt", "meson.build", "Makefile"],
+    command: "clangd",
+    fallbackCommands: [],
+    args: ["--background-index"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "rust-analyzer",
+    language: "rust",
+    extensions: [".rs"],
+    markers: ["Cargo.toml"],
+    command: "rust-analyzer",
+    fallbackCommands: [],
+    args: [],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "python",
+    language: "python",
+    extensions: [".py", ".pyi"],
+    markers: ["pyproject.toml", "pyrightconfig.json", "setup.py", "setup.cfg", "requirements.txt"],
+    command: "pyright-langserver",
+    fallbackCommands: ["basedpyright-langserver"],
+    args: ["--stdio"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "typescript",
+    language: "typescript",
+    extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+    markers: ["package.json", "tsconfig.json", "jsconfig.json", "deno.json"],
+    command: "typescript-language-server",
+    fallbackCommands: [],
+    args: ["--stdio"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "css",
+    language: "css",
+    extensions: [".css", ".scss", ".less"],
+    markers: ["package.json"],
+    command: "vscode-css-language-server",
+    fallbackCommands: [],
+    args: ["--stdio"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "html",
+    language: "html",
+    extensions: [".html", ".htm"],
+    markers: ["package.json"],
+    command: "vscode-html-language-server",
+    fallbackCommands: [],
+    args: ["--stdio"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "markdown",
+    language: "markdown",
+    extensions: [".md", ".markdown"],
+    markers: [".marksman.toml", ".obsidian"],
+    command: "marksman",
+    fallbackCommands: [],
+    args: ["server"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "bash",
+    language: "shellscript",
+    extensions: [".sh", ".bash", ".zsh"],
+    markers: [".shellcheckrc", "shellcheck.json"],
+    command: "bash-language-server",
+    fallbackCommands: [],
+    args: ["start"],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+  {
+    id: "nix",
+    language: "nix",
+    extensions: [".nix"],
+    markers: ["flake.nix", "default.nix", "shell.nix"],
+    command: "nixd",
+    fallbackCommands: ["nil"],
+    args: [],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: [],
+    extraWritable: [],
+  },
+];
+
+export const DEFAULT_LSP_CONFIG: LspConfig = {
+  enabled: true,
+  autoDiscover: true,
+  timeoutSec: 20,
+  diagnosticsWaitMs: 1200,
+  servers: DEFAULT_LSP_SERVERS,
+};
+
+export function lspConfigPath(agentDir: string): string {
+  return join(agentDir, "lsp.json");
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function cloneServer(s: LspServerConfig): LspServerConfig {
+  return {
+    ...s,
+    extensions: [...s.extensions],
+    markers: [...s.markers],
+    fallbackCommands: [...s.fallbackCommands],
+    args: [...s.args],
+    env: { ...s.env },
+    extraReadOnly: [...s.extraReadOnly],
+    extraWritable: [...s.extraWritable],
+    ...(s.initializationOptions ? { initializationOptions: { ...s.initializationOptions } } : {}),
+  };
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function stringValue(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function stringArray(value: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  return value.filter((x): x is string => typeof x === "string");
+}
+
+function stringRecord(value: unknown, fallback: Record<string, string>): Record<string, string> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return { ...fallback };
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}
+
+function mergeServer(base: LspServerConfig | undefined, id: string, raw: unknown): LspServerConfig {
+  const r = asRecord(raw);
+  const defaults = base
+    ? cloneServer(base)
+    : {
+        id,
+        language: id,
+        extensions: [`.${id}`],
+        markers: [],
+        command: id,
+        fallbackCommands: [],
+        args: [],
+        enabled: true,
+        network: false,
+        sandbox: true,
+        env: {},
+        extraReadOnly: [],
+        extraWritable: [],
+      };
+  return {
+    id,
+    language: stringValue(r.language, defaults.language),
+    extensions: stringArray(r.extensions, defaults.extensions).map((e) =>
+      e.startsWith(".") ? e.toLowerCase() : `.${e.toLowerCase()}`,
+    ),
+    markers: stringArray(r.markers, defaults.markers),
+    command: stringValue(r.command, defaults.command),
+    fallbackCommands: stringArray(r.fallbackCommands, defaults.fallbackCommands),
+    args: stringArray(r.args, defaults.args),
+    enabled: bool(r.enabled, defaults.enabled),
+    network: bool(r.network, defaults.network),
+    sandbox: bool(r.sandbox, defaults.sandbox),
+    env: stringRecord(r.env, defaults.env),
+    extraReadOnly: stringArray(r.extraReadOnly, defaults.extraReadOnly),
+    extraWritable: stringArray(r.extraWritable, defaults.extraWritable),
+    ...(r.initializationOptions && typeof r.initializationOptions === "object" && !Array.isArray(r.initializationOptions)
+      ? { initializationOptions: { ...(r.initializationOptions as Record<string, unknown>) } }
+      : defaults.initializationOptions
+        ? { initializationOptions: { ...defaults.initializationOptions } }
+        : {}),
+  };
+}
+
+export function parseLspConfig(raw: unknown): LspConfig {
+  const root = asRecord(raw);
+  const servers = DEFAULT_LSP_SERVERS.map(cloneServer);
+  const override = root.servers;
+  if (Array.isArray(override)) {
+    // Array form replaces/adds server entries by id.
+    const map = new Map(servers.map((s) => [s.id, s]));
+    for (const entry of override) {
+      const r = asRecord(entry);
+      const id = typeof r.id === "string" && r.id.trim() !== "" ? r.id.trim() : undefined;
+      if (!id) continue;
+      map.set(id, mergeServer(map.get(id), id, r));
+    }
+    return finalize(root, [...map.values()]);
+  }
+  if (override && typeof override === "object") {
+    const map = new Map(servers.map((s) => [s.id, s]));
+    for (const [id, entry] of Object.entries(override as Record<string, unknown>)) {
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) continue;
+      map.set(id, mergeServer(map.get(id), id, entry));
+    }
+    return finalize(root, [...map.values()]);
+  }
+  return finalize(root, servers);
+}
+
+function finalize(root: Record<string, unknown>, servers: LspServerConfig[]): LspConfig {
+  const clamp = (v: unknown, fallback: number, min: number, max: number): number =>
+    typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+  return {
+    enabled: bool(root.enabled, DEFAULT_LSP_CONFIG.enabled),
+    autoDiscover: bool(root.autoDiscover, DEFAULT_LSP_CONFIG.autoDiscover),
+    timeoutSec: clamp(root.timeoutSec, DEFAULT_LSP_CONFIG.timeoutSec, 1, 300),
+    diagnosticsWaitMs: clamp(root.diagnosticsWaitMs, DEFAULT_LSP_CONFIG.diagnosticsWaitMs, 0, 30000),
+    servers,
+  };
+}
+
+export function loadLspConfig(agentDir: string): LspConfig {
+  try {
+    return parseLspConfig(JSON.parse(readFileSync(lspConfigPath(agentDir), "utf8")));
+  } catch {
+    return parseLspConfig(undefined);
+  }
+}
+
+const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+  ".c": "c",
+  ".h": "c",
+  ".cc": "cpp",
+  ".cpp": "cpp",
+  ".cxx": "cpp",
+  ".hh": "cpp",
+  ".hpp": "cpp",
+  ".hxx": "cpp",
+  ".rs": "rust",
+  ".py": "python",
+  ".pyi": "python",
+  ".ts": "typescript",
+  ".mts": "typescript",
+  ".cts": "typescript",
+  ".tsx": "typescriptreact",
+  ".js": "javascript",
+  ".mjs": "javascript",
+  ".cjs": "javascript",
+  ".jsx": "javascriptreact",
+  ".css": "css",
+  ".scss": "scss",
+  ".less": "less",
+  ".html": "html",
+  ".htm": "html",
+  ".md": "markdown",
+  ".markdown": "markdown",
+  ".sh": "shellscript",
+  ".bash": "shellscript",
+  ".zsh": "shellscript",
+  ".nix": "nix",
+};
+
+export function languageIdForPath(path: string, server?: LspServerConfig): string {
+  const ext = extname(path).toLowerCase();
+  return LANGUAGE_BY_EXTENSION[ext] ?? server?.language ?? "plaintext";
+}
+
+export function serverForPath(config: LspConfig, filePath: string): LspServerConfig | undefined {
+  const ext = extname(filePath).toLowerCase();
+  return config.servers.find((s) => s.enabled && s.extensions.includes(ext));
+}
+
+export function serverById(config: LspConfig, id: string): LspServerConfig | undefined {
+  return config.servers.find((s) => s.id === id);
+}
+
+export function isWithinWorkspace(candidate: string, workspace: string): boolean {
+  const rel = relative(resolve(workspace), resolve(candidate));
+  return rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !rel.startsWith(sep));
+}
+
+/** Find the nearest ancestor containing one of the server's root markers. */
+export function findRoot(
+  filePath: string,
+  workspace: string,
+  markers: readonly string[],
+  exists: (path: string) => boolean = () => false,
+): string {
+  const ws = resolve(workspace);
+  let dir = dirname(resolve(filePath));
+  if (!isWithinWorkspace(dir, ws)) return ws;
+  if (markers.length === 0) return ws;
+  while (true) {
+    for (const marker of markers) {
+      if (exists(join(dir, marker))) return dir;
+    }
+    if (dir === ws) return ws;
+    const parent = dirname(dir);
+    if (parent === dir || !isWithinWorkspace(parent, ws)) return ws;
+    dir = parent;
+  }
+}

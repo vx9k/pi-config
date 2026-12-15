@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "autoDiscover": true,
+  "timeoutSec": 20,
+  "diagnosticsWaitMs": 1200,
+  "servers": {}
+}

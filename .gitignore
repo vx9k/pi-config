@@ -21,3 +21,6 @@ agent/models-store.json
 
 # --- extension runtime state ---
 agent/memory/
+agent/mcp-auth.json
+agent/mcp.log
+agent/mcp.log.*

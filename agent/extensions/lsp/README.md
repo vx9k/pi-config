@@ -1,0 +1,93 @@
+# LSP extension
+
+Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes diagnostics, hover, definition, references, document/workspace symbols, rename, code actions, formatting and completion for the workspace.
+
+## Supported languages (auto-detected presets)
+
+| Language | Files | Default server | Markers |
+|---|---|---|---|
+| C/C++ | `.c .h .cc .cpp .cxx .hh .hpp .hxx` | `clangd` | `compile_commands.json`, `.clangd`, `CMakeLists.txt`, `meson.build`, `Makefile` |
+| Rust | `.rs` | `rust-analyzer` | `Cargo.toml` |
+| Python | `.py .pyi` | `pyright-langserver` (fallback `basedpyright-langserver`) | `pyproject.toml`, `pyrightconfig.json`, `setup.py`, `setup.cfg`, `requirements.txt` |
+| JS/TS | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `typescript-language-server` | `package.json`, `tsconfig.json`, `jsconfig.json`, `deno.json` |
+| CSS | `.css .scss .less` | `vscode-css-language-server` | `package.json` |
+| HTML | `.html .htm` | `vscode-html-language-server` | `package.json` |
+| Markdown | `.md .markdown` | `marksman` | `.marksman.toml`, `.obsidian` |
+| Bash | `.sh .bash .zsh` | `bash-language-server` | `.shellcheckrc` |
+| Nix | `.nix` | `nixd` (fallback `nil`) | `flake.nix`, `default.nix`, `shell.nix` |
+
+Servers are selected by file extension; the project root is the nearest ancestor containing one of the preset markers (falling back to the workspace). Install server binaries in your NixOS profile (`clangd`, `rust-analyzer`, `pyright`, `typescript-language-server`, `vscode-langservers-extracted`, `marksman`, `bash-language-server`, `nixd`, `nil`). `lsp status` and `/lsp` show which ones are currently available.
+
+## Tool
+
+```text
+lsp action=status
+lsp action=diagnostics path=src/main.ts
+lsp action=hover path=src/main.ts line=12 character=5
+lsp action=definition|references path=src/main.ts line=12 character=5
+lsp action=document_symbols path=src/main.ts
+lsp action=workspace_symbols query=parse [server=typescript]
+lsp action=rename path=src/main.ts line=12 character=5 newName=parseFile
+lsp action=code_actions path=src/main.ts line=12 character=5
+lsp action=format path=src/main.ts [apply=true]
+lsp action=completion path=src/main.ts line=12 character=5
+lsp action=restart [server=typescript]
+```
+
+`line` and `character` are 1-based (defaults 1). Paths are resolved inside the workspace and passed through the sandbox path policy (denied credential paths are blocked). `rename` validates all target paths and applies edits only inside the workspace using `withFileMutationQueue`; `format` applies edits only after the same validation (use `apply=false` to preview).
+
+Command: `/lsp [status|reload|restart [server]]`.
+
+## Sandbox and security
+
+Each language server runs inside `bwrap` via the shared sandbox runtime unless explicitly configured with `sandbox: false`:
+
+- network isolated by default (`network: true` per server opts in)
+- minimal read-only root, private `$HOME`/tmp, cleared environment (`buildSafeEnv`), no capabilities, `--disable-userns`
+- workspace mounted at its real path; configured `extraReadOnly`/`extraWritable` allow caches/registries
+- sensitive paths inside mounted roots (sandbox `files.denyPaths`) masked
+- protocol client only supports file URIs inside the workspace; server-initiated edits are rejected (`workspace/applyEdit` returns not applied); rename/format edits are applied locally after path validation
+- server stderr is captured; shutdown sends `shutdown`/`exit` and kills the process group on `session_shutdown`/`/reload`
+
+## Config
+
+`agent/lsp.json` (optional; defaults used if missing):
+
+```json
+{
+  "enabled": true,
+  "autoDiscover": true,
+  "timeoutSec": 20,
+  "diagnosticsWaitMs": 1200,
+  "servers": {
+    "python": {
+      "command": "basedpyright-langserver",
+      "args": ["--stdio"]
+    },
+    "nix": {
+      "extraReadOnly": ["/nix/var/nix/profiles"],
+      "env": {}
+    },
+    "my-lang": {
+      "language": "mylang",
+      "extensions": [".myl"],
+      "markers": ["myl.toml"],
+      "command": "myl-lsp",
+      "args": ["--stdio"],
+      "sandbox": true,
+      "network": false,
+      "initializationOptions": {}
+    }
+  }
+}
+```
+
+Entries under `servers` override preset fields by id or add new servers. Path fields (`extraReadOnly`, `extraWritable`) support `~`, `$VAR`, and `${VAR}` expansion. Set `enabled: false` to disable the extension or an individual server; `sandbox: true` is the default and recommended.
+
+## Tests
+
+```bash
+cd agent/extensions/lsp && node --test test/*.test.ts
+```
+
+Tests include a mock LSP server exercising framing, diagnostics, hover/definition/references, symbols, rename, formatting, completion and code actions over real stdio without requiring any installed language server.

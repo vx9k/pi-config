@@ -1,0 +1,11 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "description": "GitHub repositories, issues, and pull requests via remote MCP (OAuth). Disabled by default; enable in /mcp and sign in.",
+      "exposure": "deferred",
+      "enabled": false
+    }
+  }
+}

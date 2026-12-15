@@ -28,13 +28,19 @@ agent/extensions/
     index.ts
     config.ts           # config parsing (pure)
     guard.ts            # path policy / symlink escape checks (pure)
-    bwrap.ts            # safe env + bwrap argv builder (pure)
+    bwrap.ts            # safe env + sandbox argv builder (pure)
     test/
     package.json
+  shared/               # shared sandbox runtime for LSP/devtools/MCP-style tools (not auto-discovered)
+  lsp/                  # sandboxed multi-language LSP tool + /lsp command
+  devtools/             # sandboxed git, checks, diagnostics, review/diff tools
+  settings-menu/        # immersive categorized /config TUI menu (pi-tui SettingsList)
   pi-web -> separate git package in settings.json (cached under ignored agent/git/)
 
 agent/bin/
   pi-sandbox            # bubblewrap wrapper for isolated pi runs
+  pi-mcp-sandbox        # bubblewrap wrapper for stdio MCP servers
+  pi-extensions-ci      # auto-discovers/validates every extension
 ```
 
 Keep extension source here. Large projects with a service/NixOS module (like
@@ -55,5 +61,6 @@ cd agent/extensions/context-manager && node --test test/*.test.ts
 
 - `agent/memory/` stores persistent memory notes (`global.json` and one
   `project-*.json` per working directory). It is gitignored.
-- `agent/context-manager.json`, `agent/pretty.json`, and `agent/sandbox.json`
-  hold tunable plugin settings (tracked).
+- `agent/context-manager.json`, `agent/pretty.json`, `agent/sandbox.json`,
+  `agent/lsp.json`, `agent/devtools.json`, and `agent/mcp.json` hold tunable
+  plugin settings (tracked). Runtime MCP auth/logs are ignored.

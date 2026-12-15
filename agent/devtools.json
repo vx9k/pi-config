@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "git": {
+    "enabled": true,
+    "network": false,
+    "timeoutSec": 60,
+    "extraReadOnly": [],
+    "extraWritable": [],
+    "env": {}
+  },
+  "checks": {
+    "enabled": true,
+    "auto": true,
+    "network": false,
+    "timeoutSec": 180,
+    "extraReadOnly": [],
+    "extraWritable": [],
+    "env": {},
+    "commands": {}
+  },
+  "diagnostics": {
+    "enabled": true,
+    "includeLsp": true,
+    "includeChecks": true,
+    "maxItems": 250
+  },
+  "review": {
+    "enabled": true,
+    "maxDiffBytes": 40960
+  }
+}

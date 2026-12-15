@@ -1,0 +1,13 @@
+{
+  "name": "pi-devtools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sandbox-aware git, check runner, diagnostics aggregator, and review/diff tools for pi.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

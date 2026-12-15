@@ -1,0 +1,13 @@
+{
+  "name": "pi-settings-menu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Immersive categorized TUI settings menu for pi.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

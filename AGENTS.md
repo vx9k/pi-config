@@ -30,6 +30,35 @@ Layout:
   `read`/`write`/`edit`/`ls`/`grep`/`find` to workspace/readable roots while
   denying `~/.pi` credentials/sessions. Pure modules: `config.ts`, `guard.ts`,
   `bwrap.ts`. Config: `agent/sandbox.json`.
+- `agent/extensions/shared/sandbox.ts` — shared runtime for all process-spawning
+  extensions: loads `sandbox.json`, builds path policy/masks, finds bwrap,
+  builds command sandbox args, runs captured commands with timeout/abort/output
+  truncation, and spawns long-lived sandboxed processes (LSP). Any new extension
+  that executes commands or starts servers should route through this.
+- `agent/extensions/lsp/` — sandboxed multi-language LSP (`lsp` tool, `/lsp`
+  command). Presets for C/C++/Rust/Python/JS-TS/CSS/HTML/Markdown/Bash/Nix;
+  config overrides/additions in `agent/lsp.json`. Pure modules: `config.ts`,
+  `protocol.ts`, `text.ts`, `format.ts`; client/manager in `client.ts` /
+  `manager.ts`; `/reload`/`session_shutdown` shut down all servers.
+- `agent/extensions/devtools/` — sandboxed `git`, `checks`, `diagnostics`,
+  `review` tools; config in `agent/devtools.json`; pure parsers/config/tests.
+  Diagnostics calls the `lsp` tool via `ctx.executeTool` and parses check
+  output; check detection covers package scripts, Cargo, pytest, Nix flake and
+  Makefile check targets.
+- `agent/extensions/settings-menu/` — `/config` and `/preferences` immersive TUI
+  menu using `pi-tui` `SettingsList` (categories, submenus, search, mouse) with
+  per-option explanations; writes `agent/*.json` via `withFileMutationQueue`.
+  Do not register an extension command named `settings`; Pi reserves `/settings`
+  as a built-in interactive command (conflict is skipped with an issue notice).
+- `agent/bin/pi-mcp-sandbox` — hardened bubblewrap wrapper for stdio MCP
+  servers (workspace rw, private home/tmp, cleared env unless `--env`, optional
+  network, secret masks, refuses `/`/`$HOME`). Curated MCP config in
+  `agent/mcp.json`; OAuth tokens/logs ignored (`agent/mcp-auth.json`,
+  `agent/mcp.log*`).
+- `agent/bin/pi-extensions-ci` — auto-discovers and validates **all** current
+  and future extensions: runs test/*.test.ts, checks bin scripts, validates JSON
+  configs, loads all extensions via RPC, optional typecheck when
+  `PI_TYPECHECK_NODE_MODULES` is set.
 - `agent/bin/pi-sandbox` — bubblewrap wrapper that runs all of pi (tools and
   extensions) inside a filesystem sandbox. Root is read-only, `$HOME` is a
   private tmpfs, workspace + `~/.pi` are rw. Keep its bind paths in sync if
@@ -55,8 +84,17 @@ into docs or tests.
   dependencies are needed; `@earendil-works/*` and `typebox` are host-provided.
 - **Pure modules for tests:** keep logic that does not need pi imports in pure
   modules (`memory.ts`, `prune.ts`, `config.ts`, `animation.ts`, `format.ts`,
-  `preview.ts`, `guard.ts`, `bwrap.ts`). Tests use `node --test test/*.test.ts`
-  (Node 22+ native TS).
+  `preview.ts`, `guard.ts`, `bwrap.ts`, `shared/sandbox.ts`, LSP `protocol`/
+  `format`/`text`, devtools `parsers`/`checks`/`git`, settings `menu.ts`). Tests
+  use `node --test test/*.test.ts` (Node 22+ native TS). Every extension must
+  have tests and is picked up automatically by `agent/bin/pi-extensions-ci`.
+- **Host APIs:** pi 1.10.0 exposes only `@earendil-works/pi-coding-agent`,
+  `@earendil-works/pi-ai`, `@earendil-works/pi-agent-core`,
+  `@earendil-works/pi-tui`, and `typebox` to extensions (chord/pi-telemetry/
+  pi-durable are not in the runtime module map). Use the exposed APIs
+  (`withFileMutationQueue`, `getAgentDir`, `getSettingsListTheme`, pi-tui
+  `SettingsList`/`Container`/`Text`, etc.) and the shared sandbox runtime for
+  all process execution.
 - **Config:** optional JSON in the agent dir loaded via `getAgentDir()` (never
   hardcode `~/.pi/agent`). `config.ts` pattern: defaults + field-by-field
   validation/fallback on missing/malformed files.
@@ -114,6 +152,24 @@ into docs or tests.
   targets. Allowed boundary drafts are validated by pi.
 - File writes in tool/command handlers use `withFileMutationQueue(path, …)`.
 
+## LSP / devtools / settings-menu gotchas
+
+- LSP servers are spawned via `shared/sandbox.ts` (`spawnSandboxedProcess`) and
+  default to `sandbox: true`, `network: false`. Path actions validate with the
+  sandbox policy and restrict LSP files to the workspace; `rename`/`format`
+  edits go through `withFileMutationQueue`; server-initiated edits are rejected.
+- LSP client must respond to server requests (`workspace/configuration`,
+  `workspace/workspaceFolders`, `workspace/applyEdit`, `window/*`) and normalize
+  diagnostics on `textDocument/publishDiagnostics`; shutdown on
+  `session_shutdown` and `/reload`.
+- devtools git path validation uses `resolveWritableDir` so symlink/dangling
+  escapes and denied paths are blocked; reject option-like refs/paths and
+  pathspec magic; `git.network`/`checks.network` default false. Review secret
+  patterns are heuristic only.
+- `settings-menu` uses `SettingsList`’s own mouse support; adjust `event.y` by
+  the header row count before delegating `handleMouse`; render lines within
+  width; save via `withFileMutationQueue` and deep-merge into the latest file.
+
 ## Sandbox gotchas
 
 - Two layers: `pi-sandbox` wraps the whole pi process (filesystem isolation,
@@ -156,21 +212,13 @@ into docs or tests.
 ## Validation workflow
 
 ```bash
-# unit tests
-cd agent/extensions/context-manager && node --test test/*.test.ts
-cd agent/extensions/pretty && node --test test/*.test.ts
-cd agent/extensions/sandbox && node --test test/*.test.ts
+# validate every current and future extension automatically
+cd ~/.pi
+agent/bin/pi-extensions-ci
 
 # strict typecheck without committing node_modules (node_modules is ignored)
-cd ~/.pi
-# (point node_modules at a pi-web checkout's extension/node_modules, or any
-# checkout with @earendil-works/pi-coding-agent, pi-tui, and typebox installed)
-ln -sfn /path/to/pi-web/extension/node_modules node_modules
-./node_modules/.bin/tsc --noEmit --strict --skipLibCheck --target ES2022 \
-  --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions \
-  --erasableSyntaxOnly agent/extensions/pretty/*.ts agent/extensions/pretty/test/*.ts \
-  agent/extensions/sandbox/*.ts agent/extensions/sandbox/test/*.ts
-rm -f node_modules
+# point PI_TYPECHECK_NODE_MODULES at a directory with pi types, e.g.
+# PI_TYPECHECK_NODE_MODULES=/path/to/node_modules agent/bin/pi-extensions-ci
 ```
 
 Smoke-test extension loading/commands without a model call:
