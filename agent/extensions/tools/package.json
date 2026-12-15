@@ -1,0 +1,13 @@
+{
+  "name": "pi-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Efficient search tools for pi: ripgrep-backed grep and fd/fzf-backed find, with the built-in pi tool as fallback.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

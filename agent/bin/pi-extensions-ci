@@ -42,7 +42,7 @@ section "extension unit tests"
 shopt -s nullglob
 for dir in "$EXT_DIR"/*/; do
   name="$(basename "$dir")"
-  [[ -f "$dir/package.json" || -f "$dir/index.ts" ]] || continue
+  [[ -f "$dir/package.json" || -f "$dir/index.ts" || -d "$dir/test" ]] || continue
   tests=("$dir"test/*.test.ts)
   checks=$((checks + 1))
   if (( ${#tests[@]} == 0 )); then
@@ -82,6 +82,8 @@ section "json config"
 for cfg in \
   "$REPO_DIR"/agent/settings.json \
   "$REPO_DIR"/agent/context-manager.json \
+  "$REPO_DIR"/agent/openrouter.json \
+  "$REPO_DIR"/agent/tools.json \
   "$REPO_DIR"/agent/pretty.json \
   "$REPO_DIR"/agent/sandbox.json \
   "$REPO_DIR"/agent/lsp.json \
@@ -119,16 +121,13 @@ section "typecheck (optional)"
 if [[ -n "${PI_TYPECHECK_NODE_MODULES:-}" && -x "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" ]]; then
   checks=$((checks + 1))
   files=()
-  for dir in "$EXT_DIR"/*/; do
-    [[ -f "$dir/index.ts" || -f "$dir/package.json" ]] || continue
-    for f in "$dir"*.ts "$dir"test/*.ts "$EXT_DIR"/shared/*.ts; do
-      [[ -f "$f" ]] && files+=("${f#"$REPO_DIR"/}")
-    done
-  done
-  # Include root-level auto-discovered extension files (e.g. guard.ts).
-  for f in "$EXT_DIR"/*.ts; do
+  # All extension sources, tests, shared modules, and root-level files (e.g. guard.ts).
+  for f in "$EXT_DIR"/*.ts "$EXT_DIR"/*/*.ts "$EXT_DIR"/*/test/*.ts; do
     [[ -f "$f" ]] && files+=("${f#"$REPO_DIR"/}")
   done
+  if (( ${#files[@]} > 0 )); then
+    mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
+  fi
   if "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" --noEmit --strict --skipLibCheck --target ES2022 \
       --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions \
       --erasableSyntaxOnly "${files[@]}" 2>/tmp/pi-ext-ci-tsc.err; then

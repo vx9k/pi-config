@@ -1,0 +1,40 @@
+{
+  "enabled": true,
+  "app": {
+    "enabled": true,
+    "name": "pi",
+    "referer": "https://github.com/vx9k/pi-config",
+    "categories": [
+      "cli-agent"
+    ],
+    "visibility": "hidden"
+  },
+  "routing": {
+    "provider": {},
+    "models": [
+      "*"
+    ],
+    "byThinkingLevel": {},
+    "serviceTier": null,
+    "fallbacks": {
+      "enabled": false,
+      "models": [],
+      "sortPartitionNone": false
+    }
+  },
+  "plugins": {
+    "responseHealing": false,
+    "contextCompression": false,
+    "contextCompressionAtPercent": 85,
+    "webSearch": false,
+    "extra": []
+  },
+  "serverTools": [],
+  "maxToolCalls": null,
+  "sessionId": true,
+  "routerMetadata": true,
+  "responseCache": {
+    "enabled": false,
+    "ttlSeconds": 300
+  }
+}

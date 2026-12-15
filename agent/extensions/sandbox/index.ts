@@ -11,15 +11,12 @@
 //
 // This extension works on normal host pi and (via nested user namespaces)
 // inside `pi-sandbox` as well. Config: <agentDir>/sandbox.json.
-import { spawn } from "node:child_process";
 import {
   accessSync,
   constants as fsConstants,
   createReadStream as fsCreateReadStream,
   existsSync,
-  lstatSync,
   readdirSync,
-  realpathSync,
 } from "node:fs";
 import {
   access as fsAccess,
@@ -32,8 +29,8 @@ import {
   stat as fsStat,
   writeFile as fsWriteFile,
 } from "node:fs/promises";
-import { constants as osConstants, homedir, userInfo } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { homedir, userInfo } from "node:os";
+import { join, resolve } from "node:path";
 import {
   createBashToolDefinition,
   createEditToolDefinition,
@@ -46,11 +43,11 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import {
-  buildBashSandboxArgs,
-  buildSafeEnv,
-  type MaskEntry,
-} from "./bwrap.ts";
+import { runSandboxed, systemdUserScopeAvailable, findExecutable } from "../shared/sandbox.ts";
+import { shutdownNetworkProxy } from "../shared/net.ts";
+import { findBackend, grepBackend, lsBackend, type RunOutcome, type RunRequest } from "../tools/backends.ts";
+import { loadToolsConfig } from "../tools/config.ts";
+import { chooseImplementation, detectBinaries } from "../tools/registry.ts";
 import { loadSandboxConfig, parseSandboxConfig, sandboxConfigPath, type SandboxConfig } from "./config.ts";
 import {
   createPathPolicy,
@@ -191,40 +188,6 @@ export default function (pi: ExtensionAPI) {
 
   // --- bash sandbox execution ------------------------------------------
 
-  const getBashMasks = (mountedRoots: readonly string[]): MaskEntry[] => {
-    const masks: MaskEntry[] = [];
-    for (const raw of config.files.denyPaths) {
-      const expanded = resolve(expandPath(raw));
-      let real = expanded;
-      try {
-        real = realpathSync(expanded);
-      } catch {
-        // path may not exist
-      }
-      const candidate = existsSync(real) ? real : existsSync(expanded) ? expanded : undefined;
-      if (!candidate) continue;
-      // Mask deny paths whenever they are reachable through any bind mount.
-      if (!mountedRoots.some((root) => isInside(candidate, root))) continue;
-      try {
-        const st = lstatSync(candidate);
-        masks.push({ path: candidate, kind: st.isDirectory() ? "dir" : "file" });
-      } catch {
-        // ignore
-      }
-    }
-    return masks;
-  };
-
-  const resolveExistingExtra = (raw: readonly string[]): string[] => {
-    const out: string[] = [];
-    for (const item of raw) {
-      const expanded = resolve(expandPath(item));
-      if (!existsSync(expanded)) continue;
-      out.push(realpathSync(expanded));
-    }
-    return out;
-  };
-
   const execSandboxBash = async (command: string, cwd: string, options: ExecOptions) => {
     // Re-read config on each bash call so edits to sandbox.json apply without
     // requiring a full /reload (and restoring strict config takes effect on
@@ -252,110 +215,101 @@ export default function (pi: ExtensionAPI) {
       throw new Error(`Sandbox: bash cwd blocked outside workspace: ${cwd}`);
     }
 
-    let timeoutMs: number | undefined;
     if (options.timeout !== undefined) {
       if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
         throw new Error("Invalid timeout: must be a finite number of seconds");
       }
-      timeoutMs = options.timeout * 1000;
-      if (timeoutMs > 2_147_483_647) {
+      if (options.timeout * 1000 > 2_147_483_647) {
         throw new Error("Invalid timeout: too large");
       }
     }
 
-    const env = buildSafeEnv({
+    const runtime = {
+      config,
+      policy: requirePolicy(),
+      workspace: workspaceReal,
       home: homeDir(),
       user: currentUser(),
-      sourceEnv: options.env ?? process.env,
-    });
-    const extraReadOnly = resolveExistingExtra(config.bash.extraReadOnly);
-    const extraWritable = resolveExistingExtra(config.bash.extraWritable);
-    const args = buildBashSandboxArgs({
+    };
+    const result = await runSandboxed({
+      agentDir: getAgentDir(),
       workspace: workspaceReal,
       cwd: cwdReal,
-      home: homeDir(),
-      user: currentUser(),
-      network: config.bash.network,
-      extraReadOnly,
-      extraWritable,
-      masks: getBashMasks([workspaceReal, ...extraReadOnly, ...extraWritable]),
-      env,
-      command,
+      runtime,
+      shellCommand: command,
+      timeoutSec: options.timeout ?? 0,
+      signal: options.signal,
+      kind: "bash",
+      onData: (chunk) => options.onData(chunk),
     });
-
-    return await new Promise<{ exitCode: number | null }>((resolvePromise, rejectPromise) => {
-      const child = spawn(bwrap, args, {
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
-        env: {
-          PATH: "/run/current-system/sw/bin:/run/wrappers/bin",
-        },
-      });
-      let timedOut = false;
-      let settled = false;
-      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-
-      const cleanup = () => {
-        if (timeoutHandle) clearTimeout(timeoutHandle);
-        if (options.signal) options.signal.removeEventListener("abort", onAbort);
-      };
-      const killChild = () => {
-        if (!child.pid) return;
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            // process already gone
-          }
-        }
-      };
-      const onAbort = () => killChild();
-      const settle = (fn: () => void) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        fn();
-      };
-
-      if (options.signal) {
-        options.signal.addEventListener("abort", onAbort, { once: true });
-        if (options.signal.aborted) onAbort();
-      }
-      if (timeoutMs !== undefined) {
-        timeoutHandle = setTimeout(() => {
-          timedOut = true;
-          killChild();
-        }, timeoutMs);
-      }
-
-      child.stdout?.on("data", (chunk: Buffer) => options.onData(chunk));
-      child.stderr?.on("data", (chunk: Buffer) => options.onData(chunk));
-      child.once("error", (err) => {
-        settle(() => rejectPromise(err));
-      });
-      child.once("exit", (code, signal) => {
-        settle(() => {
-          if (options.signal?.aborted) {
-            rejectPromise(new Error("aborted"));
-            return;
-          }
-          if (timedOut) {
-            rejectPromise(new Error(`timeout:${options.timeout}`));
-            return;
-          }
-          const exitCode = code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1);
-          resolvePromise({ exitCode });
-        });
-      });
-    });
+    if (options.signal?.aborted || result.aborted) {
+      throw new Error("aborted");
+    }
+    if (result.timedOut) {
+      throw new Error(`timeout:${options.timeout}`);
+    }
+    if (result.error) {
+      throw new Error(result.error);
+    }
+    return { exitCode: result.exitCode ?? 1 };
   };
 
   // --- file tool overrides ---------------------------------------------
 
   const initialCwd = process.cwd();
   const filesGuarded = () => config.enabled && config.files.enabled;
+
+  // --- efficient search backends (ripgrep / fd) -------------------------
+  //
+  // The tools extension ships the backend logic; this extension owns the
+  // `grep`/`find` tool names, so it runs the external binary inside the same
+  // bubblewrap sandbox and falls back to pi's built-in definition when the
+  // backend declines (missing binary, spawn error, policy denial).
+  const toolsConfig = loadToolsConfig(getAgentDir());
+  const searchBinaries = detectBinaries(findExecutable);
+  const externalGrep =
+    toolsConfig.enabled &&
+    toolsConfig.grep.enabled &&
+    chooseImplementation(toolsConfig.grep.implementation, searchBinaries.rg) === "external";
+  const externalFind =
+    toolsConfig.enabled &&
+    toolsConfig.find.enabled &&
+    chooseImplementation(toolsConfig.find.implementation, searchBinaries.fd) === "external";
+  const externalLs =
+    toolsConfig.enabled &&
+    toolsConfig.ls.enabled &&
+    chooseImplementation(toolsConfig.ls.implementation, searchBinaries.eza) === "external";
+
+  const runSearch = async (request: RunRequest): Promise<RunOutcome> => {
+    await ensurePolicyFor({ cwd: workspaceRoot });
+    const runtime = {
+      config,
+      policy: requirePolicy(),
+      workspace: workspaceReal,
+      home: homeDir(),
+      user: currentUser(),
+    };
+    const result = await runSandboxed({
+      agentDir: getAgentDir(),
+      workspace: runtime.workspace,
+      cwd: runtime.workspace,
+      runtime,
+      argv: request.argv,
+      shellCommand: request.shellCommand,
+      network: false,
+      timeoutSec: request.timeoutSec,
+      maxOutputBytes: request.maxBytes,
+      signal: request.signal,
+      kind: "search",
+    });
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      timedOut: result.timedOut,
+      aborted: result.aborted,
+    };
+  };
 
   const makeReadDef = (cwd: string) =>
     createReadToolDefinition(cwd, {
@@ -494,6 +448,21 @@ export default function (pi: ExtensionAPI) {
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
       const baseCwd = ctx?.cwd || initialCwd;
+      if (externalLs) {
+        const external = await lsBackend(
+          {
+            config: toolsConfig,
+            binaries: searchBinaries,
+            cwd: baseCwd,
+            resolveRoot: async (path) =>
+              await resolveReadPath(path ? resolve(baseCwd, path) : resolve(baseCwd), requirePolicy()),
+            run: runSearch,
+          },
+          params,
+          signal,
+        );
+        if (external) return external;
+      }
       if (!filesGuarded()) {
         return makeLsDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
@@ -511,6 +480,21 @@ export default function (pi: ExtensionAPI) {
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
       const baseCwd = ctx?.cwd || initialCwd;
+      if (externalFind) {
+        const external = await findBackend(
+          {
+            config: toolsConfig,
+            binaries: searchBinaries,
+            cwd: baseCwd,
+            resolveRoot: async (path) =>
+              await resolveReadPath(path ? resolve(baseCwd, path) : resolve(baseCwd), requirePolicy()),
+            run: runSearch,
+          },
+          params,
+          signal,
+        );
+        if (external) return external;
+      }
       if (!filesGuarded()) {
         return makeFindDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
@@ -528,6 +512,21 @@ export default function (pi: ExtensionAPI) {
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
       const baseCwd = ctx?.cwd || initialCwd;
+      if (externalGrep) {
+        const external = await grepBackend(
+          {
+            config: toolsConfig,
+            binaries: searchBinaries,
+            cwd: baseCwd,
+            resolveRoot: async (path) =>
+              await resolveReadPath(path ? resolve(baseCwd, path) : resolve(baseCwd), requirePolicy()),
+            run: runSearch,
+          },
+          params,
+          signal,
+        );
+        if (external) return external;
+      }
       if (!filesGuarded()) {
         return makeGrepDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
@@ -578,6 +577,10 @@ export default function (pi: ExtensionAPI) {
     await refreshRuntime(ctx.cwd);
   });
 
+  pi.on("session_shutdown", async () => {
+    await shutdownNetworkProxy();
+  });
+
   pi.registerCommand("sandbox", {
     description: "Show tool sandbox status/config: /sandbox [status|reload]",
     handler: async (args, ctx) => {
@@ -591,12 +594,24 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Usage: /sandbox [status|reload]", "warning");
         return;
       }
+      const systemdOk = await systemdUserScopeAvailable();
+      const proc = config.process;
+      const effectiveBackend =
+        proc.backend === "direct" || !systemdOk ? "direct" : "systemd";
+      const limitText = [
+        `memory=${proc.memoryMaxMb > 0 ? `${proc.memoryMaxMb}MB` : "unlimited"}`,
+        `cpu=${proc.cpuQuotaPercent > 0 ? `${proc.cpuQuotaPercent}%` : "unlimited"}`,
+        `tasks=${proc.tasksMax > 0 ? proc.tasksMax : "unlimited"}`,
+        `grace=${proc.graceMs}ms`,
+      ].join(" ");
       const lines = [
         `Sandbox: ${config.enabled ? "enabled" : "disabled"}`,
-        `bash: ${config.bash.enabled ? `bubblewrap, network=${config.bash.network ? "shared" : "isolated"}` : "disabled"}`,
+        `bash: ${config.bash.enabled ? `bubblewrap, network=${config.bash.network ? config.network.mode === "allowlist" ? `allowlist(${config.network.allowDomains.length} domains)` : config.network.mode === "host" ? "shared" : "isolated" : "isolated"}` : "disabled"}`,
+        `process: ${effectiveBackend} (configured ${proc.backend}; systemd user scope ${systemdOk ? "available" : "unavailable"}) · ${limitText}`,
         `bwrap: ${bwrapPath ?? "(not found)"}`,
         `workspace: ${workspaceReal}`,
         `files: ${config.files.enabled ? "path-guarded" : "disabled"}`,
+        `ssh: ${config.ssh.enabled ? `keyDir=${config.ssh.keyDir}, agent=${config.ssh.forwardAgent ? "forwarded" : "off"}, bypassSystemConfig=${config.ssh.bypassSystemConfig ? "on" : "off"}` : "disabled"}`,
         `readable: ${(policy?.readableRoots ?? [workspaceReal]).join(", ")}`,
         `writable: ${(policy?.writableRoots ?? [workspaceReal]).join(", ")}`,
         `denied: ${(policy?.denyLexical ?? []).join(", ")}`,

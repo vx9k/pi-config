@@ -4,10 +4,13 @@
   "titlebarSpinner": true,
   "hideFooter": true,
   "hideWorkingRow": true,
+  "lockedIn": false,
+  "showRoute": true,
   "sidePanel": {
     "enabled": true,
-    "width": 61,
+    "width": 39,
     "minTerminalWidth": 100,
     "compactWriteEdit": true
-  }
+  },
+  "phaseColors": true
 }

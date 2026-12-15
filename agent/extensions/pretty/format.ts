@@ -43,3 +43,105 @@ export function formatCost(amount: number): string {
 export function formatModelLabel(model: { provider: string; id: string } | undefined): string {
   return model ? `${model.provider}/${model.id}` : "no model";
 }
+
+import { lockedInPhrase, type LockInDegree } from "./metrics.ts";
+
+export const LOCKED_IN_LABEL = lockedInPhrase(2);
+
+export function lockedInStreak(frame: number, degree: LockInDegree = 0): string {
+  const base = 1 + (((Math.trunc(frame) % 4) + 4) % 4);
+  const len = Math.min(6, base + degree);
+  return "≫".repeat(len);
+}
+
+export interface LockedInStatusDetails {
+  degree?: LockInDegree;
+  label?: string;
+  activity?: string;
+  spark?: string;
+}
+
+export function formatLockedInStatus(
+  elapsed: string,
+  frame: number,
+  details: LockedInStatusDetails = {},
+): string {
+  const degree = details.degree ?? 0;
+  const label = details.label ?? lockedInPhrase(degree);
+  const parts = [`${label} ${lockedInStreak(frame, degree)}`];
+  if (details.spark) parts.push(details.spark);
+  if (details.activity) parts.push(details.activity);
+  parts.push(elapsed);
+  return parts.join(" · ");
+}
+
+// --- OpenRouter route display ------------------------------------------------
+
+export type RouteTone = "accent" | "muted" | "dim" | "success" | "warning" | "error";
+
+export interface RouteSegment {
+  text: string;
+  tone: RouteTone;
+}
+
+export interface RouteDisplayInput {
+  provider: string | null;
+  strategy?: string;
+  attempt?: number;
+  byok?: boolean;
+  region?: string | null;
+  cache?: "HIT" | "MISS" | null;
+  pipeline?: string[];
+}
+
+/**
+ * Shorten an `openrouter_metadata` pipeline stage to its specific name:
+ * `plugin:web-search` → `web-search`,
+ * `context_compression:context-compression` → `context-compression`.
+ * The stage type is a category (`plugin`, `guardrail`, `server_tools`), so the
+ * name distinguishes stages; a label without a name is kept as-is.
+ */
+export function formatPipelineStage(label: string): string {
+  const colon = label.indexOf(":");
+  if (colon <= 0 || colon === label.length - 1) return label;
+  return label.slice(colon + 1).replace(/_/g, "-");
+}
+
+/** Route as coloured segments; empty when nothing is known yet. */
+export function routeSegments(route: RouteDisplayInput): RouteSegment[] {
+  const segments: RouteSegment[] = [];
+  const head = route.provider ?? (route.strategy && route.strategy !== "direct" ? route.strategy : null);
+  if (head) segments.push({ text: `⇄ ${head}`, tone: route.provider ? "accent" : "muted" });
+  const strategy = route.strategy ?? "";
+  if (route.provider && strategy && strategy !== "direct") {
+    segments.push({ text: strategy, tone: "dim" });
+  }
+  const attempt = route.attempt ?? 0;
+  if (attempt > 1) segments.push({ text: `attempt ${attempt}`, tone: "warning" });
+  if (route.byok) segments.push({ text: "byok", tone: "muted" });
+  if (route.region) segments.push({ text: route.region, tone: "dim" });
+  if (route.cache === "HIT") segments.push({ text: "cache HIT", tone: "success" });
+  if (route.cache === "MISS") segments.push({ text: "cache MISS", tone: "dim" });
+  for (const stage of route.pipeline ?? []) {
+    segments.push({ text: formatPipelineStage(stage), tone: "dim" });
+  }
+  return segments;
+}
+
+/** Plain-text route line for the sidebar footer. */
+export function formatRouteLine(route: RouteDisplayInput): string {
+  return routeSegments(route)
+    .map((segment) => segment.text)
+    .join(" · ");
+}
+
+/** Compact route marker for the editor's bottom border. */
+export function formatRouteCompact(route: RouteDisplayInput): string {
+  const head = route.provider ?? (route.strategy && route.strategy !== "direct" ? route.strategy : null);
+  if (!head) return "";
+  const attempt = route.attempt ?? 0;
+  const parts = [`⇄${head}${attempt > 1 ? `#${attempt}` : ""}`];
+  if (route.cache === "HIT") parts.push("HIT");
+  if ((route.pipeline ?? []).length > 0) parts.push("+");
+  return parts.join("·");
+}

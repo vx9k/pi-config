@@ -1,0 +1,28 @@
+{
+  "enabled": true,
+  "grep": {
+    "enabled": true,
+    "implementation": "auto",
+    "maxResults": 200,
+    "maxOutputKb": 64,
+    "contextLines": 0,
+    "respectGitignore": true,
+    "timeoutSec": 60
+  },
+  "find": {
+    "enabled": true,
+    "implementation": "auto",
+    "maxResults": 500,
+    "fuzzyEngine": "auto",
+    "respectGitignore": true,
+    "timeoutSec": 60
+  },
+  "ls": {
+    "enabled": true,
+    "implementation": "auto",
+    "maxEntries": 200,
+    "treeLevel": 2,
+    "respectGitignore": true,
+    "timeoutSec": 30
+  }
+}

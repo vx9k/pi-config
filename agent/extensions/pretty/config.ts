@@ -22,6 +22,12 @@ export interface PrettyConfig {
   hideFooter: boolean;
   /** Hide the built-in working row (spinner/status moves into the editor border). */
   hideWorkingRow: boolean;
+  /** Turbo "LOCKED THE HELL IN" working animation (faster, flashier). */
+  lockedIn: boolean;
+  /** Show the last OpenRouter route (provider, fallbacks, cache) in the panel and border. */
+  showRoute: boolean;
+  /** Colour the working indicator by stage (thinking / writing / reading / tool). */
+  phaseColors: boolean;
   sidePanel: SidePanelConfig;
 }
 
@@ -31,6 +37,9 @@ export const DEFAULT_PRETTY_CONFIG: PrettyConfig = {
   titlebarSpinner: true,
   hideFooter: true,
   hideWorkingRow: true,
+  lockedIn: false,
+  showRoute: true,
+  phaseColors: true,
   sidePanel: {
     enabled: true,
     width: 52,
@@ -70,6 +79,9 @@ export function parsePrettyConfig(raw: unknown): PrettyConfig {
     titlebarSpinner: bool(root.titlebarSpinner, d.titlebarSpinner),
     hideFooter: bool(root.hideFooter, d.hideFooter),
     hideWorkingRow: bool(root.hideWorkingRow, d.hideWorkingRow),
+    lockedIn: bool(root.lockedIn, d.lockedIn),
+    showRoute: bool(root.showRoute, d.showRoute),
+    phaseColors: bool(root.phaseColors, d.phaseColors),
     sidePanel: {
       enabled: bool(sp.enabled, d.sidePanel.enabled),
       width: integer(sp.width, d.sidePanel.width, 24, 200),

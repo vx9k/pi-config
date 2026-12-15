@@ -40,7 +40,27 @@ import {
   type ViewportTUI,
 } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { animationDelayMs, spinnerFrame, waveIntensity } from "./animation.ts";
+import {
+  animationDelayMs,
+  lockedInIcon,
+  spinnerFrame,
+  turboWaveIntensity,
+  waveIntensity,
+} from "./animation.ts";
+import {
+  addDeltaSample,
+  createRateWindow,
+  estimateTokensPerSecond,
+  lockInActivityLabel,
+  lockInDegree,
+  lockInTickMs,
+  lockedInPhrase,
+  pushSparkSample,
+  sparkline,
+  type LockInDegree,
+  type LockInPhase,
+  type RateWindow,
+} from "./metrics.ts";
 import {
   loadPrettyConfig,
   parsePrettyConfig,
@@ -48,7 +68,19 @@ import {
   savePrettyConfig,
   type PrettyConfig,
 } from "./config.ts";
-import { formatContextLabel, formatCost, formatCwd, formatModelLabel, formatThinking } from "./format.ts";
+import {
+  formatContextLabel,
+  formatCost,
+  formatCwd,
+  formatLockedInStatus,
+  formatModelLabel,
+  formatRouteCompact,
+  formatThinking,
+  routeSegments,
+  type RouteTone,
+} from "./format.ts";
+import { displayPhase, phaseColor, phaseLabel, type DisplayPhase } from "./phases.ts";
+import { getRoute, onRouteChange } from "../shared/openrouter-route.ts";
 import {
   displayPath,
   formatElapsed,
@@ -129,6 +161,31 @@ function renderSpinner(theme: Theme, frame: number): string {
   return foregroundAnsi(color, theme.getColorMode()) + spinnerFrame(frame) + RESET_FG;
 }
 
+function renderLockedInGlyph(theme: Theme, frame: number): string {
+  const palette = [theme.colors.accent, theme.colors.warning, theme.colors.success];
+  const color = palette[((Math.trunc(frame) % palette.length) + palette.length) % palette.length]!;
+  return foregroundAnsi(color, theme.getColorMode()) + lockedInIcon(frame) + RESET_FG;
+}
+
+function renderLockedInShimmer(theme: Theme, gap: number, startCol: number, phase: number): string {
+  if (gap <= 0) return "";
+  const mode = theme.getColorMode();
+  const base = theme.colors.border;
+  const hot = mixColors(theme.colors.accent, theme.colors.warning, 0.45);
+  const hotter = mixColors(theme.colors.success, theme.colors.accent, 0.4);
+  let out = "";
+  for (let i = 0; i < gap; i++) {
+    const intensity = turboWaveIntensity(startCol + i, phase);
+    if (intensity <= 0.01) {
+      out += foregroundAnsi(base, mode) + "─";
+      continue;
+    }
+    const color = mixColors(base, intensity > 0.7 ? hot : hotter, Math.min(1, intensity));
+    out += foregroundAnsi(color, mode) + (intensity > 0.86 ? "━" : "─");
+  }
+  return out + RESET_FG;
+}
+
 class EmptyFooter implements Component {
   render(): string[] {
     return [];
@@ -194,8 +251,18 @@ export default function (pi: ExtensionAPI) {
   let branch: string | undefined;
   let isWorking = false;
   let frame = 0;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let workingStartedAt: number | undefined;
+  let workingPhase: LockInPhase = "waiting";
+  let rateWindow: RateWindow = createRateWindow(Date.now());
+  let streamStartedAt = 0;
+  let observedOutputTokens = 0;
+  let shimmerPhase = 0;
+  let sparkSamples: number[] = [];
+  let lastSparkAt = 0;
+  let lastTitleAt = 0;
+  let lastTitleText = "";
+  const activeTools = new Map<string, { name: string; startedAt: number }>();
   let activities: ToolActivity[] = [];
   let codePreview: CodePreview | undefined;
   let recentFiles: string[] = [];
@@ -211,6 +278,9 @@ export default function (pi: ExtensionAPI) {
   let costCacheValid = false;
   let costCacheValue = 0;
 
+  // OpenRouter route updates repaint the panel/border when shaping changes.
+  let routeUnsub: (() => void) | undefined;
+
   // Fullscreen split-panel state.
   let splitInstalled = false;
   let splitTui: ViewportTUI | undefined;
@@ -222,27 +292,132 @@ export default function (pi: ExtensionAPI) {
   const agentDir = () => getAgentDir();
   const requestRender = () => activeTui?.requestRender();
 
+  // OpenRouter route line: plain text joined with a dim separator, one theme
+  // colour per segment (tone names are theme colour names).
+  const renderRouteLine = (width: number, theme: Theme): string | undefined => {
+    if (!config.showRoute) return undefined;
+    const route = getRoute();
+    if (!route) return undefined;
+    const segments = routeSegments(route);
+    if (segments.length === 0) return undefined;
+    const text = segments.map((segment) => theme.fg(segment.tone, segment.text)).join(theme.fg("dim", " · "));
+    return truncateToWidth(text, width, "…", false);
+  };
+
   const baseTitle = (cwd: string): string => {
     const session = pi.getSessionName();
     const dir = basename(cwd) || cwd;
     return session ? `π - ${session} - ${dir}` : `π - ${dir}`;
   };
 
+  const currentTps = (): number =>
+    config.lockedIn ? estimateTokensPerSecond(rateWindow, Date.now()) : 0;
+
+  const currentDegree = (): LockInDegree => lockInDegree(currentTps(), workingPhase);
+
+  const currentToolName = (): string | undefined => {
+    if (activeTools.size === 0) return undefined;
+    return [...activeTools.values()].sort((a, b) => a.startedAt - b.startedAt)[0]?.name;
+  };
+
+  /** Stage shown by the border and the sidebar: thinking, writing, reading, tool. */
+  const currentPhase = (): DisplayPhase =>
+    displayPhase({ working: isWorking, phase: workingPhase, toolName: currentToolName() });
+
+  const phaseStatus = (elapsed: string): string =>
+    `${phaseLabel(currentPhase()) || "idle"} ${elapsed}`;
+
+  const lockedInActivityText = (): string => {
+    let toolName: string | undefined;
+    let toolElapsed: string | undefined;
+    if (workingPhase === "tool" && activeTools.size > 0) {
+      const oldest = [...activeTools.values()].sort((a, b) => a.startedAt - b.startedAt)[0]!;
+      toolName = oldest.name;
+      toolElapsed = formatElapsed(Date.now() - oldest.startedAt);
+    }
+    return lockInActivityLabel(workingPhase, { tps: currentTps(), toolName, elapsed: toolElapsed });
+  };
+
+  const refreshTelemetry = () => {
+    if (!config.lockedIn || !isWorking) return;
+    const now = Date.now();
+    const tps = currentTps();
+    // Border wave speed tracks live output rate (slow pulse while waiting/tool).
+    shimmerPhase += (workingPhase === "tool" || workingPhase === "waiting" ? 0.45 : 0.6) + Math.min(5, tps / 12);
+    if (now - lastSparkAt >= 200) {
+      sparkSamples = pushSparkSample(sparkSamples, tps, 12);
+      lastSparkAt = now;
+    }
+  };
+
   const updateTitle = (working: boolean) => {
     if (!config.titlebarSpinner || !activeCtx || activeCtx.mode !== "tui") return;
     if (working) {
       titleTouched = true;
-      activeCtx.ui.setTitle(`${spinnerFrame(frame)} ${baseTitle(activeCtx.cwd)}`);
+      const now = Date.now();
+      if (config.lockedIn && now - lastTitleAt < 100) return;
+      lastTitleAt = now;
+      const text = config.lockedIn
+        ? `${lockedInIcon(frame)} ${lockedInPhrase(currentDegree())} · ${lockedInActivityText()} · ${baseTitle(activeCtx.cwd)}`
+        : `${spinnerFrame(frame)} ${baseTitle(activeCtx.cwd)}`;
+      if (text === lastTitleText) return;
+      lastTitleText = text;
+      activeCtx.ui.setTitle(text);
     } else if (titleTouched) {
+      lastTitleText = "";
       activeCtx.ui.setTitle(baseTitle(activeCtx.cwd));
     }
   };
 
+  const workingDelayMs = (): number => {
+    if (!config.lockedIn) return animationDelayMs();
+    return lockInTickMs(currentTps(), workingPhase);
+  };
+
   const stopTimer = () => {
     if (timer) {
-      clearInterval(timer);
+      clearTimeout(timer);
       timer = undefined;
     }
+  };
+
+  const recordStreamTelemetry = (ame: unknown, message: unknown, now: number): void => {
+    if (!config.lockedIn || !isWorking) return;
+    const ev = (ame ?? {}) as {
+      type?: unknown;
+      delta?: unknown;
+      partial?: { usage?: { output?: unknown } };
+    };
+    const type = typeof ev.type === "string" ? ev.type : "";
+    if (type.includes("thinking")) workingPhase = "thinking";
+    else if (type.includes("text")) workingPhase = "streaming";
+    else if (type.includes("toolcall")) workingPhase = "toolcall";
+    if (type.endsWith("_delta")) {
+      if (typeof ev.delta === "string" && ev.delta.length > 0) {
+        addDeltaSample(rateWindow, { at: now, chars: ev.delta.length });
+      }
+      const partialOut = ev.partial?.usage?.output;
+      const messageOut = ((message as { usage?: { output?: unknown } } | undefined)?.usage)?.output;
+      const outTokens =
+        typeof partialOut === "number" ? partialOut : typeof messageOut === "number" ? messageOut : undefined;
+      if (outTokens !== undefined && outTokens > observedOutputTokens) {
+        addDeltaSample(rateWindow, { at: now, tokens: outTokens });
+        observedOutputTokens = outTokens;
+      }
+    }
+  };
+
+  const resetTelemetry = () => {
+    workingPhase = "waiting";
+    rateWindow = createRateWindow(Date.now());
+    streamStartedAt = 0;
+    observedOutputTokens = 0;
+    shimmerPhase = 0;
+    sparkSamples = [];
+    lastSparkAt = 0;
+    lastTitleAt = 0;
+    lastTitleText = "";
+    activeTools.clear();
   };
 
   const startWorking = (ctx: ExtensionContext) => {
@@ -251,13 +426,21 @@ export default function (pi: ExtensionAPI) {
     isWorking = true;
     frame = 0;
     workingStartedAt = Date.now();
+    resetTelemetry();
     stopTimer();
     updateTitle(true);
-    timer = setInterval(() => {
-      frame++;
-      updateTitle(true);
-      activeTui?.requestRender();
-    }, animationDelayMs());
+    const scheduleTick = () => {
+      if (!isWorking) return;
+      timer = setTimeout(() => {
+        if (!isWorking) return;
+        frame++;
+        refreshTelemetry();
+        updateTitle(true);
+        activeTui?.requestRender();
+        scheduleTick();
+      }, workingDelayMs());
+    };
+    scheduleTick();
     activeTui?.requestRender();
   };
 
@@ -265,6 +448,7 @@ export default function (pi: ExtensionAPI) {
     isWorking = false;
     stopTimer();
     frame = 0;
+    resetTelemetry();
     updateTitle(false);
     activeTui?.requestRender();
   };
@@ -316,11 +500,13 @@ export default function (pi: ExtensionAPI) {
 
   const applyIndicator = (ctx: ExtensionContext) => {
     const theme = ctx.ui.theme;
-    const frames = Array.from({ length: 10 }, (_, i) => {
-      const glyph = spinnerFrame(i);
-      return theme.fg(i % 2 === 0 ? "accent" : "success", glyph);
-    });
-    ctx.ui.setWorkingIndicator({ frames, intervalMs: animationDelayMs() });
+    const frames = config.lockedIn
+      ? Array.from({ length: 8 }, (_, i) => theme.fg(i % 2 === 0 ? "warning" : "accent", lockedInIcon(i)))
+      : Array.from({ length: 10 }, (_, i) => {
+          const glyph = spinnerFrame(i);
+          return theme.fg(i % 2 === 0 ? "accent" : "success", glyph);
+        });
+    ctx.ui.setWorkingIndicator({ frames, intervalMs: workingDelayMs() });
     indicatorApplied = true;
   };
 
@@ -414,11 +600,35 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
+  const activeGlyph = (theme: Theme, tick: number): string =>
+    config.lockedIn ? renderLockedInGlyph(theme, tick) : renderSpinner(theme, tick);
+
   const renderActivityLines = (width: number, maxRows: number, theme: Theme): string[] => {
     if (maxRows <= 0) return [];
     const now = Date.now();
+    const elapsed = formatElapsed(now - (workingStartedAt ?? now));
+    const degree = currentDegree();
+    const lockedStatus = formatLockedInStatus(elapsed, frame, {
+      degree,
+      spark: sparkSamples.length > 0 ? sparkline(sparkSamples, 8) : undefined,
+      activity: lockedInActivityText(),
+    });
+    const lockedColor =
+      degree >= 3
+        ? frame % 3 === 0
+          ? "error"
+          : frame % 3 === 1
+            ? "warning"
+            : "accent"
+        : frame % 3 === 0
+          ? "warning"
+          : frame % 3 === 1
+            ? "accent"
+            : "success";
     const status = isWorking
-      ? `${renderSpinner(theme, frame)} ${theme.fg("accent", `working ${formatElapsed(now - (workingStartedAt ?? now))}`)}`
+      ? config.lockedIn
+        ? `${renderLockedInGlyph(theme, frame)} ${theme.fg(lockedColor, lockedStatus)}`
+        : `${renderSpinner(theme, frame)} ${theme.fg(phaseColor(currentPhase(), config.phaseColors), phaseStatus(elapsed))}`
       : `${theme.fg("success", "●")} ${theme.fg("muted", "idle")}`;
     const lines = [truncateToWidth(status, width, "…", false)];
     const rows = Math.max(0, maxRows - 1);
@@ -429,7 +639,7 @@ export default function (pi: ExtensionAPI) {
           ? theme.fg("error", "✗")
           : activity.status === "done"
             ? theme.fg("success", "✓")
-            : renderSpinner(theme, frame);
+            : activeGlyph(theme, frame);
       const elapsed =
         activity.status === "running" || activity.status === "streaming"
           ? now - activity.startedAt
@@ -496,17 +706,21 @@ export default function (pi: ExtensionAPI) {
           ? theme.fg("error", "✗")
           : preview.phase === "done"
             ? theme.fg("success", "✓")
-            : renderSpinner(theme, frame);
+            : activeGlyph(theme, frame);
       const path = displayPath(preview.path, cwd);
-      header = `${icon} ${theme.fg("accent", path || "(unknown file)")} ${theme.fg("dim", `· ${preview.toolName} · ${headerInfo}`)}`;
+      const info = headerInfo ? ` · ${headerInfo}` : "";
+      header = `${icon} ${theme.fg("accent", path || "(unknown file)")} ${theme.fg("dim", `· ${preview.toolName}${info}`)}`;
     }
 
     const out: string[] = [line(header), theme.fg("borderMuted", "─".repeat(width))];
     for (let i = 0; i < bodyRows; i++) out.push(line(body[i] ?? ""));
     if (footerRows > 0) {
       out.push(theme.fg("borderMuted", "─".repeat(width)));
-      const activity = renderActivityLines(width - 1, footerRows - 1, theme);
-      for (let i = 0; i < footerRows - 1; i++) out.push(line(activity[i] ?? ""));
+      const routeLine = renderRouteLine(width - 1, theme);
+      const budget = Math.max(0, footerRows - 1 - (routeLine ? 1 : 0));
+      const activity = budget > 0 ? renderActivityLines(width - 1, budget, theme) : [];
+      if (routeLine) out.push(line(routeLine));
+      for (let i = 0; i < budget; i++) out.push(line(activity[i] ?? ""));
     }
     while (out.length < rows) out.push(" ".repeat(width));
     return out.slice(0, rows).map((l) => truncateToWidth(l, width, "…", false));
@@ -683,8 +897,13 @@ export default function (pi: ExtensionAPI) {
       protected renderTopBorder(width: number, hiddenLineCount: number): string {
         const thm = activeCtx?.ui.theme ?? ctx.ui.theme;
         const edge = (text: string) => this.borderColor(text);
+        const degree = config.lockedIn && isWorking ? currentDegree() : 0;
+        const phraseColor =
+          degree >= 3 ? (frame % 2 === 0 ? "error" : "warning") : degree === 2 ? "warning" : "accent";
         const left = isWorking
-          ? ` ${renderSpinner(thm, frame)} ${thm.fg("accent", "π")} `
+          ? config.lockedIn
+            ? ` ${renderLockedInGlyph(thm, frame)} ${thm.fg(phraseColor, `${lockedInPhrase(degree)} · ${lockedInActivityText()}`)} `
+            : ` ${renderSpinner(thm, frame)} ${thm.fg(phaseColor(currentPhase(), config.phaseColors), phaseLabel(currentPhase()))} `
           : ` ${thm.fg("borderAccent", "✦")} ${thm.fg("accent", "π")} `;
         const sessionName = pi.getSessionName();
         const right =
@@ -695,7 +914,9 @@ export default function (pi: ExtensionAPI) {
               : "";
         const fill = (startCol: number, gap: number) => {
           if (config.shimmer && isWorking && gap > 0) {
-            return renderShimmer(thm, gap, startCol, frame);
+            return config.lockedIn
+              ? renderLockedInShimmer(thm, gap, startCol, shimmerPhase)
+              : renderShimmer(thm, gap, startCol, frame);
           }
           return edge("─".repeat(Math.max(0, gap)));
         };
@@ -707,9 +928,16 @@ export default function (pi: ExtensionAPI) {
         const edge = (text: string) => this.borderColor(text);
         const model = formatModelLabel(ctx.model);
         const thinking = formatThinking(pi.getThinkingLevel());
+        // Minimal: an "off" level adds noise, so it is omitted entirely.
+        const modelLabel = thinking === "off" ? model : `${model} · ${thinking}`;
         const hiddenPrefix =
           hiddenLineCount > 0 ? thm.fg("warning", ` ↓ ${hiddenLineCount} more`) + thm.fg("dim", " · ") : "";
-        const left = ` ${hiddenPrefix}${thm.fg("muted", `${model} · ${thinking}`)} `;
+        const route = config.showRoute ? getRoute() : undefined;
+        const compact = route ? formatRouteCompact(route) : "";
+        const routeSuffix = compact
+          ? `${thm.fg("dim", " · ")}${thm.fg(route?.cache === "HIT" ? "success" : "muted", compact)}`
+          : "";
+        const left = ` ${hiddenPrefix}${thm.fg("muted", modelLabel)}${routeSuffix} `;
 
         const usage = ctx.getContextUsage();
         const percent = usage?.percent ?? null;
@@ -730,7 +958,15 @@ export default function (pi: ExtensionAPI) {
     });
     if (config.titlebarSpinner) {
       titleTouched = true;
-      ctx.ui.setTitle(`${isWorking ? spinnerFrame(frame) + " " : ""}${baseTitle(ctx.cwd)}`);
+      lastTitleText = "";
+      const prefix = isWorking
+        ? config.lockedIn
+          ? `${lockedInIcon(frame)} ${lockedInPhrase(currentDegree())} · ${lockedInActivityText()} · `
+          : `${spinnerFrame(frame)} `
+        : "";
+      const text = `${prefix}${baseTitle(ctx.cwd)}`;
+      lastTitleText = text;
+      ctx.ui.setTitle(text);
     }
     void refreshBranch(ctx);
   };
@@ -827,6 +1063,8 @@ export default function (pi: ExtensionAPI) {
     sidebarWidth = config.sidePanel.width;
     workingStartedAt = undefined;
     costCacheValid = false;
+    routeUnsub?.();
+    routeUnsub = onRouteChange(() => requestRender());
     hydrateFromSession(ctx);
     if (config.enabled) applyUi(ctx);
   });
@@ -837,6 +1075,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async () => {
+    routeUnsub?.();
+    routeUnsub = undefined;
     stopTimer();
     teardownSplit();
     if (activeCtx?.mode === "tui" && titleTouched) {
@@ -855,12 +1095,41 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("message_start", async (event) => {
-    if (event.message.role === "assistant") streamKeys.clear();
+    if (event.message.role !== "assistant") return;
+    streamKeys.clear();
+    const now = Date.now();
+    rateWindow = createRateWindow(now);
+    streamStartedAt = now;
+    observedOutputTokens = 0;
+    if (isWorking) workingPhase = "waiting";
+    if (config.lockedIn && isWorking) requestRender();
+  });
+
+  pi.on("message_end", async (event) => {
+    if (event.message.role !== "assistant") return;
+    if (!config.lockedIn) return;
+    const usage = (event.message as { usage?: { output?: unknown } }).usage;
+    const output = typeof usage?.output === "number" && Number.isFinite(usage.output) ? usage.output : 0;
+    const durationMs = streamStartedAt > 0 ? Math.max(1, Date.now() - streamStartedAt) : 0;
+    if (output > 0 && durationMs > 0) {
+      sparkSamples = pushSparkSample(sparkSamples, (output / durationMs) * 1000, 12);
+    }
+    rateWindow = createRateWindow(Date.now());
+    observedOutputTokens = 0;
+    if (isWorking) workingPhase = "waiting";
+    requestRender();
   });
 
   pi.on("message_update", async (event) => {
     const ame = event.assistantMessageEvent;
-    if (ame.type !== "toolcall_start" && ame.type !== "toolcall_delta" && ame.type !== "toolcall_end") return;
+    const now = Date.now();
+    recordStreamTelemetry(ame, event.message, now);
+    if (ame.type !== "toolcall_start" && ame.type !== "toolcall_delta" && ame.type !== "toolcall_end") {
+      if (config.lockedIn && isWorking && (ame.type === "text_delta" || ame.type === "thinking_delta")) {
+        requestRender();
+      }
+      return;
+    }
     const block = (ame.partial as unknown as { content?: Array<Record<string, unknown>> } | undefined)?.content?.[
       ame.contentIndex
     ] as Record<string, unknown> | undefined;
@@ -900,6 +1169,7 @@ export default function (pi: ExtensionAPI) {
       (a) => !(a.id.startsWith("stream-") && a.name === event.toolName && a.label === label && a.status === "streaming"),
     );
     upsertActivity(event.toolCallId, { name: event.toolName, label, status: "streaming" });
+    if (config.lockedIn && isWorking) workingPhase = "toolcall";
     if (event.toolName === "write" || event.toolName === "edit") {
       setCodePreview(updatePreview(codePreview, event.toolCallId, event.toolName, event.input, "streaming"));
     }
@@ -909,11 +1179,14 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_execution_start", async (event) => {
     const cwd = activeCtx?.cwd ?? process.cwd();
     const label = summarizeToolCall(event.toolName, event.args, cwd);
+    const startedAt = Date.now();
+    activeTools.set(event.toolCallId, { name: event.toolName, startedAt });
+    if (isWorking) workingPhase = "tool";
     upsertActivity(event.toolCallId, {
       name: event.toolName,
       label,
       status: "running",
-      startedAt: Date.now(),
+      startedAt,
     });
     if (event.toolName === "write" || event.toolName === "edit") {
       setCodePreview(updatePreview(codePreview, event.toolCallId, event.toolName, event.args, "running"));
@@ -924,6 +1197,8 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_execution_end", async (event) => {
     const existing = activities.find((a) => a.id === event.toolCallId);
     const now = Date.now();
+    activeTools.delete(event.toolCallId);
+    if (activeTools.size === 0 && isWorking) workingPhase = "waiting";
     const durationMs =
       typeof event.durationMs === "number"
         ? event.durationMs
@@ -961,20 +1236,49 @@ export default function (pi: ExtensionAPI) {
 
   // --- Commands ----------------------------------------------------------
 
+  const toggleLockedIn = (ctx: ExtensionContext) => {
+    config = { ...config, lockedIn: !config.lockedIn };
+    savePrettyConfig(agentDir(), config);
+    if (config.lockedIn) {
+      rateWindow = createRateWindow(Date.now());
+      shimmerPhase = 0;
+      sparkSamples = [];
+      lastSparkAt = 0;
+    }
+    lastTitleText = "";
+    if (applied && ctx.mode === "tui") {
+      activeCtx = ctx;
+      applyIndicator(ctx);
+      updateTitle(isWorking);
+      requestRender();
+    }
+    ctx.ui.notify(config.lockedIn ? "⚡ LOCKED THE HELL IN: on" : "Locked in: off", "info");
+  };
+
+  pi.registerCommand("lockedin", {
+    description: "Toggle the LOCKED IN turbo working animation",
+    handler: async (_args, ctx) => toggleLockedIn(ctx),
+  });
+
   pi.registerCommand("pretty", {
-    description: "Toggle TUI polish + side panel: /pretty [on|off|reload|status]",
+    description: "Toggle TUI polish + side panel: /pretty [on|off|reload|status|lockedin]",
     handler: async (args, ctx) => {
       const action = args.trim().toLowerCase();
       if (action === "" || action === "status") {
         const sp = config.sidePanel;
         const status = [
           `Pretty: ${config.enabled ? (applied ? "on" : "on (not applied)") : "off"}`,
-          `shimmer=${config.shimmer} titlebar=${config.titlebarSpinner} hideFooter=${config.hideFooter} hideWorkingRow=${config.hideWorkingRow}`,
+          `shimmer=${config.shimmer} titlebar=${config.titlebarSpinner} hideFooter=${config.hideFooter} hideWorkingRow=${config.hideWorkingRow} lockedIn=${config.lockedIn}`,
           `sidePanel=${sp.enabled} width=${sidebarWidth} minWidth=${sp.minTerminalWidth} compactWriteEdit=${sp.compactWriteEdit}`,
           `split=${splitInstalled ? "fullscreen" : "off"}`,
           `config: ${prettyConfigPath(agentDir())}`,
         ];
         ctx.ui.notify(status.join("\n"), "info");
+        return;
+      }
+
+      if (action === "lockedin" || action === "locked" || action === "lockin") {
+        toggleLockedIn(ctx);
         return;
       }
 
@@ -999,7 +1303,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
 
-      ctx.ui.notify("Usage: /pretty [on|off|reload|status]", "warning");
+      ctx.ui.notify("Usage: /pretty [on|off|reload|status|lockedin]", "warning");
     },
   });
 }

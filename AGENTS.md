@@ -14,12 +14,38 @@ Layout:
   loads the separate pi-web repo as a git package. Pi caches it under ignored
   `agent/git/`; no local checkout is required.
 - `agent/extensions/guard.ts` — blocks direct network bash tools (`curl`,
-  `wget`, `nc`, …) and intercepts `!` commands; use
-  `web_search`/`web_fetch` instead.
+  `wget`, `nc`, …) and intercepts `!` commands when the sandbox is not in
+  allowlist mode; in `network.mode: "allowlist"` the sandbox proxy is the
+  boundary and the heuristic steps aside. Use `web_search`/`web_fetch` for web
+  research.
+- `agent/extensions/tools/` — efficient backends for pi's search tools:
+  ripgrep behind `grep` (context lines, multiline, type filters, case modes,
+  files/count output), fd behind `find` (types, extensions, depth, size/mtime,
+  NUL-safe paths), eza behind `ls` (long listing, tree, git status), fzf for
+  fuzzy path ranking. pi rejects duplicate tool names between extensions, so
+  `sandbox` owns the `grep`/`find`/`ls` registrations and calls
+  `grepBackend()`/`findBackend()`/`lsBackend()` first, falling back to
+  `createGrepToolDefinition`/`createFindToolDefinition`/`createLsToolDefinition`.
+  `read`/`edit`/`write`/`bash` stay built-in (pi's read handles image content
+  blocks; bat adds nothing a model can use). Config: `agent/tools.json`;
+  `/tools` reports the active backend. Pure modules: `grep.ts`, `find.ts`,
+  `ls.ts`, `registry.ts`, `config.ts`, `backends.ts` (injected runner, so
+  fallback paths are testable).
 - `agent/extensions/context-manager/` — persistent memory (`memory` tool,
   `/memory`, `<memory>` system-prompt section), stale tool-result pruning via
   `turn_end` + `context_edit` drafts, and `/context`. Config:
   `agent/context-manager.json`; runtime notes in ignored `agent/memory/`.
+- `agent/extensions/openrouter/` — OpenRouter request shaping for every
+  `openrouter` request: provider routing, model fallbacks, plugins
+  (`response-healing`, `context-compression`, raw `alignment`/`armor`), server
+  tools, service tiers, app attribution, response caching, `session_id` pinning,
+  and router-metadata telemetry via `before_provider_headers` /
+  `before_provider_request` / `after_provider_response` /
+  `provider_stream_event`. Config: `agent/openrouter.json`;
+  `/openrouter [status|last|on|off|reload]`. Pure modules: `config.ts`,
+  `plan.ts`. `plugins.contextCompressionAtPercent` (default 85) arms the
+  compression plugin from `ctx.getContextUsage()`, the last line of defence above
+  pi compaction. Crawl index + capability/refactor plan: `docs/openrouter/`.
 - `agent/extensions/pretty/` — animated editor border/shimmer, titlebar
   spinner, full-height draggable split sidebar (live `write`/`edit` code +
   activity tracker) in fullscreen mode, and compact main-chat tool renderers.
@@ -33,18 +59,30 @@ Layout:
 - `agent/extensions/shared/sandbox.ts` — shared runtime for all process-spawning
   extensions: loads `sandbox.json`, builds path policy/masks, finds bwrap,
   builds command sandbox args, runs captured commands with timeout/abort/output
-  truncation, and spawns long-lived sandboxed processes (LSP). Any new extension
-  that executes commands or starts servers should route through this.
+  truncation, and spawns long-lived sandboxed processes (LSP). It also registers
+  active children for exit cleanup, terminates gracefully (SIGTERM -> grace ->
+  SIGKILL; grace from `sandbox.json` `process.graceMs`), and optionally wraps
+  each launch in a transient `systemd-run --user --scope` cgroup with
+  `MemoryMax`/`CPUQuota`/`TasksMax` (`process.backend: auto|direct|systemd`,
+  probe-cached, falls back to direct bwrap when no user manager is reachable).
+  Pure helpers live in `shared/process.ts` (tests in `shared/test/`). Any new
+  extension that executes commands or starts servers should route through this.
 - `agent/extensions/lsp/` — sandboxed multi-language LSP (`lsp` tool, `/lsp`
   command). Presets for C/C++/Rust/Python/JS-TS/CSS/HTML/Markdown/Bash/Nix;
   config overrides/additions in `agent/lsp.json`. Pure modules: `config.ts`,
   `protocol.ts`, `text.ts`, `format.ts`; client/manager in `client.ts` /
   `manager.ts`; `/reload`/`session_shutdown` shut down all servers.
-- `agent/extensions/devtools/` — sandboxed `git`, `checks`, `diagnostics`,
-  `review` tools; config in `agent/devtools.json`; pure parsers/config/tests.
-  Diagnostics calls the `lsp` tool via `ctx.executeTool` and parses check
-  output; check detection covers package scripts, Cargo, pytest, Nix flake and
-  Makefile check targets.
+- `agent/extensions/devtools/` — sandboxed `git`, `gh`, `checks`,
+  `diagnostics`, `review` tools; config in `agent/devtools.json`; pure
+  parsers/config/tests. `git` covers status/diff/log/show/branches/add/unstage/
+  commit (amend `--no-edit`, signing)/fetch/pull/push/checkout/tag/stash with
+  validated refs/argv. `gh` wraps auth status, repo/PR/issue/Actions actions,
+  generic `api`, and `raw`; host auth (`GH_TOKEN`/`GITHUB_TOKEN` or host
+  `gh auth token`) is injected only into that sandboxed process as `GH_TOKEN`
+  (mount only `config.yml` when token is injected, never `hosts.yml`; default
+  `gh.network: false`, enabled in this config). Diagnostics calls the `lsp`
+  tool via `ctx.executeTool` and parses check output; check detection covers
+  package scripts, Cargo, pytest, Nix flake and Makefile check targets.
 - `agent/extensions/settings-menu/` — `/config` and `/preferences` immersive TUI
   menu using `pi-tui` `SettingsList` (categories, submenus, search, mouse) with
   per-option explanations; writes `agent/*.json` via `withFileMutationQueue`.
@@ -84,8 +122,9 @@ into docs or tests.
   dependencies are needed; `@earendil-works/*` and `typebox` are host-provided.
 - **Pure modules for tests:** keep logic that does not need pi imports in pure
   modules (`memory.ts`, `prune.ts`, `config.ts`, `animation.ts`, `format.ts`,
-  `preview.ts`, `guard.ts`, `bwrap.ts`, `shared/sandbox.ts`, LSP `protocol`/
-  `format`/`text`, devtools `parsers`/`checks`/`git`, settings `menu.ts`). Tests
+  `preview.ts`, `metrics.ts`, `guard.ts`, `bwrap.ts`, `shared/sandbox.ts`/`process.ts`, LSP
+  `protocol`/`format`/`text`, devtools `parsers`/`checks`/`git`, settings
+  `menu.ts`). Tests
   use `node --test test/*.test.ts` (Node 22+ native TS). Every extension must
   have tests and is picked up automatically by `agent/bin/pi-extensions-ci`.
 - **Host APIs:** pi 1.10.0 exposes only `@earendil-works/pi-coding-agent`,
@@ -127,12 +166,34 @@ into docs or tests.
   stream handling.
 - Regular (non-fullscreen) mode has no split sidebar; only apply the root wrap
   when `isViewportTUI(tui)` is true.
+- Optional `pretty.lockedIn` (`/lockedin` or `/pretty lockedin`) is a visual,
+  data-driven turbo working animation: `metrics.ts` tracks `message_update`
+  deltas + provider `usage.output` for live tok/s, sparkline samples, phase
+  (`waiting`/`thinking`/`streaming`/`toolcall`/`tool`), active tool name/elapsed,
+  escalating phrases (`lockInDegree`: <20/20/55+ tok/s → `LOCKED IN!` /
+  `LOCKED THE HELL IN` / `LOCKED THE FUCK IN`), and adaptive tick ms via
+  recursive `setTimeout` (so toggling takes effect next frame). Border shimmer
+  phase advances with tok/s; pure helpers live in `animation.ts`
+  (`lockedInIcon`, `turboWaveIntensity`), `metrics.ts`, and `format.ts`
+  (`formatLockedInStatus`).
 - Tool renderers are registered via `pi.registerToolRenderer(...)`; for
   `write`/`edit` they return compact rows unless `context.expanded` (ctrl+o) or
   `sidePanel.compactWriteEdit` is false. Live streaming code comes from
   `message_update` (`toolcall_start|delta|end`, `assistantMessageEvent.partial`)
   and is mirrored with `tool_call`/`tool_execution_*` events. No model tokens are
   used for the panel.
+- Stage colour comes from `phases.ts`: `displayPhase()` collapses pi's stream
+  phase plus the active tool name into `thinking | writing | reading | tool`
+  (`toolPhase()` classifies tool names; `read`/`grep`/`find`/`ls` are reading,
+  `write`/`edit` writing). `PHASE_COLORS` maps each stage to a theme colour
+  (thinking → warning, writing → success, reading → accent); the editor's top
+  border shows the lowercase label and the sidebar status shows `label · elapsed`.
+  `phaseColors: false` reverts to one accent colour. Keep it pure and tested.
+- The OpenRouter route line (sidebar footer + bottom-border marker) reads the
+  shared bridge `shared/openrouter-route.ts` (`getRoute`/`onRouteChange`) that
+  the `openrouter` extension publishes to; keep the bridge globalThis-symbol
+  based so separate module graphs agree, and gate the line on
+  `showRoute`. This is the only cross-extension UI dependency pretty has.
 - `/pretty` status/commands report `width` from the live `sidebarWidth`, not the
   config file; config has no `height` field (the sidebar is full-height).
 - Session cost in the bottom border is summed from entry/assistant/toolResult/
@@ -190,12 +251,40 @@ into docs or tests.
   missing. Keep path/symlink/env/bwrap tests in `test/*.test.ts`.
 - Inner bash sandbox mounts only the workspace rw at its real path (no
   `~/.pi`, no `/run/pi-web`), uses `--unshare-all` (no `--share-net` unless
-  `bash.network: true`), and masks deny paths that lie inside the workspace or
-  any extra `bash.extraReadOnly`/`extraWritable` mount (`--ro-bind /dev/null`
-  for files, `--tmpfs` for dirs).
-- Because the inner bash sandbox hides `$HOME` and has no network, SSH-signed
-  git commits and `nix run` pre-commit hooks fail when run through the bash
-  tool; commit from a host shell (or accept an unsigned commit deliberately).
+  `network.mode: "host"` and a tool requests network), and masks deny paths
+  that lie inside the workspace or any extra
+  `bash.extraReadOnly`/`extraWritable` mount (`--ro-bind /dev/null` for files,
+  `--tmpfs` for dirs).
+- Network policy is `sandbox.json` `network` (`mode: host|allowlist|isolated`,
+  `allowDomains`, `denyDomains`, `proxyPort`). In `allowlist` mode this config
+  uses an isolated netns + loopback net-bridge (`sandbox/net-bridge.mjs`) to a
+  host HTTP/CONNECT proxy (`shared/net.ts`) over a bind-mounted Unix socket;
+  domain allow/deny + private-IP blocking live in
+  `sandbox/network-policy.ts`. Proxy env vars, generated `ssh` wrapper and
+  `GIT_SSH_COMMAND -o ProxyCommand` route git/gh/npm/pip/go/ssh; exact
+  allowlisted domains are resolved into sandbox `/etc/hosts` with pinned
+  nsswitch/resolv.conf (no in-sandbox DNS server needed). `bash.network` and
+  devtools `network` flags only *request* network; mode decides enforcement.
+  Keep `mode: "allowlist"` and `bash.network: true` in this config.
+- SSH signing/agent forwarding is opt-in via `ssh` in `agent/sandbox.json`
+  (`enabled`, `keyDir`, `forwardAgent`, optional `agentSocket`,
+  `bypassSystemConfig`). When enabled, `shared/ssh.ts` binds the key dir and
+  host agent socket read-only, sets `SSH_AUTH_SOCK`, sets
+  `GIT_SSH_COMMAND="ssh -F <user config|/dev/null> -o BatchMode=yes"`, and
+  masks the host `ssh_config` target (Nix store root-owned files appear as
+  overflow uid in the user namespace). Keep it enabled in this config so
+  sandboxed git commits are SSH-signed and pushes work.
+- Because the inner bash sandbox hides `$HOME` and has no network, `nix run`
+  pre-commit hooks fail through the bash tool; SSH-signed git commits work
+  when `ssh.enabled` is true and the host agent holds the passphrase-protected
+  key.
+- systemd user scopes are used opportunistically: the probe requires a real
+  `XDG_RUNTIME_DIR` (not `/tmp/pi-runtime` inside `pi-sandbox`) plus
+  `systemd-run`/`systemctl` and a user manager socket/session bus. Inside
+  `pi-sandbox` or the inner bash sandbox it falls back to direct bwrap (which
+  still cleans up the process group via SIGTERM->SIGKILL and the exit hook).
+  `bwrap` args include `--new-session`; `/sandbox status` reports the effective
+  backend and limits.
 - Minimal root binds: `/nix`, `/etc`, `/run/current-system`, `/run/wrappers`,
   optional `/run/systemd/resolve`, `/run/nscd`, `/run/pi-web`, `/sys`, `/bin`,
   `/usr`, `/lib64`; minimal `/dev`, private `/tmp`, `/var/tmp`, `/dev/shm`,

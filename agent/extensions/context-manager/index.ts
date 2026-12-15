@@ -28,6 +28,11 @@ import {
   type MemoryScope,
 } from "./memory.ts";
 import { planPruning, PRUNED_MARKER, type ProjectedEntryLike } from "./prune.ts";
+import {
+  cacheSummary,
+  collectUsage,
+  formatUsageLines,
+} from "./session-usage.ts";
 
 function scopedMemoryFile(cwd: string, scope: MemoryScope): string {
   const files = memoryFiles(getAgentDir(), cwd);
@@ -245,6 +250,20 @@ export default function (pi: ExtensionAPI) {
       const stats = projectionToolStats(projection.entries);
       const { files, snapshot } = await readMemorySnapshot(getAgentDir(), ctx.cwd);
 
+      // Token/cost/cache accounting from the branch's usage records. Model
+      // prices come from the registry so cache savings use the real input rate.
+      const report = collectUsage(ctx.sessionManager.getBranch());
+      const cache = cacheSummary(report, (provider, model) => {
+        try {
+          const found = ctx.modelRegistry.find(provider, model);
+          const rate = found?.cost?.input;
+          return typeof rate === "number" ? rate : null;
+        } catch {
+          return null;
+        }
+      });
+      const usageLines = formatUsageLines(report, cache);
+
       const usageLine = usage?.tokens != null
         ? `${usage.tokens.toLocaleString()} / ${usage.contextWindow.toLocaleString()} tokens` +
           (usage.percent != null ? ` (${usage.percent.toFixed(1)}%)` : "")
@@ -252,6 +271,7 @@ export default function (pi: ExtensionAPI) {
 
       const lines = [
         `Context usage: ${usageLine}`,
+        ...usageLines,
         `Messages in projection: ${projection.messages.length} (${ctx.sessionManager.getBranch().length} entries on branch)`,
         `Tool results: ${stats.count} total, ${stats.chars.toLocaleString()} chars, ${stats.pruned} pruned`,
         `Memory: ${snapshot.project.length} project, ${snapshot.global.length} global (injection ${config.memory.enabled ? "on" : "off"}, cap ${config.memory.maxInjectedChars} chars)`,

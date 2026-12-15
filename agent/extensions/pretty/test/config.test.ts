@@ -23,3 +23,25 @@ test("pretty config defaults and partial merge", () => {
   assert.equal(invalid.sidePanel.width, DEFAULT_PRETTY_CONFIG.sidePanel.width);
   assert.equal(invalid.sidePanel.minTerminalWidth, DEFAULT_PRETTY_CONFIG.sidePanel.minTerminalWidth);
 });
+
+test("lockedIn mode config validation", () => {
+  assert.equal(DEFAULT_PRETTY_CONFIG.lockedIn, false);
+  assert.equal(parsePrettyConfig(undefined).lockedIn, false);
+  assert.equal(parsePrettyConfig({ lockedIn: true }).lockedIn, true);
+  assert.equal(parsePrettyConfig({ lockedIn: "yes" }).lockedIn, false);
+});
+
+test("showRoute defaults on and can be disabled", () => {
+  assert.equal(DEFAULT_PRETTY_CONFIG.showRoute, true);
+  assert.equal(parsePrettyConfig({}).showRoute, true);
+  assert.equal(parsePrettyConfig({ showRoute: false }).showRoute, false);
+  // Non-boolean values fall back to the default.
+  assert.equal(parsePrettyConfig({ showRoute: "no" }).showRoute, true);
+});
+
+test("phaseColors defaults on and can be disabled", () => {
+  assert.equal(DEFAULT_PRETTY_CONFIG.phaseColors, true);
+  assert.equal(parsePrettyConfig({}).phaseColors, true);
+  assert.equal(parsePrettyConfig({ phaseColors: false }).phaseColors, false);
+  assert.equal(parsePrettyConfig({ phaseColors: "no" }).phaseColors, true);
+});

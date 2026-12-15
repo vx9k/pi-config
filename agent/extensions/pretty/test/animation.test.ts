@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SPINNER_FRAMES, animationDelayMs, spinnerFrame, waveIntensity } from "../animation.ts";
+import {
+  LOCKED_IN_ICONS,
+  SPINNER_FRAMES,
+  animationDelayMs,
+  lockedInDelayMs,
+  lockedInIcon,
+  spinnerFrame,
+  turboWaveIntensity,
+  waveIntensity,
+} from "../animation.ts";
 
 test("spinner frames cycle", () => {
   assert.ok(SPINNER_FRAMES.length > 0);
@@ -24,4 +33,24 @@ test("waveIntensity produces a smooth bounded wave", () => {
 
 test("animation delay is positive", () => {
   assert.ok(animationDelayMs() > 0);
+});
+
+test("locked-in animations are faster and cycle icons", () => {
+  assert.ok(lockedInDelayMs() > 0);
+  assert.ok(lockedInDelayMs() < animationDelayMs());
+  assert.equal(lockedInIcon(0), LOCKED_IN_ICONS[0]);
+  assert.equal(lockedInIcon(LOCKED_IN_ICONS.length), LOCKED_IN_ICONS[0]);
+  assert.equal(lockedInIcon(-1), LOCKED_IN_ICONS[LOCKED_IN_ICONS.length - 1]);
+});
+
+test("turbo wave is bounded and double-peaked", () => {
+  const values = Array.from({ length: 36 }, (_, col) => turboWaveIntensity(col, 0));
+  assert.ok(values.every((v) => v >= 0 && v <= 1));
+  assert.ok(values.filter((v) => v > 0.5).length >= 6);
+  assert.ok(Math.max(...values) > 0.9);
+  // Phase moves the highlight.
+  assert.notDeepEqual(
+    values.slice(0, 18),
+    Array.from({ length: 18 }, (_, col) => turboWaveIntensity(col, 5)),
+  );
 });

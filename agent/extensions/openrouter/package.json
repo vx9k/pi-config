@@ -1,0 +1,13 @@
+{
+  "name": "pi-openrouter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenRouter request shaping for pi: provider routing, plugins, model fallbacks, service tiers, app attribution, response caching, server tools, and routing telemetry.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
