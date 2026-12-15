@@ -55,6 +55,22 @@ function handle(msg) {
   if (msg.method === "textDocument/didChange") {
     const { uri } = msg.params.textDocument;
     docs.set(uri, msg.params.contentChanges[0].text);
+    send({
+      jsonrpc: "2.0",
+      method: "textDocument/publishDiagnostics",
+      params: {
+        uri,
+        diagnostics: [
+          {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } },
+            severity: 1,
+            code: "MOCK2",
+            source: "mock",
+            message: "mock diagnostic updated",
+          },
+        ],
+      },
+    });
     return;
   }
   if (msg.method === "textDocument/didClose") return;

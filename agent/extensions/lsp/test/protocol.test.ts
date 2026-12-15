@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { encodeLspMessage, LspMessageParser } from "../protocol.ts";
+import { MAX_HEADER_BYTES, encodeLspMessage, LspMessageParser } from "../protocol.ts";
 
 test("encode and parse a single message", () => {
   const parser = new LspMessageParser();
@@ -29,4 +29,9 @@ test("parser rejects missing/invalid/oversized headers", () => {
     () => new LspMessageParser().push(Buffer.from("Content-Length: 2\r\n\r\n{x")),
     /invalid JSON/,
   );
+});
+
+test("parser rejects oversized headers without a terminator", () => {
+  const parser = new LspMessageParser();
+  assert.throws(() => parser.push(Buffer.alloc(MAX_HEADER_BYTES + 16, 0x41)), /header exceeds/);
 });

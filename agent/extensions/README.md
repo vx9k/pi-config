@@ -29,9 +29,17 @@ agent/extensions/
     config.ts           # config parsing (pure)
     guard.ts            # path policy / symlink escape checks (pure)
     bwrap.ts            # safe env + sandbox argv builder (pure)
+    network-policy.ts   # domain allow/deny + private IP policy (pure)
+    net-bridge.mjs      # in-sandbox loopback TCP/SSH bridge to host proxy
     test/
     package.json
-  shared/               # shared sandbox runtime for LSP/devtools/MCP-style tools (not auto-discovered)
+  shared/               # shared sandbox runtime + process supervision for LSP/devtools (not auto-discovered)
+    sandbox.ts          # sandbox launch/spawn/run, systemd scope wrapping, graceful termination
+    process.ts          # pure systemd scope args, availability probe, SIGTERM->SIGKILL helper
+    net.ts              # host allowlist proxy + generated hosts/proxy/ssh bridge plan
+    ssh.ts              # pure SSH key/agent forwarding plan
+    gh.ts               # pure host gh token discovery
+    test/               # node --test suites for shared pure modules
   lsp/                  # sandboxed multi-language LSP tool + /lsp command
   devtools/             # sandboxed git, checks, diagnostics, review/diff tools
   settings-menu/        # immersive categorized /config TUI menu (pi-tui SettingsList)

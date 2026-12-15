@@ -7,6 +7,7 @@ test("devtools config defaults and validation", () => {
   assert.deepEqual(parseDevtoolsConfig(undefined), DEFAULT_DEVTOOLS_CONFIG);
   const cfg = parseDevtoolsConfig({
     git: { network: true, timeoutSec: 5, extraReadOnly: ["~/.ssh"], env: { GIT_AUTHOR_NAME: "Test" } },
+    gh: { network: true, timeoutSec: 15, configDir: " ~/.gh ", tokenFromHost: false },
     checks: {
       auto: false,
       timeoutSec: 10,
@@ -20,6 +21,10 @@ test("devtools config defaults and validation", () => {
   assert.equal(cfg.git.network, true);
   assert.equal(cfg.git.timeoutSec, 5);
   assert.deepEqual(cfg.git.extraReadOnly, ["~/.ssh"]);
+  assert.equal(cfg.gh.network, true);
+  assert.equal(cfg.gh.timeoutSec, 15);
+  assert.equal(cfg.gh.configDir, "~/.gh");
+  assert.equal(cfg.gh.tokenFromHost, false);
   assert.equal(cfg.checks.auto, false);
   assert.equal(cfg.checks.commands.fmt.command, "prettier --check .");
   assert.equal(cfg.checks.commands.bad, undefined);

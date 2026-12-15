@@ -7,6 +7,7 @@ import {
   languageIdForPath,
   parseLspConfig,
   serverForPath,
+  serverInstallHint,
 } from "../config.ts";
 
 test("default presets cover the supported languages", () => {
@@ -47,6 +48,29 @@ test("config overrides and custom servers", () => {
   assert.deepEqual(custom?.extensions, [".foo"]);
   assert.equal(custom?.sandbox, false);
   assert.equal(serverForPath(config, "/p/x.foo")?.id, "custom");
+});
+
+test("autoDiscover false uses only explicitly configured servers", () => {
+  const explicit = parseLspConfig({
+    autoDiscover: false,
+    servers: { python: { command: "basedpyright-langserver" } },
+  });
+  assert.equal(explicit.servers.length, 1);
+  assert.equal(explicit.servers[0]?.id, "python");
+  assert.equal(explicit.servers[0]?.command, "basedpyright-langserver");
+  assert.equal(explicit.servers[0]?.language, "python");
+  assert.equal(serverForPath(explicit, "/p/a.ts"), undefined);
+  assert.equal(serverForPath(explicit, "/p/a.py")?.id, "python");
+  assert.equal(parseLspConfig({ autoDiscover: false }).servers.length, 0);
+});
+
+test("missing preset servers expose install hints", () => {
+  const config = parseLspConfig(undefined);
+  const rust = config.servers.find((s) => s.id === "rust-analyzer")!;
+  assert.match(serverInstallHint(rust) ?? "", /nix profile install nixpkgs#rust-analyzer/);
+  const nix = config.servers.find((s) => s.id === "nix")!;
+  assert.match(serverInstallHint(nix) ?? "", /nixd/);
+  assert.equal(serverInstallHint({ id: "custom" }), undefined);
 });
 
 test("language ids, workspace check and root detection", () => {

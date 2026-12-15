@@ -19,6 +19,13 @@ import {
   type CheckRunResult,
 } from "./checks.ts";
 import {
+  buildCheckoutArgs,
+  buildCommitCommand,
+  buildFetchArgs,
+  buildPullArgs,
+  buildPushArgs,
+  buildStashArgs,
+  buildTagCommand,
   formatGitBranches,
   formatGitStatus,
   getGitBranches,
@@ -29,7 +36,19 @@ import {
   validateGitPaths,
   validateRef,
   type GitContext,
+  type GitStashAction,
 } from "./git.ts";
+import {
+  buildGhArgs,
+  ghFailure,
+  isGhOk,
+  runGh,
+  type GhApiMethod,
+  type GhCommandParams,
+  type GhContext,
+  type GhFieldValue,
+  type GhMergeMethod,
+} from "./gh.ts";
 import {
   formatProjectDiagnostics,
   isLikelyTestFile,
@@ -145,25 +164,60 @@ export default function (pi: ExtensionAPI) {
     name: "git",
     label: "Git",
     description:
-      "Sandbox-aware structured git operations: status, diff, log, show, branches, add, unstage, commit. Runs git inside the bubblewrap sandbox.",
+      "Sandbox-aware structured git operations: status, diff, log, show, branches, add, unstage, commit, fetch, pull, push, checkout, tag, stash. Runs git inside the bubblewrap sandbox.",
     promptSnippet: "Inspect or update git state with structured output",
     promptGuidelines: [
-      "Use git status/diff/log/show/branches instead of raw bash git for common inspection; use git add/commit only when asked to commit.",
-      "The git tool is sandboxed: network and SSH signing are disabled by default; configure git.network/extra mounts in agent/devtools.json if needed.",
+      "Use git status/diff/log/show/branches instead of raw bash git for common inspection; use git add/commit/push when asked to commit or publish changes.",
+      "The git tool is sandboxed: network is disabled in agent/devtools.json unless git.network is true; enable sandbox.json ssh for SSH signing/agent forwarding.",
     ],
     parameters: Type.Object({
-      action: StringEnum(["status", "diff", "log", "show", "branches", "add", "unstage", "commit"] as const),
+      action: StringEnum([
+        "status",
+        "diff",
+        "log",
+        "show",
+        "branches",
+        "add",
+        "unstage",
+        "commit",
+        "fetch",
+        "pull",
+        "push",
+        "checkout",
+        "tag",
+        "stash",
+      ] as const),
       paths: Type.Optional(Type.Array(Type.String({ description: "Workspace-relative paths" }))),
       path: Type.Optional(Type.String({ description: "Single path filter / target" })),
       staged: Type.Optional(Type.Boolean({ description: "Diff staged changes" })),
       stat: Type.Optional(Type.Boolean({ description: "Show diffstat" })),
       limit: Type.Optional(Type.Number({ description: "Log limit (1-100)" })),
-      ref: Type.Optional(Type.String({ description: "Ref for show (default HEAD)" })),
-      message: Type.Optional(Type.String({ description: "Commit message" })),
-      all: Type.Optional(Type.Boolean({ description: "Commit -a (all tracked modified files)" })),
+      ref: Type.Optional(Type.String({ description: "Ref for show/checkout/tag (default HEAD)" })),
+      name: Type.Optional(Type.String({ description: "Tag name for tag" })),
+      branch: Type.Optional(Type.String({ description: "Branch name for checkout/pull/push" })),
+      remote: Type.Optional(Type.String({ description: "Remote name for fetch/pull/push" })),
+      setUpstream: Type.Optional(Type.Boolean({ description: "Push -u (set upstream)" })),
+      forceWithLease: Type.Optional(Type.Boolean({ description: "Push --force-with-lease" })),
+      dryRun: Type.Optional(Type.Boolean({ description: "Push --dry-run" })),
+      prune: Type.Optional(Type.Boolean({ description: "Fetch --prune" })),
+      rebase: Type.Optional(Type.Boolean({ description: "Pull --rebase" })),
+      ffOnly: Type.Optional(Type.Boolean({ description: "Pull --ff-only" })),
+      create: Type.Optional(Type.Boolean({ description: "Checkout -b (create branch)" })),
+      startPoint: Type.Optional(Type.String({ description: "Checkout start point when creating a branch" })),
+      annotated: Type.Optional(Type.Boolean({ description: "Create an annotated tag" })),
+      allowEmpty: Type.Optional(Type.Boolean({ description: "Commit --allow-empty" })),
+      noEdit: Type.Optional(Type.Boolean({ description: "Commit/amend without editing the message" })),
+      stashAction: Type.Optional(
+        StringEnum(["push", "list", "pop", "apply", "drop", "show"] as const),
+      ),
+      includeUntracked: Type.Optional(Type.Boolean({ description: "Stash push -u" })),
+      stashRef: Type.Optional(Type.String({ description: "Stash ref like stash@{0}" })),
+      message: Type.Optional(Type.String({ description: "Commit/tag/stash message" })),
+      all: Type.Optional(Type.Boolean({ description: "Commit -a or fetch --all" })),
       amend: Type.Optional(Type.Boolean({ description: "Amend last commit" })),
-      sign: Type.Optional(Type.Boolean({ description: "Override signing for commit (false disables signing)" })),
+      sign: Type.Optional(Type.Boolean({ description: "Override signing for commit/tag (false disables signing)" })),
       skipHooks: Type.Optional(Type.Boolean({ description: "Commit --no-verify (skip hooks)" })),
+      tags: Type.Optional(Type.Boolean({ description: "Fetch/push --tags" })),
       timeoutSec: Type.Optional(Type.Number({ description: "Timeout override in seconds" })),
     }),
     executionMode: "sequential",
@@ -244,21 +298,241 @@ export default function (pi: ExtensionAPI) {
         };
       }
       if (action === "commit") {
-        const message = params.message?.trim();
-        if (!message) throw new Error("git commit requires a non-empty message.");
-        const prefix = params.sign === false ? ["-c", "commit.gpgsign=false"] : [];
-        const args = ["commit", "-m", message];
-        if (params.all) args.push("-a");
-        if (params.amend) args.push("--amend");
-        if (params.skipHooks) args.push("--no-verify");
-        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec, argsPrefix: prefix });
+        const { argsPrefix, args } = buildCommitCommand({
+          message: params.message,
+          all: params.all,
+          amend: params.amend,
+          noEdit: params.noEdit,
+          allowEmpty: params.allowEmpty,
+          sign: params.sign,
+          skipHooks: params.skipHooks,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec, argsPrefix });
         if (!isGitOk(result)) throw gitFailure(result, "commit");
         return {
           content: [{ type: "text" as const, text: result.combined.trim() || "Committed." }],
           details: { action, exitCode: result.exitCode, signed: params.sign !== false },
         };
       }
+      if (action === "fetch" || action === "pull" || action === "push") {
+        if (!config.git.network) {
+          throw new Error(`git ${action} requires network: set git.network=true in agent/devtools.json.`);
+        }
+      }
+      if (action === "fetch") {
+        const args = buildFetchArgs({
+          remote: params.remote,
+          all: params.all,
+          prune: params.prune,
+          tags: params.tags,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
+        if (!isGitOk(result)) throw gitFailure(result, "fetch");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || "Fetched." }],
+          details: { action, args, exitCode: result.exitCode },
+        };
+      }
+      if (action === "pull") {
+        const args = buildPullArgs({
+          remote: params.remote,
+          branch: params.branch,
+          rebase: params.rebase,
+          ffOnly: params.ffOnly,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
+        if (!isGitOk(result)) throw gitFailure(result, "pull");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || "Pulled." }],
+          details: { action, args, exitCode: result.exitCode },
+        };
+      }
+      if (action === "push") {
+        const args = buildPushArgs({
+          remote: params.remote,
+          branch: params.branch,
+          setUpstream: params.setUpstream,
+          forceWithLease: params.forceWithLease,
+          tags: params.tags,
+          dryRun: params.dryRun,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
+        if (!isGitOk(result)) throw gitFailure(result, "push");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || "Pushed." }],
+          details: { action, args, exitCode: result.exitCode, forceWithLease: Boolean(params.forceWithLease) },
+        };
+      }
+      if (action === "checkout") {
+        const args = buildCheckoutArgs({
+          branch: params.branch,
+          ref: params.ref,
+          create: params.create,
+          startPoint: params.startPoint,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
+        if (!isGitOk(result)) throw gitFailure(result, "checkout");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || "Checked out." }],
+          details: { action, args, exitCode: result.exitCode },
+        };
+      }
+      if (action === "tag") {
+        const name = params.name ?? params.branch;
+        if (!name) throw new Error("git tag requires name.");
+        const { argsPrefix, args } = buildTagCommand({
+          name,
+          message: params.message,
+          annotated: params.annotated,
+          sign: params.sign,
+          ref: params.ref,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec, argsPrefix });
+        if (!isGitOk(result)) throw gitFailure(result, "tag");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || "Tagged." }],
+          details: { action, args, exitCode: result.exitCode, signed: params.sign !== false },
+        };
+      }
+      if (action === "stash") {
+        const args = buildStashArgs({
+          stashAction: params.stashAction as GitStashAction | undefined,
+          message: params.message,
+          includeUntracked: params.includeUntracked,
+          stashRef: params.stashRef,
+        });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
+        if (!isGitOk(result)) throw gitFailure(result, "stash");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || result.stdout.trim() || "Done." }],
+          details: { action, args, exitCode: result.exitCode },
+        };
+      }
       throw new Error(`Unsupported git action: ${action}`);
+    },
+  });
+
+  pi.registerTool({
+    name: "gh",
+    label: "GitHub CLI",
+    description:
+      "Sandbox-aware GitHub CLI (gh): auth status, repo view, pull requests, issues, Actions runs, and GitHub REST API. Runs gh inside bubblewrap with the host gh token forwarded only to this invocation.",
+    promptSnippet: "Use gh for GitHub PRs, issues, Actions runs, and API queries",
+    promptGuidelines: [
+      "Use gh instead of raw curl/network commands for GitHub operations; it runs sandboxed with controlled network access and host gh auth.",
+      "Use gh api for arbitrary GitHub REST endpoints and raw only for gh subcommands not covered by structured actions.",
+    ],
+    parameters: Type.Object({
+      action: StringEnum([
+        "auth_status",
+        "repo_view",
+        "pr_list",
+        "pr_view",
+        "pr_diff",
+        "pr_checks",
+        "pr_create",
+        "pr_comment",
+        "pr_merge",
+        "issue_list",
+        "issue_view",
+        "issue_create",
+        "issue_comment",
+        "issue_close",
+        "run_list",
+        "run_view",
+        "api",
+        "raw",
+      ] as const),
+      host: Type.Optional(Type.String({ description: "GitHub hostname for auth_status" })),
+      repo: Type.Optional(Type.String({ description: "GitHub repo (owner/repo)" })),
+      target: Type.Optional(
+        Type.Union([Type.String(), Type.Number()], { description: "PR/issue/run number or URL" }),
+      ),
+      state: Type.Optional(Type.String({ description: "List state: open, closed, merged, all" })),
+      limit: Type.Optional(Type.Number({ description: "List limit (1-100)" })),
+      search: Type.Optional(Type.String({ description: "Search query for list actions" })),
+      title: Type.Optional(Type.String({ description: "Title for create actions" })),
+      body: Type.Optional(Type.String({ description: "Body/comment text" })),
+      base: Type.Optional(Type.String({ description: "PR base branch" })),
+      head: Type.Optional(Type.String({ description: "PR head branch" })),
+      draft: Type.Optional(Type.Boolean({ description: "Create PR as draft" })),
+      comments: Type.Optional(Type.Boolean({ description: "Include comments when viewing PR/issue" })),
+      mergeMethod: Type.Optional(StringEnum(["merge", "squash", "rebase"] as const)),
+      auto: Type.Optional(Type.Boolean({ description: "PR merge --auto" })),
+      deleteBranch: Type.Optional(Type.Boolean({ description: "PR merge --delete-branch" })),
+      labels: Type.Optional(Type.Array(Type.String({ description: "Label names" }))),
+      method: Type.Optional(StringEnum(["GET", "POST", "PATCH", "PUT", "DELETE"] as const)),
+      endpoint: Type.Optional(Type.String({ description: "GitHub REST endpoint path for api" })),
+      fields: Type.Optional(
+        Type.Record(
+          Type.String(),
+          Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]),
+          { description: "API fields (-f strings / -F typed values)" },
+        ),
+      ),
+      headers: Type.Optional(Type.Array(Type.String({ description: "Extra HTTP header (Name: value)" }))),
+      log: Type.Optional(Type.Boolean({ description: "run_view --log" })),
+      logFailed: Type.Optional(Type.Boolean({ description: "run_view --log-failed" })),
+      args: Type.Optional(Type.Array(Type.String({ description: "Arguments for action=raw" }))),
+      timeoutSec: Type.Optional(Type.Number({ description: "Timeout override in seconds" })),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const agentDir = getAgentDir();
+      const config = loadDevtoolsConfig(agentDir);
+      if (!config.enabled || !config.gh.enabled) throw new Error("gh tool is disabled in agent/devtools.json.");
+      const workspace = resolve(ctx.cwd);
+      const runtime = await createSandboxRuntime(agentDir, workspace);
+      const ghCtx: GhContext = {
+        agentDir,
+        workspace,
+        runtime,
+        config,
+        signal,
+      };
+      const ghParams: GhCommandParams = {
+        action: params.action,
+        ...(params.host !== undefined ? { host: params.host } : {}),
+        ...(params.repo !== undefined ? { repo: params.repo } : {}),
+        ...(params.target !== undefined ? { target: params.target } : {}),
+        ...(params.state !== undefined ? { state: params.state } : {}),
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
+        ...(params.search !== undefined ? { search: params.search } : {}),
+        ...(params.title !== undefined ? { title: params.title } : {}),
+        ...(params.body !== undefined ? { body: params.body } : {}),
+        ...(params.base !== undefined ? { base: params.base } : {}),
+        ...(params.head !== undefined ? { head: params.head } : {}),
+        ...(params.draft !== undefined ? { draft: params.draft } : {}),
+        ...(params.comments !== undefined ? { comments: params.comments } : {}),
+        ...(params.mergeMethod !== undefined ? { mergeMethod: params.mergeMethod as GhMergeMethod } : {}),
+        ...(params.auto !== undefined ? { auto: params.auto } : {}),
+        ...(params.deleteBranch !== undefined ? { deleteBranch: params.deleteBranch } : {}),
+        ...(params.labels !== undefined ? { labels: params.labels } : {}),
+        ...(params.method !== undefined ? { method: params.method as GhApiMethod } : {}),
+        ...(params.endpoint !== undefined ? { endpoint: params.endpoint } : {}),
+        ...(params.fields !== undefined ? { fields: params.fields as Record<string, GhFieldValue> } : {}),
+        ...(params.headers !== undefined ? { headers: params.headers } : {}),
+        ...(params.log !== undefined ? { log: params.log } : {}),
+        ...(params.logFailed !== undefined ? { logFailed: params.logFailed } : {}),
+        ...(params.args !== undefined ? { args: params.args } : {}),
+      };
+      const args = buildGhArgs(ghParams);
+      const result = await runGh(ghCtx, args, { timeoutSec: params.timeoutSec });
+      if (!isGhOk(result)) {
+        const failingChecks =
+          params.action === "pr_checks" &&
+          result.exitCode === 1 &&
+          !result.error &&
+          !result.timedOut &&
+          !result.aborted &&
+          result.stdout.trim() !== "";
+        if (!failingChecks) throw ghFailure(result, params.action);
+      }
+      const text = result.stdout.trim() || result.combined.trim() || "(no output)";
+      return {
+        content: [{ type: "text" as const, text }],
+        details: { action: params.action, args, exitCode: result.exitCode, truncated: result.truncated },
+      };
     },
   });
 
@@ -632,6 +906,7 @@ export default function (pi: ExtensionAPI) {
       const lines = [
         `devtools: ${config.enabled ? "enabled" : "disabled"}`,
         `git: ${config.git.enabled ? `enabled, network=${config.git.network ? "shared" : "isolated"}` : "disabled"}`,
+        `gh: ${config.gh.enabled ? `enabled, network=${config.gh.network ? "shared" : "isolated"}, tokenFromHost=${config.gh.tokenFromHost}, configDir=${config.gh.configDir}` : "disabled"}`,
         `checks: ${config.checks.enabled ? `enabled, auto=${config.checks.auto}, custom=${Object.keys(config.checks.commands).length}` : "disabled"}`,
         `diagnostics: ${config.diagnostics.enabled ? `lsp=${config.diagnostics.includeLsp}, checks=${config.diagnostics.includeChecks}` : "disabled"}`,
         `review: ${config.review.enabled ? `enabled, maxDiff=${config.review.maxDiffBytes}` : "disabled"}`,

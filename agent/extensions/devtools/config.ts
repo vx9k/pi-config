@@ -25,6 +25,19 @@ export interface GitToolConfig {
   env: Record<string, string>;
 }
 
+export interface GhToolConfig {
+  enabled: boolean;
+  network: boolean;
+  timeoutSec: number;
+  /** Host gh config dir mounted read-only (expands ~/$VAR). */
+  configDir: string;
+  /** Resolve host token via GH_TOKEN/GITHUB_TOKEN or `gh auth token` and pass as GH_TOKEN. */
+  tokenFromHost: boolean;
+  extraReadOnly: string[];
+  extraWritable: string[];
+  env: Record<string, string>;
+}
+
 export interface ChecksConfig {
   enabled: boolean;
   auto: boolean;
@@ -51,6 +64,7 @@ export interface ReviewConfig {
 export interface DevtoolsConfig {
   enabled: boolean;
   git: GitToolConfig;
+  gh: GhToolConfig;
   checks: ChecksConfig;
   diagnostics: DiagnosticsConfig;
   review: ReviewConfig;
@@ -62,6 +76,16 @@ export const DEFAULT_DEVTOOLS_CONFIG: DevtoolsConfig = {
     enabled: true,
     network: false,
     timeoutSec: 60,
+    extraReadOnly: [],
+    extraWritable: [],
+    env: {},
+  },
+  gh: {
+    enabled: true,
+    network: false,
+    timeoutSec: 60,
+    configDir: "~/.config/gh",
+    tokenFromHost: true,
     extraReadOnly: [],
     extraWritable: [],
     env: {},
@@ -144,10 +168,13 @@ function parseCommandEntry(raw: unknown): CommandCheckConfig | undefined {
 export function parseDevtoolsConfig(raw: unknown): DevtoolsConfig {
   const root = asRecord(raw);
   const git = asRecord(root.git);
+  const gh = asRecord(root.gh);
   const checks = asRecord(root.checks);
   const diagnostics = asRecord(root.diagnostics);
   const review = asRecord(root.review);
   const d = DEFAULT_DEVTOOLS_CONFIG;
+  const ghConfigDir =
+    typeof gh.configDir === "string" && gh.configDir.trim() !== "" ? gh.configDir.trim() : d.gh.configDir;
   const commandsRaw = asRecord(checks.commands);
   const commands: Record<string, CommandCheckConfig> = {};
   for (const [id, entry] of Object.entries(commandsRaw)) {
@@ -164,6 +191,16 @@ export function parseDevtoolsConfig(raw: unknown): DevtoolsConfig {
       extraReadOnly: stringArray(git.extraReadOnly, d.git.extraReadOnly),
       extraWritable: stringArray(git.extraWritable, d.git.extraWritable),
       env: stringRecord(git.env, d.git.env),
+    },
+    gh: {
+      enabled: bool(gh.enabled, d.gh.enabled),
+      network: bool(gh.network, d.gh.network),
+      timeoutSec: numberInRange(gh.timeoutSec, d.gh.timeoutSec, 1, 3600),
+      configDir: ghConfigDir,
+      tokenFromHost: bool(gh.tokenFromHost, d.gh.tokenFromHost),
+      extraReadOnly: stringArray(gh.extraReadOnly, d.gh.extraReadOnly),
+      extraWritable: stringArray(gh.extraWritable, d.gh.extraWritable),
+      env: stringRecord(gh.env, d.gh.env),
     },
     checks: {
       enabled: bool(checks.enabled, d.checks.enabled),

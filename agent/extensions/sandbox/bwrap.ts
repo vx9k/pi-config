@@ -80,6 +80,11 @@ export interface MaskEntry {
   kind: "file" | "dir";
 }
 
+export interface FileMountEntry {
+  source: string;
+  destination: string;
+}
+
 export interface SandboxCommandArgsOptions {
   workspace: string;
   cwd: string;
@@ -88,6 +93,7 @@ export interface SandboxCommandArgsOptions {
   network: boolean;
   extraReadOnly: readonly string[];
   extraWritable: readonly string[];
+  fileMounts?: readonly FileMountEntry[];
   masks: readonly MaskEntry[];
   env: readonly (readonly [string, string])[];
   argv: readonly string[];
@@ -101,6 +107,7 @@ export interface BashSandboxArgsOptions extends Omit<SandboxCommandArgsOptions, 
 export function buildSandboxCommandArgs(options: SandboxCommandArgsOptions): string[] {
   const args: string[] = [
     "--die-with-parent",
+    "--new-session",
     "--clearenv",
     "--unshare-user",
     "--unshare-all",
@@ -150,6 +157,9 @@ export function buildSandboxCommandArgs(options: SandboxCommandArgsOptions): str
   );
   for (const p of options.extraReadOnly) args.push("--ro-bind-try", resolve(p), resolve(p));
   for (const p of options.extraWritable) args.push("--bind-try", resolve(p), resolve(p));
+  for (const mount of options.fileMounts ?? []) {
+    args.push("--ro-bind", resolve(mount.source), resolve(mount.destination));
+  }
   for (const mask of options.masks) {
     if (mask.kind === "dir") args.push("--tmpfs", mask.path);
     else args.push("--ro-bind", "/dev/null", mask.path);

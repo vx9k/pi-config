@@ -14,6 +14,7 @@ import {
   findRoot,
   serverById,
   serverForPath,
+  serverInstallHint,
   type LspConfig,
   type LspServerConfig,
 } from "./config.ts";
@@ -83,9 +84,11 @@ export class LspManager {
       const found = findExecutable(candidate);
       if (found) return found;
     }
+    const hint = serverInstallHint(server);
     throw new Error(
       `LSP server "${server.id}" not found: tried ${candidates.map((c) => `"${c}"`).join(", ")}. ` +
-        `Install it (e.g. add the package to your NixOS profile) or override "command" in agent/lsp.json.`,
+        (hint ? `Install it: ${hint}. ` : "Install it or add the package to your NixOS profile. ") +
+        `Or override "command" in agent/lsp.json.`,
     );
   }
 
@@ -103,6 +106,7 @@ export class LspManager {
         env: server.env,
         argv: [command, ...server.args],
         hostname: "pi-lsp",
+        kind: `lsp-${server.id}`,
         runtime,
       });
     }
@@ -113,7 +117,7 @@ export class LspManager {
       detached: true,
       env: { ...process.env, ...server.env },
     });
-    const kill = () => {
+    const kill = (graceMs = 1000) => {
       if (!child.pid) {
         try {
           child.kill("SIGKILL");
@@ -122,15 +126,21 @@ export class LspManager {
         }
         return;
       }
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
+      const pid = child.pid;
+      const signal = (sig: NodeJS.Signals) => {
         try {
-          child.kill("SIGKILL");
+          process.kill(-pid, sig);
         } catch {
-          // ignore
+          try {
+            process.kill(pid, sig);
+          } catch {
+            // already gone
+          }
         }
-      }
+      };
+      signal("SIGTERM");
+      const timer = setTimeout(() => signal("SIGKILL"), Math.max(0, graceMs));
+      timer.unref?.();
     };
     return { child, kill };
   }
@@ -227,21 +237,20 @@ export class LspManager {
   }
 
   async shutdownServer(serverId?: string): Promise<number> {
-    let closed = 0;
+    const closing: ActiveClient[] = [];
     for (const [key, active] of [...this.clients]) {
       if (serverId && active.server.id !== serverId) continue;
       this.clients.delete(key);
-      await active.client.shutdown().catch(() => {});
-      closed++;
+      closing.push(active);
     }
-    return closed;
+    await Promise.all(closing.map((active) => active.client.shutdown().catch(() => {})));
+    return closing.length;
   }
 
   async shutdownAll(): Promise<void> {
-    for (const active of this.clients.values()) {
-      await active.client.shutdown().catch(() => {});
-    }
+    const closing = [...this.clients.values()];
     this.clients.clear();
+    await Promise.all(closing.map((active) => active.client.shutdown().catch(() => {})));
   }
 }
 

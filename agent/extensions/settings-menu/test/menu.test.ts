@@ -15,6 +15,11 @@ test("categories cover core settings and all LSP presets", () => {
   for (const id of ["models", "interaction", "sandbox", "context", "pretty", "lsp", "devtools"]) {
     assert.ok(ids.has(id), `missing category ${id}`);
   }
+  const sandbox = categories.find((c) => c.id === "sandbox");
+  assert.ok(sandbox.settings.some((s) => s.id === "sandbox.process.backend"));
+  assert.ok(sandbox.settings.some((s) => s.id === "sandbox.process.graceMs"));
+  const pretty = categories.find((c) => c.id === "pretty");
+  assert.ok(pretty.settings.some((s) => s.id === "pretty.lockedIn"));
   const lsp = categories.find((c) => c.id === "lsp");
   assert.ok(lsp.settings.some((s) => s.id === "lsp.server.clangd"));
   assert.ok(lsp.settings.some((s) => s.id === "lsp.server.rust-analyzer"));

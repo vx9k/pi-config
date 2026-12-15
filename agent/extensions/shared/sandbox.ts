@@ -1,16 +1,18 @@
 // shared/sandbox.ts — shared sandboxed process/path helpers for LSP, devtools.
 // Pure Node (no pi imports) so node --test can import it directly.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
   constants as fsConstants,
   existsSync,
   lstatSync,
+  readdirSync,
   realpathSync,
 } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { constants as osConstants, homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildSafeEnv, buildSandboxCommandArgs, type MaskEntry } from "../sandbox/bwrap.ts";
 import { loadSandboxConfig, type SandboxConfig } from "../sandbox/config.ts";
 import {
@@ -19,6 +21,17 @@ import {
   isInside,
   type SandboxPathPolicy,
 } from "../sandbox/guard.ts";
+import {
+  buildSystemdKillArgs,
+  buildSystemdProbeArgs,
+  buildSystemdScopeArgs,
+  canUseSystemdUserScope,
+  makeScopeUnit,
+  terminateWithGrace,
+  type ProcessConfig,
+} from "./process.ts";
+import { buildSshForwardingPlan, resolveSystemSshConfigMask } from "./ssh.ts";
+import { prepareAllowlistNetwork } from "./net.ts";
 
 export interface SandboxRuntime {
   config: SandboxConfig;
@@ -92,7 +105,141 @@ export function resolveBwrapPath(config: SandboxConfig, user = currentUser()): s
       return undefined;
     }
   }
-  return findExecutable("bwrap", user);
+  const found = findExecutable("bwrap", user);
+  if (found) return found;
+  // Fallback: newest bubblewrap in /nix/store (e.g. when sandbox PATH omits it).
+  try {
+    const names = readdirSync("/nix/store")
+      .filter((name) => /-bubblewrap-[^/]+$/.test(name))
+      .sort()
+      .reverse();
+    for (const name of names) {
+      const candidate = join("/nix/store", name, "bin", "bwrap");
+      try {
+        accessSync(candidate, fsConstants.X_OK);
+        return candidate;
+      } catch {
+        // keep looking
+      }
+    }
+  } catch {
+    // no /nix/store
+  }
+  return undefined;
+}
+
+let processCounter = 0;
+let systemdProbePromise: Promise<boolean> | undefined;
+
+/** Probe (once) whether `systemd-run --user --scope` works on the host. */
+function probeSystemdUserScope(): Promise<boolean> {
+  if (!systemdProbePromise) {
+    systemdProbePromise = (async () => {
+      if (
+        !canUseSystemdUserScope(process.env, {
+          executableExists: (name) => Boolean(findExecutable(name)),
+          pathExists: (p) => existsSync(p),
+        })
+      ) {
+        return false;
+      }
+      const exe = findExecutable("systemd-run");
+      if (!exe) return false;
+      const trueBinary = findExecutable("true") ?? "/bin/true";
+      return await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const done = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(ok);
+        };
+        const child = spawn(exe, buildSystemdProbeArgs(trueBinary), {
+          stdio: "ignore",
+          env: process.env,
+        });
+        const timer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // ignore
+          }
+          done(false);
+        }, 3000);
+        timer.unref?.();
+        child.once("error", () => done(false));
+        child.once("exit", (code) => done(code === 0));
+      });
+    })();
+  }
+  return systemdProbePromise;
+}
+
+export async function systemdUserScopeAvailable(): Promise<boolean> {
+  return await probeSystemdUserScope();
+}
+
+export async function resolveProcessBackend(config: ProcessConfig | undefined): Promise<"direct" | "systemd"> {
+  if (!config || config.backend === "direct") return "direct";
+  return (await probeSystemdUserScope()) ? "systemd" : "direct";
+}
+
+function killProcessGroup(pid: number | undefined, signal: NodeJS.Signals): void {
+  if (!pid || pid <= 0) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // already gone
+    }
+  }
+}
+
+function signalSystemdUnit(unit: string | undefined, signal: NodeJS.Signals): void {
+  if (!unit) return;
+  try {
+    spawnSync("systemctl", buildSystemdKillArgs(unit, signal), {
+      stdio: "ignore",
+      timeout: 1500,
+      env: process.env,
+    });
+  } catch {
+    // systemctl missing/unreachable; process-group kill still applies
+  }
+}
+
+interface ActiveProcessEntry {
+  kill: (signal: NodeJS.Signals) => void;
+}
+
+const activeProcesses = new Map<number, ActiveProcessEntry>();
+let exitHookInstalled = false;
+
+function registerActiveProcess(pid: number, entry: ActiveProcessEntry): void {
+  activeProcesses.set(pid, entry);
+  if (!exitHookInstalled) {
+    exitHookInstalled = true;
+    process.once("exit", () => {
+      for (const proc of activeProcesses.values()) {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // best effort at shutdown
+        }
+      }
+      activeProcesses.clear();
+    });
+  }
+}
+
+function unregisterActiveProcess(pid: number | undefined): void {
+  if (pid) activeProcesses.delete(pid);
+}
+
+export function activeProcessCount(): number {
+  return activeProcesses.size;
 }
 
 function resolveExistingPaths(raw: readonly string[], home: string): string[] {
@@ -147,13 +294,25 @@ export interface SandboxLaunchOptions {
   env?: Record<string, string>;
   argv: readonly string[];
   hostname?: string;
+  kind?: string;
   runtime?: SandboxRuntime;
 }
 
 export interface SandboxLaunch {
+  /** Executable to spawn (bwrap directly, or systemd-run wrapping bwrap). */
+  executable: string;
+  /** Resolved bubblewrap binary path. */
   bwrap: string;
   args: string[];
   spawnEnv: NodeJS.ProcessEnv;
+  backend: "direct" | "systemd";
+  unit?: string;
+  runtime: SandboxRuntime;
+}
+
+function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_./@%+=,:-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promise<SandboxLaunch> {
@@ -171,8 +330,47 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
     throw new Error(`Sandbox: cwd blocked outside workspace: ${options.cwd ?? runtime.workspace}`);
   }
 
+  const sourceEnv = { ...process.env, ...(options.env ?? {}) };
+  const requestedNetwork = Boolean(options.network ?? runtime.config.bash.network);
+  const networkMode = runtime.config.network?.mode ?? "host";
+  const useAllowlistNetwork = requestedNetwork && networkMode === "allowlist";
+  const useHostNetwork = requestedNetwork && networkMode === "host";
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const sshPlan = buildSshForwardingPlan({
+    config: runtime.config.ssh,
+    home: runtime.home,
+    sourceEnv,
+    uid,
+    pathExists: (p) => existsSync(p),
+    isSocket: (p) => {
+      try {
+        return lstatSync(p).isSocket();
+      } catch {
+        return false;
+      }
+    },
+    realpath: (p) => {
+      try {
+        return realpathSync(p);
+      } catch {
+        return p;
+      }
+    },
+  });
+
+  const bridgeSourcePath = fileURLToPath(new URL("../sandbox/net-bridge.mjs", import.meta.url));
+  const nodePath = findExecutable("node", runtime.user) ?? "/run/current-system/sw/bin/node";
+  const sshPath = findExecutable("ssh", runtime.user) ?? "/run/current-system/sw/bin/ssh";
+  const netPlan = useAllowlistNetwork
+    ? await prepareAllowlistNetwork(runtime.config.network, bridgeSourcePath, { nodePath, sshPath })
+    : undefined;
   const extraReadOnly = resolveExistingPaths(
-    [...runtime.config.bash.extraReadOnly, ...(options.extraReadOnly ?? [])],
+    [
+      ...runtime.config.bash.extraReadOnly,
+      ...sshPlan.extraReadOnly,
+      ...(netPlan?.extraReadOnly ?? []),
+      ...(options.extraReadOnly ?? []),
+    ],
     runtime.home,
   );
   const extraWritable = resolveExistingPaths(
@@ -181,19 +379,60 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
   );
   const writableSet = new Set(extraWritable);
   const readOnly = extraReadOnly.filter((p) => !writableSet.has(p));
-  const network = Boolean(options.network ?? runtime.config.bash.network);
+  const network = useHostNetwork;
 
   const envMap = new Map(
     buildSafeEnv({
       home: runtime.home,
       user: runtime.user,
-      sourceEnv: { ...process.env, ...(options.env ?? {}) },
+      sourceEnv,
     }),
   );
-  for (const [key, value] of Object.entries(options.env ?? {})) {
-    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) envMap.set(key, value);
+  for (const [key, value] of Object.entries(netPlan?.env ?? {})) envMap.set(key, value);
+  if (netPlan) {
+    const currentPath = envMap.get("PATH") ?? "/run/current-system/sw/bin:/run/wrappers/bin";
+    envMap.set("PATH", `${netPlan.stateDir}/bin:${currentPath}`);
   }
+  for (const [key, value] of Object.entries(sshPlan.env)) envMap.set(key, value);
+  for (const [key, value] of Object.entries(options.env ?? {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    if (key === "SSH_AUTH_SOCK" && sshPlan.agentSocket) {
+      envMap.set(key, sshPlan.agentSocket);
+    } else {
+      envMap.set(key, value);
+    }
+  }
+  const finalArgv = netPlan
+    ? (() => {
+        const proxyCommand = `${shellQuote(nodePath)} ${shellQuote(netPlan.bridgePath)} ssh-proxy ${shellQuote(netPlan.socketPath)} %h %p`;
+        const proxyOption = shellQuote(`ProxyCommand=${proxyCommand}`);
+        const current = envMap.get("GIT_SSH_COMMAND") ?? "ssh -F /dev/null -o BatchMode=yes";
+        if (!/ProxyCommand/i.test(current)) {
+          envMap.set("GIT_SSH_COMMAND", `${current} -o ${proxyOption}`);
+        }
+        return [
+          nodePath,
+          netPlan.bridgePath,
+          "proxy",
+          netPlan.socketPath,
+          String(netPlan.proxyPort),
+          "--",
+          ...options.argv,
+        ];
+      })()
+    : options.argv;
   const env = [...envMap.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+  const masks = collectSandboxMasks(runtime, [runtime.workspace, ...readOnly, ...extraWritable]);
+  if (sshPlan.maskSystemSshConfig) {
+    const sshConfigTarget = resolveSystemSshConfigMask(
+      (p) => existsSync(p),
+      (p) => realpathSync(p),
+    );
+    if (sshConfigTarget && !masks.some((mask) => mask.path === sshConfigTarget)) {
+      masks.push({ path: sshConfigTarget, kind: "file" });
+    }
+  }
 
   const args = buildSandboxCommandArgs({
     workspace: runtime.workspace,
@@ -203,17 +442,46 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
     network,
     extraReadOnly: readOnly,
     extraWritable,
-    masks: collectSandboxMasks(runtime, [runtime.workspace, ...readOnly, ...extraWritable]),
+    fileMounts: netPlan?.fileMounts,
+    masks,
     env,
-    argv: options.argv,
+    argv: finalArgv,
     hostname: options.hostname ?? "pi-tool",
   });
+
+  const spawnEnv: NodeJS.ProcessEnv = {
+    PATH: "/run/current-system/sw/bin:/run/wrappers/bin",
+  };
+  let executable = bwrap;
+  let finalArgs = args;
+  let unit: string | undefined;
+  let backend: "direct" | "systemd" = "direct";
+  if ((await resolveProcessBackend(runtime.config.process)) === "systemd") {
+    const systemdRun = findExecutable("systemd-run", runtime.user);
+    if (systemdRun) {
+      backend = "systemd";
+      unit = makeScopeUnit(options.kind ?? "tool", process.pid, ++processCounter);
+      executable = systemdRun;
+      finalArgs = buildSystemdScopeArgs({
+        unit,
+        description: `pi ${options.kind ?? "tool"} sandbox`,
+        config: runtime.config.process,
+        argv: [bwrap, ...args],
+      });
+      for (const key of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HOME", "USER", "LOGNAME"]) {
+        const value = process.env[key];
+        if (typeof value === "string" && value !== "") spawnEnv[key] = value;
+      }
+    }
+  }
   return {
+    executable,
     bwrap,
-    args,
-    spawnEnv: {
-      PATH: "/run/current-system/sw/bin:/run/wrappers/bin",
-    },
+    args: finalArgs,
+    spawnEnv,
+    backend,
+    ...(unit ? { unit } : {}),
+    runtime,
   };
 }
 
@@ -231,6 +499,7 @@ export interface RunSandboxOptions {
   maxOutputBytes?: number;
   signal?: AbortSignal;
   runtime?: SandboxRuntime;
+  kind?: string;
   onData?: (chunk: Buffer, stream: "stdout" | "stderr") => void;
 }
 
@@ -292,6 +561,22 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       error: "aborted",
     };
   }
+  if (!Number.isFinite(timeoutSec) || timeoutSec < 0) {
+    return {
+      ok: false,
+      exitCode: null,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      durationMs: 0,
+      stdout: "",
+      stderr: "",
+      combined: "",
+      truncated: false,
+      command,
+      error: "Invalid timeout; use a positive number of seconds or 0 for no timeout.",
+    };
+  }
 
   let launch: SandboxLaunch;
   try {
@@ -304,6 +589,7 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       extraWritable: options.extraWritable,
       env: options.env,
       argv,
+      kind: options.kind,
       runtime: options.runtime,
     });
   } catch (err) {
@@ -324,19 +610,50 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
   }
 
   return await new Promise<RunResult>((resolvePromise) => {
-    const child = spawn(launch.bwrap, launch.args, {
+    const child = spawn(launch.executable, launch.args, {
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
       env: launch.spawnEnv,
     });
+    const graceMs = launch.runtime.config.process.graceMs;
+    if (child.pid) {
+      registerActiveProcess(child.pid, {
+        kill: (sig) => {
+          killProcessGroup(child.pid, sig);
+          signalSystemdUnit(launch.unit, sig);
+        },
+      });
+    }
     let stdoutBuf = Buffer.alloc(0);
     let stderrBuf = Buffer.alloc(0);
     let totalBytes = 0;
     const hardCap = maxOutputBytes * 2 + 4096;
     let timedOut = false;
     let aborted = false;
+    let exited = false;
+    let terminating = false;
     let settled = false;
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const exitWaiters = new Set<(exited: boolean) => void>();
+
+    const markExited = () => {
+      exited = true;
+      for (const waiter of [...exitWaiters]) waiter(true);
+      exitWaiters.clear();
+    };
+    const waitExited = (ms: number): Promise<boolean> => {
+      if (exited) return Promise.resolve(true);
+      return new Promise<boolean>((resolveWait) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const waiter = (value: boolean) => {
+          if (timer) clearTimeout(timer);
+          exitWaiters.delete(waiter);
+          resolveWait(value);
+        };
+        timer = setTimeout(() => waiter(false), Math.max(0, ms));
+        exitWaiters.add(waiter);
+      });
+    };
 
     const append = (current: Buffer, chunk: Buffer): Buffer => {
       const next = current.length === 0 ? chunk : Buffer.concat([current, chunk]);
@@ -350,26 +667,11 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       if (timeoutHandle) clearTimeout(timeoutHandle);
       if (options.signal) options.signal.removeEventListener("abort", onAbort);
     };
-    const killChild = () => {
-      if (!child.pid) return;
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // already gone
-        }
-      }
-    };
-    const onAbort = () => {
-      aborted = true;
-      killChild();
-    };
     const finish = (result: Omit<RunResult, "durationMs" | "command">) => {
       if (settled) return;
       settled = true;
       cleanup();
+      unregisterActiveProcess(child.pid);
       const stdout = truncateMiddle(result.stdout, maxOutputBytes);
       const stderr = truncateMiddle(result.stderr, maxOutputBytes);
       const combinedRaw = [result.stdout, result.stderr].filter(Boolean).join("\n");
@@ -384,31 +686,45 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
         command,
       });
     };
+    const terminate = (reason: "timeout" | "abort") => {
+      if (settled || terminating) return;
+      terminating = true;
+      if (reason === "abort") aborted = true;
+      else timedOut = true;
+      void terminateWithGrace({
+        graceMs,
+        signalProcess: (sig) => killProcessGroup(child.pid, sig),
+        signalUnit: (sig) => signalSystemdUnit(launch.unit, sig),
+        waitExited,
+      }).then(() => {
+        if (settled) return;
+        // Final fallback if the exit event never arrives after SIGKILL.
+        const fallback = setTimeout(() => {
+          if (settled) return;
+          finish({
+            ok: false,
+            exitCode: null,
+            signal: "SIGKILL",
+            timedOut,
+            aborted,
+            stdout: stdoutBuf.toString("utf8"),
+            stderr: stderrBuf.toString("utf8"),
+            combined: "",
+            truncated: totalBytes > maxOutputBytes,
+            error: aborted ? "aborted" : `timeout after ${timeoutSec}s`,
+          });
+        }, 500);
+        fallback.unref?.();
+      });
+    };
+    const onAbort = () => terminate("abort");
 
     if (options.signal) {
       options.signal.addEventListener("abort", onAbort, { once: true });
       if (options.signal.aborted) onAbort();
     }
-    if (Number.isFinite(timeoutSec) && timeoutSec > 0) {
-      timeoutHandle = setTimeout(() => {
-        timedOut = true;
-        killChild();
-      }, timeoutSec * 1000);
-    } else if (timeoutSec !== 0) {
-      killChild();
-      finish({
-        ok: false,
-        exitCode: null,
-        signal: null,
-        timedOut: false,
-        aborted: false,
-        stdout: "",
-        stderr: "",
-        combined: "",
-        truncated: false,
-        error: "Invalid timeout; use a positive number of seconds or 0 for no timeout.",
-      });
-      return;
+    if (timeoutSec > 0) {
+      timeoutHandle = setTimeout(() => terminate("timeout"), timeoutSec * 1000);
     }
 
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -420,6 +736,7 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       options.onData?.(chunk, "stderr");
     });
     child.once("error", (err) => {
+      markExited();
       finish({
         ok: false,
         exitCode: null,
@@ -434,6 +751,7 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       });
     });
     child.once("exit", (code, signal) => {
+      markExited();
       const exitCode = code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : null);
       const error = aborted
         ? "aborted"
@@ -459,32 +777,74 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
 /** Spawn a long-lived sandboxed process (used by the LSP client). */
 export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Promise<{
   child: ReturnType<typeof spawn>;
-  kill: () => void;
+  kill: (graceMs?: number) => void;
+  forceKill: () => void;
+  unit?: string;
+  backend: "direct" | "systemd";
 }> {
   const launch = await prepareSandboxLaunch(options);
-  const child = spawn(launch.bwrap, launch.args, {
+  const child = spawn(launch.executable, launch.args, {
     stdio: ["pipe", "pipe", "pipe"],
     detached: true,
     env: launch.spawnEnv,
   });
-  const kill = () => {
-    if (!child.pid) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-      return;
-    }
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-    }
+  const graceMs = launch.runtime.config.process.graceMs;
+  let exited = false;
+  let killing = false;
+  const exitWaiters = new Set<(exited: boolean) => void>();
+  const markExited = () => {
+    exited = true;
+    for (const waiter of [...exitWaiters]) waiter(true);
+    exitWaiters.clear();
   };
-  return { child, kill };
+  const waitExited = (ms: number): Promise<boolean> => {
+    if (exited) return Promise.resolve(true);
+    return new Promise<boolean>((resolveWait) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waiter = (value: boolean) => {
+        if (timer) clearTimeout(timer);
+        exitWaiters.delete(waiter);
+        resolveWait(value);
+      };
+      timer = setTimeout(() => waiter(false), Math.max(0, ms));
+      exitWaiters.add(waiter);
+    });
+  };
+  const forceKill = () => {
+    killProcessGroup(child.pid, "SIGKILL");
+    signalSystemdUnit(launch.unit, "SIGKILL");
+  };
+  if (child.pid) {
+    registerActiveProcess(child.pid, {
+      kill: (sig) => {
+        killProcessGroup(child.pid, sig);
+        signalSystemdUnit(launch.unit, sig);
+      },
+    });
+  }
+  child.once("exit", () => {
+    markExited();
+    unregisterActiveProcess(child.pid);
+  });
+  child.once("error", () => {
+    markExited();
+    unregisterActiveProcess(child.pid);
+  });
+  const kill = (grace?: number) => {
+    if (killing || exited) return;
+    killing = true;
+    void terminateWithGrace({
+      graceMs: grace ?? graceMs,
+      signalProcess: (sig) => killProcessGroup(child.pid, sig),
+      signalUnit: (sig) => signalSystemdUnit(launch.unit, sig),
+      waitExited,
+    });
+  };
+  return {
+    child,
+    kill,
+    forceKill,
+    ...(launch.unit ? { unit: launch.unit } : {}),
+    backend: launch.backend,
+  };
 }

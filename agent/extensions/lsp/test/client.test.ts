@@ -56,6 +56,17 @@ test("LspClient talks to a mock server over Content-Length stdio", async () => {
         assert.equal(diagnostics[0].message, "mock diagnostic");
         assert.equal(diagnostics[0].uri?.startsWith("file://"), true);
 
+        // Editing the document must yield the fresh publishDiagnostics, not the stale cache.
+        const updated = await client.getDiagnosticsForFile(
+          file,
+          "const value = 2;\n",
+          "typescript",
+          500,
+        );
+        assert.equal(updated.length, 1);
+        assert.equal(updated[0].message, "mock diagnostic updated");
+        assert.equal(updated[0].severity, 1);
+
         const position = { line: 0, character: 6 };
         const hover = (await client.hover(file, position, "typescript")) as {
           contents: { value: string };

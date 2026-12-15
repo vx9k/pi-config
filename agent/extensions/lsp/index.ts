@@ -30,6 +30,7 @@ import {
   isWithinWorkspace,
   languageIdForPath,
   loadLspConfig,
+  serverInstallHint,
   type LspConfig,
 } from "./config.ts";
 import { LspManager, type ActiveClient } from "./manager.ts";
@@ -203,7 +204,12 @@ export default function (pi: ExtensionAPI) {
       const executable = [server.command, ...server.fallbackCommands]
         .map((name) => findExecutable(name))
         .find((p): p is string => Boolean(p));
-      const state = !server.enabled ? "disabled" : executable ? `ok (${executable})` : "missing";
+      const hint = serverInstallHint(server);
+      const state = !server.enabled
+        ? "disabled"
+        : executable
+          ? `ok (${executable})`
+          : `missing${hint ? ` — install: ${hint}` : ""}`;
       lines.push(
         `- ${server.id} [${server.language}]: ${state}${server.sandbox ? " · sandboxed" : " · host"}${server.network ? " · network" : ""}`,
       );
@@ -263,9 +269,9 @@ export default function (pi: ExtensionAPI) {
     parameters: LspParams,
     executionMode: "sequential",
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      if (!config.enabled) throw new Error("LSP extension is disabled in agent/lsp.json.");
       const cwd = ctx?.cwd || workspace;
       const mgr = getManager(cwd);
+      if (!config.enabled) throw new Error("LSP extension is disabled in agent/lsp.json.");
       const runtime = await runtimeFor(cwd);
       const action = params.action;
       if (action === "status") {

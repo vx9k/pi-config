@@ -1,6 +1,6 @@
 # devtools extension
 
-Four sandbox-aware development tools for pi, using the shared sandbox runtime (`agent/extensions/shared/sandbox.ts`) and the sandbox path policy:
+Five sandbox-aware development tools for pi, using the shared sandbox runtime (`agent/extensions/shared/sandbox.ts`) and the sandbox path policy:
 
 ## Tools
 
@@ -13,9 +13,26 @@ Structured git operations **inside the bubblewrap sandbox**:
 - `show` (`ref`) — commit with stat and patch
 - `branches` — branch list with upstream/commit/subject
 - `add` / `unstage` (`paths` or `path`) — validated workspace-relative paths
-- `commit` (`message`, `all`, `amend`, `sign`, `skipHooks`)
+- `commit` (`message`, `all`, `amend`, `noEdit`, `allowEmpty`, `sign`, `skipHooks`) — amend without a message uses `--no-edit`; signing is on by default from git config, `sign: true` adds `-S`, `sign: false` opts out
+- `fetch` / `pull` (`remote`, `branch`, `all`, `prune`, `tags`, `rebase`, `ffOnly`)
+- `push` (`remote`, `branch`, `setUpstream`, `forceWithLease`, `dryRun`, `tags`)
+- `checkout` (`branch`, `ref`, `create`, `startPoint`)
+- `tag` (`name`, `message`, `annotated`, `sign`, `ref`)
+- `stash` (`stashAction`: push/list/pop/apply/drop/show, `message`, `includeUntracked`, `stashRef`)
 
-Path validation rejects option-like paths, pathspec magic, `..` escapes, symlink escapes, and sandbox-denied paths. The tool runs in `executionMode: "sequential"`. Network is isolated by default (`git.network: true` opts in). Signed commits need the SSH key/agent mounted or `sign: false` (deliberate opt-out); hooks run inside the sandbox and may need `network` or `skipHooks`.
+Path validation rejects option-like paths, pathspec magic, `..` escapes, symlink escapes, and sandbox-denied paths. Refs/remotes/tags are validated and passed as argv (no shell). The tool runs in `executionMode: "sequential"`. Network is isolated by default (`git.network: true` opts in; required for fetch/pull/push). SSH-signed commits require `ssh.enabled: true` in `agent/sandbox.json` (exposes `~/.ssh` and forwarded `SSH_AUTH_SOCK` read-only, bypasses system `ssh_config`), or `sign: false` as a deliberate opt-out; hooks run inside the sandbox and may need `network` or `skipHooks`.
+
+### `gh`
+Sandboxed GitHub CLI (`gh`) operations with host auth forwarded only to that invocation:
+
+- `auth_status`, `repo_view`
+- `pr_list`, `pr_view`, `pr_diff`, `pr_checks`, `pr_create`, `pr_comment`, `pr_merge`
+- `issue_list`, `issue_view`, `issue_create`, `issue_comment`, `issue_close`
+- `run_list`, `run_view` (logs)
+- `api` (`method`, `endpoint`, `fields`, `headers`) for arbitrary GitHub REST endpoints
+- `raw` (`args[]`) for other gh subcommands (argv only, no shell)
+
+The tool resolves the host token from `GH_TOKEN`/`GITHUB_TOKEN` or `gh auth token` and passes it only as `GH_TOKEN` to the sandboxed gh process (never prints/stores it). With an injected token only the host `config.yml` is mounted read-only (not `hosts.yml`, avoiding bogus keyring-account errors in `auth status`). Output is non-interactive (`GH_PROMPT_DISABLED=1`, `GH_PAGER=cat`). GitHub network access is controlled by `gh.network` (default false; enabled in this config).
 
 ### `checks`
 Discover and run project checks in the sandbox:
@@ -23,7 +40,8 @@ Discover and run project checks in the sandbox:
 - `action: "list"` — auto-detected checks plus configured commands
 - `action: "run"` (`name`, `names`, `timeoutSec`) — run selected checks sequentially
 - Auto-detection: `package.json` scripts (`typecheck`, `type-check`, `lint`, `test`, `build`, `check`, and `name:*` variants) with npm/pnpm/yarn/bun detection; `Cargo.toml` (`cargo check`, `cargo test`, `cargo clippy`); Python `pytest` when configured/tests exist; `flake.nix` (`nix flake check`); `Makefile` with a `check:` target.
-- Each run captures exit code, timeout/abort state, duration, output (truncated), and pass/fail summary.
+- Each run captures exit code, timeout/abort state, duration, output (truncated), and pass/fail summary. Timeouts/aborts terminate gracefully (SIGTERM -> grace -> SIGKILL) and, when available, kill the whole systemd scope cgroup.
+- This repo configures `pi-extensions-ci` under `checks.commands` (non-diagnostic, 300s timeout) so `checks list` is never empty and `checks run name=pi-extensions-ci` validates every extension.
 
 ### `diagnostics`
 Project diagnostics aggregator:
@@ -55,6 +73,16 @@ Code review/diff helper:
     "extraWritable": [],
     "env": {}
   },
+  "gh": {
+    "enabled": true,
+    "network": false,
+    "timeoutSec": 60,
+    "configDir": "~/.config/gh",
+    "tokenFromHost": true,
+    "extraReadOnly": [],
+    "extraWritable": [],
+    "env": {}
+  },
   "checks": {
     "enabled": true,
     "auto": true,
@@ -64,7 +92,13 @@ Code review/diff helper:
     "extraWritable": [],
     "env": {},
     "commands": {
-      "fmt": { "command": "prettier --check .", "kind": "lint", "diagnostic": true }
+      "fmt": { "command": "prettier --check .", "kind": "lint", "diagnostic": true },
+      "pi-extensions-ci": {
+        "command": "agent/bin/pi-extensions-ci",
+        "kind": "test",
+        "diagnostic": false,
+        "timeoutSec": 300
+      }
     }
   },
   "diagnostics": {

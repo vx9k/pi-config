@@ -22,11 +22,11 @@ An immersive, mouse- and keyboard-friendly settings browser for pi, available as
 ## Configuration files edited
 
 - `agent/settings.json` — model/thinking/retry/compaction/interaction/terminal settings
-- `agent/sandbox.json` — sandbox toggles (network off by default)
+- `agent/sandbox.json` — sandbox toggles (network allowlist/host/isolated modes)
 - `agent/context-manager.json` — memory + pruning
 - `agent/pretty.json` — shimmer/spinner/footer/sidebar
 - `agent/lsp.json` — LSP enabled/autoDiscover/timeouts and per-server enabled flags
-- `agent/devtools.json` — git/checks/diagnostics/review
+- `agent/devtools.json` — git/gh/checks/diagnostics/review
 - `agent/mcp.json` — per-server enabled flags for the curated MCP servers
 
 Some changes take effect on the next tool call (sandbox, lsp, devtools), others after `/pretty reload` or `/reload` (noted in the option descriptions).

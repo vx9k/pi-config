@@ -6,14 +6,14 @@
     "showTerminalProgress": true
   },
   "markdown": {
-    "mermaid": "streaming"
+    "mermaid": "final"
   },
   "defaultProjectTrust": "ask",
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",
   "tuiMode": "fullscreen",
   "theme": "system/system",
-  "outputPad": 0,
+  "outputPad": 1,
   "transport": "auto",
   "cacheWarming": "off",
   "modelThinkingLevels": {
@@ -52,5 +52,7 @@
   "packages": [
     "git:github.com/vx9k/pi-web"
   ],
-  "fullscreenExitOutput": "resume-hint"
+  "fullscreenExitOutput": "transcript",
+  "defaultThinkingLevel": "high",
+  "editorPaddingX": 1
 }

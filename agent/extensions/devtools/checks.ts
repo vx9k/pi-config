@@ -284,6 +284,7 @@ export async function executeCheck(options: RunCheckOptions): Promise<CheckRunRe
     timeoutSec,
     maxOutputBytes: 64 * 1024,
     signal: options.signal,
+    kind: "checks",
     onData: options.onData,
   });
   return {

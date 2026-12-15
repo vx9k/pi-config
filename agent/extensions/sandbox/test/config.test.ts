@@ -19,7 +19,71 @@ test("sandbox config defaults and partial merge", () => {
   assert.equal(cfg.files.extraWritable.length, 0);
 });
 
+test("sandbox config ssh forwarding settings", () => {
+  assert.equal(DEFAULT_SANDBOX_CONFIG.ssh.enabled, false);
+  assert.equal(DEFAULT_SANDBOX_CONFIG.ssh.keyDir, "~/.ssh");
+  assert.equal(DEFAULT_SANDBOX_CONFIG.ssh.forwardAgent, true);
+  assert.equal(DEFAULT_SANDBOX_CONFIG.ssh.bypassSystemConfig, true);
+  const cfg = parseSandboxConfig({
+    ssh: {
+      enabled: true,
+      keyDir: " ~/.ssh ",
+      forwardAgent: false,
+      agentSocket: " /run/user/1000/gcr/ssh ",
+      bypassSystemConfig: false,
+    },
+  });
+  assert.deepEqual(cfg.ssh, {
+    enabled: true,
+    keyDir: "~/.ssh",
+    forwardAgent: false,
+    agentSocket: "/run/user/1000/gcr/ssh",
+    bypassSystemConfig: false,
+  });
+  const bad = parseSandboxConfig({ ssh: { enabled: "yes", keyDir: "" } });
+  assert.deepEqual(bad.ssh, DEFAULT_SANDBOX_CONFIG.ssh);
+});
+
+test("sandbox config network policy settings", () => {
+  assert.equal(DEFAULT_SANDBOX_CONFIG.network.mode, "host");
+  assert.ok(DEFAULT_SANDBOX_CONFIG.network.allowDomains.includes("github.com"));
+  const cfg = parseSandboxConfig({
+    network: {
+      mode: "allowlist",
+      allowDomains: ["GitHub.com", "*.example.com", "bad domain", ""],
+      denyDomains: ["localhost", "*.internal"],
+      proxyPort: 19090,
+    },
+  });
+  assert.equal(cfg.network.mode, "allowlist");
+  assert.deepEqual(cfg.network.allowDomains, ["github.com", "*.example.com"]);
+  assert.deepEqual(cfg.network.denyDomains, ["localhost", "*.internal"]);
+  assert.equal(cfg.network.proxyPort, 19090);
+  const bad = parseSandboxConfig({ network: { mode: "bogus", proxyPort: 80, allowDomains: "x" } });
+  assert.equal(bad.network.mode, "host");
+  assert.equal(bad.network.proxyPort, 18080);
+  assert.deepEqual(bad.network.allowDomains, DEFAULT_SANDBOX_CONFIG.network.allowDomains);
+});
+
 test("sandbox config bwrapPath validation", () => {
   assert.equal(parseSandboxConfig({ bwrapPath: " /usr/bin/bwrap " }).bwrapPath, "/usr/bin/bwrap");
   assert.equal(parseSandboxConfig({ bwrapPath: "" }).bwrapPath, undefined);
+});
+
+test("sandbox config process supervision settings", () => {
+  assert.equal(DEFAULT_SANDBOX_CONFIG.process.backend, "auto");
+  const cfg = parseSandboxConfig({
+    process: { backend: "direct", memoryMaxMb: 1024, cpuQuotaPercent: 200, tasksMax: 256, graceMs: 500 },
+  });
+  assert.deepEqual(cfg.process, {
+    backend: "direct",
+    memoryMaxMb: 1024,
+    cpuQuotaPercent: 200,
+    tasksMax: 256,
+    graceMs: 500,
+  });
+  const bad = parseSandboxConfig({ process: { backend: "nope", memoryMaxMb: "big" } });
+  assert.equal(bad.process.backend, "auto");
+  assert.equal(bad.process.memoryMaxMb, 0);
+  assert.equal(bad.process.graceMs, 1000);
 });

@@ -55,6 +55,7 @@ test("buildBashSandboxArgs hardens namespaces/mounts and network flag", () => {
     network: false,
     extraReadOnly: ["/opt/deps"],
     extraWritable: ["/tmp/work"],
+    fileMounts: [{ source: "/tmp/net/hosts", destination: "/etc/hosts" }],
     masks: [
       { path: "/home/vx/project/auth.json", kind: "file" as const },
       { path: "/home/vx/project/sessions", kind: "dir" as const },
@@ -64,6 +65,7 @@ test("buildBashSandboxArgs hardens namespaces/mounts and network flag", () => {
   };
   const args = buildBashSandboxArgs(base);
   assert.ok(args.includes("--clearenv"));
+  assert.ok(args.includes("--new-session"));
   assert.ok(args.includes("--unshare-user"));
   assert.ok(args.includes("--unshare-all"));
   assert.ok(args.includes("--disable-userns"));
@@ -75,6 +77,7 @@ test("buildBashSandboxArgs hardens namespaces/mounts and network flag", () => {
   assert.ok(args.includes("/home/vx/project/sessions"));
   assert.ok(args.includes("--ro-bind") && args.includes("/dev/null"));
   assert.ok(args.includes("--bind") && args.includes("/tmp/work"));
+  assert.ok(args.includes("--ro-bind") && args.includes("/tmp/net/hosts") && args.includes("/etc/hosts"));
   assert.ok(args.includes("--setenv") && args.includes("TERM"));
   assert.ok(args.includes("--chdir"));
   assert.ok(args.indexOf("--chdir") < args.indexOf("/run/current-system/sw/bin/bash"));

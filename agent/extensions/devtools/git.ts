@@ -53,6 +53,7 @@ export async function runGit(ctx: GitContext, args: readonly string[], options: 
     timeoutSec: options.timeoutSec ?? cfg.timeoutSec,
     maxOutputBytes: options.maxOutputBytes ?? 64 * 1024,
     signal: ctx.signal,
+    kind: "git",
   });
 }
 
@@ -182,4 +183,162 @@ export function validateRef(ref: string): string {
     throw new Error(`Invalid git ref: ${JSON.stringify(ref)}`);
   }
   return clean;
+}
+
+export interface GitCommitOptions {
+  message?: string;
+  all?: boolean;
+  amend?: boolean;
+  noEdit?: boolean;
+  allowEmpty?: boolean;
+  sign?: boolean;
+  skipHooks?: boolean;
+}
+
+export function buildCommitCommand(options: GitCommitOptions): { argsPrefix: string[]; args: string[] } {
+  const message = options.message?.trim();
+  if (!message && !options.amend && !options.noEdit) {
+    throw new Error("git commit requires a non-empty message (or amend/noEdit).");
+  }
+  const args = ["commit"];
+  if (message) args.push("-m", message);
+  if (options.all) args.push("-a");
+  if (options.amend) args.push("--amend");
+  if (!message && (options.amend || options.noEdit)) args.push("--no-edit");
+  if (options.allowEmpty) args.push("--allow-empty");
+  if (options.sign === true) args.push("-S");
+  if (options.skipHooks) args.push("--no-verify");
+  const argsPrefix = options.sign === false ? ["-c", "commit.gpgsign=false"] : [];
+  return { argsPrefix, args };
+}
+
+export interface GitFetchOptions {
+  remote?: string;
+  all?: boolean;
+  prune?: boolean;
+  tags?: boolean;
+}
+
+export function buildFetchArgs(options: GitFetchOptions = {}): string[] {
+  const args = ["fetch"];
+  if (options.all) args.push("--all");
+  if (options.prune) args.push("--prune");
+  if (options.tags) args.push("--tags");
+  if (options.remote) {
+    if (options.all) throw new Error("git fetch cannot combine all and a remote.");
+    args.push(validateRef(options.remote));
+  }
+  return args;
+}
+
+export interface GitPullOptions {
+  remote?: string;
+  branch?: string;
+  rebase?: boolean;
+  ffOnly?: boolean;
+}
+
+export function buildPullArgs(options: GitPullOptions = {}): string[] {
+  const args = ["pull"];
+  if (options.rebase) args.push("--rebase");
+  if (options.ffOnly) args.push("--ff-only");
+  if (options.branch && !options.remote) throw new Error("git pull branch requires a remote.");
+  if (options.remote) args.push(validateRef(options.remote));
+  if (options.branch) args.push(validateRef(options.branch));
+  return args;
+}
+
+export interface GitPushOptions {
+  remote?: string;
+  branch?: string;
+  setUpstream?: boolean;
+  forceWithLease?: boolean;
+  tags?: boolean;
+  dryRun?: boolean;
+}
+
+export function buildPushArgs(options: GitPushOptions = {}): string[] {
+  const args = ["push"];
+  if (options.setUpstream) args.push("-u");
+  if (options.forceWithLease) args.push("--force-with-lease");
+  if (options.dryRun) args.push("--dry-run");
+  if (options.tags) args.push("--tags");
+  if (options.branch && !options.remote) throw new Error("git push branch requires a remote.");
+  if (options.remote) args.push(validateRef(options.remote));
+  if (options.branch) args.push(validateRef(options.branch));
+  return args;
+}
+
+export interface GitCheckoutOptions {
+  branch?: string;
+  ref?: string;
+  create?: boolean;
+  startPoint?: string;
+}
+
+export function buildCheckoutArgs(options: GitCheckoutOptions): string[] {
+  const target = options.branch ?? options.ref;
+  if (!target) throw new Error("git checkout requires a branch or ref.");
+  if (options.startPoint && !options.create) throw new Error("git checkout startPoint requires create=true.");
+  const args = ["checkout"];
+  if (options.create) args.push("-b");
+  args.push(validateRef(target));
+  if (options.startPoint) args.push(validateRef(options.startPoint));
+  return args;
+}
+
+export interface GitTagOptions {
+  name: string;
+  message?: string;
+  annotated?: boolean;
+  sign?: boolean;
+  ref?: string;
+}
+
+export function buildTagCommand(options: GitTagOptions): { argsPrefix: string[]; args: string[] } {
+  const name = validateRef(options.name);
+  const message = options.message?.trim();
+  const needsMessage = Boolean(options.annotated || options.sign === true || message);
+  if (needsMessage && !message) {
+    throw new Error("Annotated/signed git tags require a non-empty message.");
+  }
+  const args = ["tag"];
+  if (options.sign === true) args.push("-s");
+  else if (needsMessage) args.push("-a");
+  if (message) args.push("-m", message);
+  args.push(name);
+  if (options.ref) args.push(validateRef(options.ref));
+  const argsPrefix = options.sign === false ? ["-c", "tag.gpgsign=false"] : [];
+  return { argsPrefix, args };
+}
+
+export type GitStashAction = "push" | "list" | "pop" | "apply" | "drop" | "show";
+
+export interface GitStashOptions {
+  stashAction?: GitStashAction;
+  message?: string;
+  includeUntracked?: boolean;
+  stashRef?: string;
+}
+
+function validateStashRef(raw: string): string {
+  const clean = raw.trim();
+  if (!/^(?:stash@\{\d+\}|\d+)$/.test(clean)) {
+    throw new Error(`Invalid stash ref: ${JSON.stringify(raw)}`);
+  }
+  return clean;
+}
+
+export function buildStashArgs(options: GitStashOptions = {}): string[] {
+  const action = options.stashAction ?? "push";
+  if (action === "push") {
+    const args = ["stash", "push"];
+    if (options.includeUntracked) args.push("-u");
+    if (options.message?.trim()) args.push("-m", options.message.trim());
+    return args;
+  }
+  if (action === "list") return ["stash", "list"];
+  const args = ["stash", action];
+  if (options.stashRef) args.push(validateStashRef(options.stashRef));
+  return args;
 }

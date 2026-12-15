@@ -264,28 +264,32 @@ function mergeServer(base: LspServerConfig | undefined, id: string, raw: unknown
 
 export function parseLspConfig(raw: unknown): LspConfig {
   const root = asRecord(raw);
-  const servers = DEFAULT_LSP_SERVERS.map(cloneServer);
+  const autoDiscover = bool(root.autoDiscover, DEFAULT_LSP_CONFIG.autoDiscover);
+  const presets = new Map(DEFAULT_LSP_SERVERS.map((s) => [s.id, s]));
+  const map = new Map<string, LspServerConfig>();
+  if (autoDiscover) {
+    for (const server of DEFAULT_LSP_SERVERS) map.set(server.id, cloneServer(server));
+  }
+  // Explicit entries merge over the active entry or the built-in preset defaults.
+  const applyEntry = (id: string, entry: unknown) => {
+    const base = map.get(id) ?? presets.get(id);
+    map.set(id, mergeServer(base, id, entry));
+  };
   const override = root.servers;
   if (Array.isArray(override)) {
-    // Array form replaces/adds server entries by id.
-    const map = new Map(servers.map((s) => [s.id, s]));
     for (const entry of override) {
       const r = asRecord(entry);
       const id = typeof r.id === "string" && r.id.trim() !== "" ? r.id.trim() : undefined;
       if (!id) continue;
-      map.set(id, mergeServer(map.get(id), id, r));
+      applyEntry(id, r);
     }
-    return finalize(root, [...map.values()]);
-  }
-  if (override && typeof override === "object") {
-    const map = new Map(servers.map((s) => [s.id, s]));
+  } else if (override && typeof override === "object") {
     for (const [id, entry] of Object.entries(override as Record<string, unknown>)) {
       if (!/^[A-Za-z0-9_-]+$/.test(id)) continue;
-      map.set(id, mergeServer(map.get(id), id, entry));
+      applyEntry(id, entry);
     }
-    return finalize(root, [...map.values()]);
   }
-  return finalize(root, servers);
+  return finalize(root, [...map.values()]);
 }
 
 function finalize(root: Record<string, unknown>, servers: LspServerConfig[]): LspConfig {
@@ -353,6 +357,23 @@ export function serverForPath(config: LspConfig, filePath: string): LspServerCon
 
 export function serverById(config: LspConfig, id: string): LspServerConfig | undefined {
   return config.servers.find((s) => s.id === id);
+}
+
+const INSTALL_HINTS: Record<string, string> = {
+  clangd: "nix profile install nixpkgs#clang-tools",
+  "rust-analyzer": "nix profile install nixpkgs#rust-analyzer",
+  python: "nix profile install nixpkgs#pyright",
+  typescript: "nix profile install nixpkgs#'nodePackages.typescript-language-server'",
+  css: "nix profile install nixpkgs#vscode-langservers-extracted",
+  html: "nix profile install nixpkgs#vscode-langservers-extracted",
+  markdown: "nix profile install nixpkgs#marksman",
+  bash: "nix profile install nixpkgs#bash-language-server",
+  nix: "nix profile install nixpkgs#nixd (or nixpkgs#nil)",
+};
+
+/** Suggested install command for a missing preset server (undefined for custom servers). */
+export function serverInstallHint(server: Pick<LspServerConfig, "id">): string | undefined {
+  return INSTALL_HINTS[server.id];
 }
 
 export function isWithinWorkspace(candidate: string, workspace: string): boolean {

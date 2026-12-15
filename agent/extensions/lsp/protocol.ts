@@ -1,6 +1,7 @@
 // protocol.ts — LSP base protocol (Content-Length framing). Pure Node.
 
 export const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
+export const MAX_HEADER_BYTES = 64 * 1024;
 
 export function encodeLspMessage(message: unknown): Buffer {
   const body = Buffer.from(JSON.stringify(message), "utf8");
@@ -24,7 +25,15 @@ export class LspMessageParser {
     const messages: unknown[] = [];
     while (true) {
       const headerEnd = this.buffer.indexOf("\r\n\r\n");
-      if (headerEnd === -1) break;
+      if (headerEnd === -1) {
+        if (this.buffer.length > MAX_HEADER_BYTES) {
+          throw new Error(`LSP protocol error: header exceeds ${MAX_HEADER_BYTES} bytes`);
+        }
+        break;
+      }
+      if (headerEnd > MAX_HEADER_BYTES) {
+        throw new Error(`LSP protocol error: header exceeds ${MAX_HEADER_BYTES} bytes`);
+      }
       const headerText = this.buffer.subarray(0, headerEnd).toString("ascii");
       let contentLength: number | undefined;
       for (const line of headerText.split("\r\n")) {
@@ -51,6 +60,9 @@ export class LspMessageParser {
         messages.push(JSON.parse(body));
       } catch (err) {
         throw new Error(`LSP protocol error: invalid JSON body: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (this.buffer.length > MAX_MESSAGE_BYTES + MAX_HEADER_BYTES) {
+        throw new Error(`LSP protocol error: buffered data exceeds limit (${this.buffer.length} bytes)`);
       }
     }
     return messages;

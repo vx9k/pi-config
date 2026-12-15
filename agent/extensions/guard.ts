@@ -1,6 +1,9 @@
-// guard.ts — block bash commands that bypass the pi-web gateway.
-// Command-text heuristic, not a security boundary.
-import { type ExtensionAPI, isToolCallEventType } from "@earendil-works/pi-coding-agent";
+// guard.ts — block direct network bash tools when the sandbox is not enforcing
+// an allowlist. Command-text heuristic, not a security boundary; in sandbox
+// network.mode=allowlist the isolated netns + host allowlist proxy is the
+// boundary, so this heuristic steps aside.
+import { getAgentDir, type ExtensionAPI, isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import { loadSandboxConfig } from "./sandbox/config.ts";
 
 const BLOCKED_MSG =
   "Blocked: use web_search/web_fetch (pi-web gateway) instead of direct network access in bash.";
@@ -23,15 +26,27 @@ export function isBlockedBashCommand(command: string): boolean {
   return false;
 }
 
+function sandboxAllowlistActive(): boolean {
+  try {
+    const config = loadSandboxConfig(getAgentDir());
+    return config.enabled && config.bash.enabled && config.bash.network && config.network.mode === "allowlist";
+  } catch {
+    return false;
+  }
+}
+
 export default function (pi: ExtensionAPI) {
   pi.on("tool_call", async (event) => {
-    if (isToolCallEventType("bash", event) && isBlockedBashCommand(event.input.command)) {
+    if (!isToolCallEventType("bash", event)) return;
+    if (sandboxAllowlistActive()) return;
+    if (isBlockedBashCommand(event.input.command)) {
       return { block: true, reason: BLOCKED_MSG };
     }
   });
 
   // Also intercept user `!` / `!!` commands.
   pi.on("user_bash", async (event) => {
+    if (sandboxAllowlistActive()) return;
     if (isBlockedBashCommand(event.command)) {
       return {
         result: {

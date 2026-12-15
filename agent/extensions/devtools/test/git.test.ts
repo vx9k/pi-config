@@ -4,16 +4,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseDevtoolsConfig } from "../config.ts";
-import { formatGitBranches, formatGitStatus, validateGitPaths, validateRef } from "../git.ts";
+import {
+  buildCheckoutArgs,
+  buildCommitCommand,
+  buildFetchArgs,
+  buildPullArgs,
+  buildPushArgs,
+  buildStashArgs,
+  buildTagCommand,
+  formatGitBranches,
+  formatGitStatus,
+  validateGitPaths,
+  validateRef,
+} from "../git.ts";
 import { parseGitStatusPorcelain } from "../parsers.ts";
+import { DEFAULT_SANDBOX_CONFIG } from "../../sandbox/config.ts";
 import type { SandboxRuntime } from "../../shared/sandbox.ts";
 
 function fakeRuntime(workspace: string): SandboxRuntime {
   return {
     config: {
-      enabled: true,
-      bash: { enabled: true, network: false, extraReadOnly: [], extraWritable: [] },
-      files: { enabled: true, extraReadable: [], extraWritable: [], denyPaths: [] },
+      ...DEFAULT_SANDBOX_CONFIG,
+      bash: { ...DEFAULT_SANDBOX_CONFIG.bash },
+      files: { ...DEFAULT_SANDBOX_CONFIG.files, extraReadable: [], extraWritable: [], denyPaths: [] },
+      process: { ...DEFAULT_SANDBOX_CONFIG.process },
     },
     policy: {
       readableRoots: [workspace],
@@ -56,6 +70,70 @@ test("validateGitPaths rejects escapes, options, pathspec magic and denied files
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("expanded git command builders validate refs and flags", () => {
+  assert.deepEqual(buildCommitCommand({ amend: true }).args, ["commit", "--amend", "--no-edit"]);
+  assert.deepEqual(buildCommitCommand({ message: "x", sign: true, skipHooks: true }).args, [
+    "commit",
+    "-m",
+    "x",
+    "-S",
+    "--no-verify",
+  ]);
+  assert.deepEqual(buildCommitCommand({ message: "msg", amend: true, sign: false }), {
+    argsPrefix: ["-c", "commit.gpgsign=false"],
+    args: ["commit", "-m", "msg", "--amend"],
+  });
+  assert.throws(() => buildCommitCommand({}), /non-empty message/);
+  assert.deepEqual(buildFetchArgs({ remote: "origin", prune: true, tags: true }), [
+    "fetch",
+    "--prune",
+    "--tags",
+    "origin",
+  ]);
+  assert.throws(() => buildFetchArgs({ all: true, remote: "origin" }), /cannot combine/);
+  assert.deepEqual(buildPullArgs({ remote: "origin", branch: "main", rebase: true, ffOnly: true }), [
+    "pull",
+    "--rebase",
+    "--ff-only",
+    "origin",
+    "main",
+  ]);
+  assert.throws(() => buildPullArgs({ branch: "main" }), /requires a remote/);
+  assert.deepEqual(buildPushArgs({ remote: "origin", branch: "feature", setUpstream: true, forceWithLease: true }), [
+    "push",
+    "-u",
+    "--force-with-lease",
+    "origin",
+    "feature",
+  ]);
+  assert.throws(() => buildPushArgs({ branch: "feature" }), /requires a remote/);
+  assert.deepEqual(buildCheckoutArgs({ branch: "feature", create: true, startPoint: "main" }), [
+    "checkout",
+    "-b",
+    "feature",
+    "main",
+  ]);
+  assert.throws(() => buildCheckoutArgs({ branch: "feature", startPoint: "main" }), /requires create/);
+  assert.deepEqual(buildTagCommand({ name: "v1.0.0", message: "Release", sign: true, ref: "HEAD" }), {
+    argsPrefix: [],
+    args: ["tag", "-s", "-m", "Release", "v1.0.0", "HEAD"],
+  });
+  assert.throws(() => buildTagCommand({ name: "v1", annotated: true }), /require a non-empty message/);
+  assert.deepEqual(buildStashArgs({ stashAction: "push", includeUntracked: true, message: "wip" }), [
+    "stash",
+    "push",
+    "-u",
+    "-m",
+    "wip",
+  ]);
+  assert.deepEqual(buildStashArgs({ stashAction: "pop", stashRef: "stash@{1}" }), [
+    "stash",
+    "pop",
+    "stash@{1}",
+  ]);
+  assert.throws(() => buildStashArgs({ stashAction: "drop", stashRef: "--help" }), /Invalid stash ref/);
 });
 
 test("git status/branch formatting", () => {

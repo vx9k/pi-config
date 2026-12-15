@@ -8,7 +8,7 @@ import { pathToUri, type LspPosition, type LspRange, type LspTextEdit } from "./
 
 export interface LspProcessHandle {
   child: ChildProcess;
-  kill: () => void;
+  kill: (graceMs?: number) => void;
 }
 
 export interface LspClientOptions {
@@ -335,13 +335,20 @@ export class LspClient {
     signal?: AbortSignal,
   ): Promise<DiagnosticLike[]> {
     const uri = pathToUri(path);
-    await this.openDocument(path, text, languageId);
-    const current = this.diagnostics.get(uri);
-    // Wait briefly for a fresh publishDiagnostics notification if none arrived yet.
-    if (!current) {
+    const previous = this.diagnostics.get(uri);
+    const changed = await this.openDocument(path, text, languageId);
+    if (changed) {
+      // The document changed: wait for a fresh publishDiagnostics, falling back
+      // to the last known result if the server never republishes.
+      this.diagnostics.delete(uri);
+      await this.waitForDiagnostics(uri, waitMs, signal);
+      const fresh = this.diagnostics.get(uri);
+      return [...(fresh ?? previous ?? [])];
+    }
+    if (!previous) {
       await this.waitForDiagnostics(uri, waitMs, signal);
     }
-    return [...(this.diagnostics.get(uri) ?? [])];
+    return [...(this.diagnostics.get(uri) ?? previous ?? [])];
   }
 
   private waitForDiagnostics(uri: string, waitMs: number, signal?: AbortSignal): Promise<void> {
@@ -371,11 +378,12 @@ export class LspClient {
     });
   }
 
-  async openDocument(path: string, text: string, languageId: string): Promise<void> {
+  /** Returns true when the document was opened or its content changed. */
+  async openDocument(path: string, text: string, languageId: string): Promise<boolean> {
     const uri = pathToUri(path);
     const existing = this.documents.get(uri);
     if (existing) {
-      if (existing.text === text) return;
+      if (existing.text === text && existing.languageId === languageId) return false;
       existing.version += 1;
       existing.text = text;
       existing.languageId = languageId;
@@ -383,13 +391,14 @@ export class LspClient {
         textDocument: { uri, version: existing.version },
         contentChanges: [{ text }],
       });
-      return;
+      return true;
     }
     const doc: OpenDocument = { version: 1, text, languageId };
     this.documents.set(uri, doc);
     this.notify("textDocument/didOpen", {
       textDocument: { uri, languageId, version: doc.version, text },
     });
+    return true;
   }
 
   async syncFile(path: string, languageId: string): Promise<string> {
@@ -530,6 +539,24 @@ export class LspClient {
     return formatDiagnostics(all, 100);
   }
 
+  private waitForProcessExit(ms: number): Promise<boolean> {
+    const child = this.child;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      let done = false;
+      const finish = (value: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        child.removeListener("exit", onExitEvent);
+        resolve(value);
+      };
+      const onExitEvent = () => finish(true);
+      const timer = setTimeout(() => finish(false), Math.max(0, ms));
+      child.once("exit", onExitEvent);
+    });
+  }
+
   async shutdown(): Promise<void> {
     if (!this.started && !this.processHandle) return;
     const wasRunning = !this.exited;
@@ -552,18 +579,21 @@ export class LspClient {
       // ignore
     }
     const handle = this.processHandle;
+    this.onExit("shutdown");
+    this.processHandle = undefined;
     if (handle) {
-      const timer = setTimeout(() => {
+      // Give the server a brief chance to exit after the LSP exit notification,
+      // then terminate gracefully (SIGTERM -> grace -> SIGKILL).
+      const exited = await this.waitForProcessExit(300);
+      if (!exited) {
         try {
-          handle.kill();
+          handle.kill(250);
         } catch {
           // ignore
         }
-      }, 500);
-      timer.unref?.();
+        await this.waitForProcessExit(600);
+      }
     }
-    this.onExit("shutdown");
-    this.processHandle = undefined;
   }
 }
 
