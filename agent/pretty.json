@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "shimmer": true,
+  "titlebarSpinner": true,
+  "hideFooter": true,
+  "hideWorkingRow": true,
+  "sidePanel": {
+    "enabled": true,
+    "width": 61,
+    "minTerminalWidth": 100,
+    "compactWriteEdit": true
+  }
+}

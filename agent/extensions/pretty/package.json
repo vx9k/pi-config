@@ -1,0 +1,13 @@
+{
+  "name": "pi-pretty",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TUI polish for pi: animated editor border, spinner, and titlebar.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "memory": {
+    "enabled": true,
+    "maxNoteChars": 600,
+    "maxNotesPerScope": 50,
+    "maxInjectedChars": 3500
+  },
+  "prune": {
+    "enabled": true,
+    "atPercent": 60,
+    "keepRecentToolResults": 6,
+    "minChars": 1200,
+    "maxPrunedChars": 320,
+    "maxPerTurn": 6
+  }
+}

@@ -12,5 +12,45 @@
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",
   "tuiMode": "fullscreen",
-  "theme": "system/system"
+  "theme": "system/system",
+  "outputPad": 0,
+  "transport": "auto",
+  "cacheWarming": "off",
+  "modelThinkingLevels": {
+    "openrouter/deepseek/deepseek-v4.1-flash-1214": "high",
+    "openrouter/~z-ai/glm-latest": "high"
+  },
+  "providers": {
+    "openrouter": {
+      "models": [
+        {
+          "id": "deepseek/deepseek-flash-latest",
+          "contextWindow": 300000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "~z-ai/glm-latest",
+          "contextWindow": 300000,
+          "maxTokens": 32768
+        }
+      ]
+    }
+  },
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 48000,
+    "keepRecentTokens": 32000
+  },
+  "retry": {
+    "enabled": true,
+    "maxRetries": 5,
+    "baseDelayMs": 3000,
+    "provider": {
+      "maxRetryDelayMs": 30000
+    }
+  },
+  "packages": [
+    "git:github.com/vx9k/pi-web"
+  ],
+  "fullscreenExitOutput": "resume-hint"
 }

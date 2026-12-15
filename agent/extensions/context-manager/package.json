@@ -1,0 +1,13 @@
+{
+  "name": "pi-context-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Context management for pi: persistent memory notes, stale tool-result pruning, and context stats.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

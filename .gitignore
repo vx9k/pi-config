@@ -18,5 +18,6 @@ agent/npm/
 *.swp
 *~
 agent/models-store.json
-agent/models-store.json
-agent/models-store.json
+
+# --- extension runtime state ---
+agent/memory/

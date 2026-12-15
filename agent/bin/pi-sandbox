@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# pi-sandbox — run pi (and all its tools/extensions) inside a hardened bubblewrap sandbox.
+#
+# Security model (see pi's docs/containerization.md + docs/security.md):
+#   • Minimal read-only root: only /nix, /etc, /run/current-system, /run/wrappers,
+#     DNS resolver sockets, /sys and the pi-web gateway socket are exposed.
+#   • Private namespaces: user, mount, pid, ipc, uts, cgroup; network is shared
+#     so pi can reach model providers. Nested user namespaces remain available
+#     for the sandbox extension's per-bash sandbox (which disables further nesting).
+#   • Environment is cleared; only a small allowlist is forwarded (no SSH agent,
+#     provider keys, tokens, etc. unless explicitly requested with PI_SANDBOX_ENV).
+#   • No capabilities (CapEff=0), NoNewPrivs=1, --die-with-parent, --new-session.
+#   • $HOME is a private tmpfs; host dotfiles/credentials/projects are hidden.
+#   • Current workspace and ~/.pi are bind-mounted read-write at the same path;
+#     ~/.pi/auth.json is still readable by pi itself (it needs it for providers).
+#   • /tmp, /var/tmp and /dev/shm are private tmpfs; /dev is a minimal devtmpfs.
+#
+# Usage:
+#   cd /path/to/project && pi-sandbox [pi args...]
+#
+# Environment:
+#   PI_SANDBOX_WORKSPACE  Workspace dir (default: current directory)
+#   PI_SANDBOX_RO         Extra colon-separated read-only host paths
+#   PI_SANDBOX_RW         Extra colon-separated read-write host paths
+#   PI_SANDBOX_ENV        Extra colon-separated env var NAMES to forward
+#
+# Notes:
+#   • Bash network blocking is still the guard.ts extension's job (the shared
+#     network namespace is required for pi's provider calls).
+#   • Git commit signing / SSH push need explicit forwarding if you use them:
+#       PI_SANDBOX_ENV=SSH_AUTH_SOCK PI_SANDBOX_RO=/run/user/$(id -u) ...
+#   • Refuses a workspace of / or $HOME so it cannot expose all of home.
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: pi-sandbox [pi arguments...]
+
+Runs all of pi inside a hardened bubblewrap sandbox. The current directory is
+mounted read-write; the rest of $HOME is hidden by a private tmpfs except for
+~/.pi (config/sessions/memory). Minimal host root is exposed read-only.
+
+Environment:
+  PI_SANDBOX_WORKSPACE  Override workspace dir (default: current directory)
+  PI_SANDBOX_RO         Extra colon-separated read-only paths to expose
+  PI_SANDBOX_RW         Extra colon-separated read-write paths to expose
+  PI_SANDBOX_ENV        Extra colon-separated env variable names to forward
+EOF
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+find_bwrap() {
+  if command -v bwrap >/dev/null 2>&1; then
+    command -v bwrap
+    return 0
+  fi
+  shopt -s nullglob
+  local candidates=(/nix/store/*-bubblewrap-*/bin/bwrap)
+  if (( ${#candidates[@]} > 0 )); then
+    printf '%s\n' "${candidates[@]}" | sort -V | tail -n 1
+    return 0
+  fi
+  return 1
+}
+
+BWRAP="$(find_bwrap || true)"
+if [[ -z "$BWRAP" || ! -x "$BWRAP" ]]; then
+  echo "pi-sandbox: bubblewrap (bwrap) not found." >&2
+  echo "Add pkgs.bubblewrap to your system/profile, or set it on PATH." >&2
+  exit 127
+fi
+
+PI_BIN="$(command -v pi || true)"
+if [[ -z "$PI_BIN" ]]; then
+  echo "pi-sandbox: pi executable not found on PATH." >&2
+  exit 127
+fi
+
+HOME_DIR="${HOME:?HOME is not set}"
+HOME_REAL="$(realpath -e "$HOME_DIR")"
+WORKSPACE="$(realpath -e "${PI_SANDBOX_WORKSPACE:-$(pwd -P)}")"
+
+if [[ "$WORKSPACE" == "/" || "$WORKSPACE" == "$HOME_REAL" ]]; then
+  echo "pi-sandbox: refusing to mount $WORKSPACE read-write as the workspace." >&2
+  echo "cd into a project directory, or set PI_SANDBOX_WORKSPACE=/path/to/project." >&2
+  exit 2
+fi
+
+# Resolve mount lists. More specific rw binds are applied after ro binds so a
+# workspace inside ~/.pi still wins.
+declare -a RO_BINDS=()
+declare -a RW_BINDS=()
+
+add_unique() {
+  local -n arr="$1"
+  local path="$2"
+  local existing
+  for existing in "${arr[@]:-}"; do
+    [[ "$existing" == "$path" ]] && return 0
+  done
+  arr+=("$path")
+}
+
+expand_tilde() {
+  local p="$1"
+  if [[ "$p" == "~" ]]; then
+    p="$HOME_REAL"
+  elif [[ "$p" == "~/"* ]]; then
+    p="$HOME_REAL/${p#??}"
+  fi
+  printf '%s' "$p"
+}
+
+add_ro() {
+  local raw
+  raw="$(expand_tilde "$1")"
+  [[ -n "$raw" ]] || return 0
+  [[ -e "$raw" ]] || return 0
+  add_unique RO_BINDS "$(realpath -e "$raw")"
+}
+
+add_rw() {
+  local raw
+  raw="$(expand_tilde "$1")"
+  [[ -n "$raw" ]] || return 0
+  [[ -e "$raw" ]] || return 0
+  add_unique RW_BINDS "$(realpath -e "$raw")"
+}
+
+# Default read-only convenience paths, if present.
+if [[ -e "$HOME_REAL/.gitconfig" ]]; then add_ro "$HOME_REAL/.gitconfig"; fi
+if [[ -d "$HOME_REAL/.config/git" ]]; then add_ro "$HOME_REAL/.config/git"; fi
+
+# Default writable paths: the workspace and pi's config dir.
+add_rw "$WORKSPACE"
+if [[ -d "$HOME_REAL/.pi" ]]; then add_rw "$HOME_REAL/.pi"; fi
+if [[ -n "${PI_CODING_AGENT_DIR:-}" && -d "${PI_CODING_AGENT_DIR}" ]]; then
+  add_rw "$PI_CODING_AGENT_DIR"
+fi
+
+# Extra user-requested mounts.
+if [[ -n "${PI_SANDBOX_RO:-}" ]]; then
+  IFS=: read -ra _ro <<< "$PI_SANDBOX_RO"
+  for p in "${_ro[@]}"; do add_ro "$p"; done
+fi
+if [[ -n "${PI_SANDBOX_RW:-}" ]]; then
+  IFS=: read -ra _rw <<< "$PI_SANDBOX_RW"
+  for p in "${_rw[@]}"; do add_rw "$p"; done
+fi
+
+# Remove exact duplicates where a path is both ro and rw (rw wins).
+if (( ${#RO_BINDS[@]} > 0 && ${#RW_BINDS[@]} > 0 )); then
+  declare -a FILTERED_RO=()
+  for r in "${RO_BINDS[@]}"; do
+    skip=0
+    for w in "${RW_BINDS[@]}"; do
+      [[ "$r" == "$w" ]] && skip=1 && break
+    done
+    (( skip )) || FILTERED_RO+=("$r")
+  done
+  RO_BINDS=("${FILTERED_RO[@]}")
+fi
+
+# Environment allowlist: do not inherit the host environment (secrets, SSH
+# agent, API keys, ...). Add explicit extra names via PI_SANDBOX_ENV if needed.
+args=(
+  --die-with-parent
+  --clearenv
+  --unshare-user
+  --unshare-all
+  --share-net
+  --cap-drop ALL
+  --hostname pi-sandbox
+  --new-session
+  --setenv HOME "$HOME_REAL"
+  --setenv USER "${USER:-$(id -un)}"
+  --setenv LOGNAME "${LOGNAME:-${USER:-$(id -un)}}"
+  --setenv SHELL /run/current-system/sw/bin/bash
+  --setenv PATH "/run/current-system/sw/bin:/run/wrappers/bin:/etc/profiles/per-user/${USER:-$(id -un)}/bin:/nix/var/nix/profiles/default/bin"
+  --setenv TMPDIR /tmp
+  --setenv XDG_RUNTIME_DIR /tmp/pi-runtime
+)
+
+set_env_if() {
+  local name="$1"
+  if [[ -v "$name" ]]; then
+    args+=(--setenv "$name" "${!name}")
+  fi
+}
+
+for name in \
+  TERM COLORTERM COLORFGBG TERM_PROGRAM TERM_PROGRAM_VERSION \
+  LANG LC_ALL LC_CTYPE TZ \
+  NO_COLOR FORCE_COLOR \
+  TMUX TMUX_PANE STY ZELLIJ \
+  PI_CODING_AGENT_DIR PI_OFFLINE PI_SKIP_VERSION_CHECK PI_TELEMETRY \
+  PI_CACHE_RETENTION PI_IMAGE_PROTOCOL PI_TRUE_COLOR PI_HYPERLINKS \
+  PI_TUI_ESC_TIMEOUT PI_CLIPBOARD_OSC52 PI_PROGRAM_STATUS \
+  PI_CLEAR_ON_SHRINK PI_HARDWARE_CURSOR; do
+  set_env_if "$name"
+done
+
+if [[ -n "${PI_SANDBOX_ENV:-}" ]]; then
+  IFS=: read -ra _env <<< "$PI_SANDBOX_ENV"
+  for name in "${_env[@]}"; do
+    if [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      set_env_if "$name"
+    else
+      echo "pi-sandbox: ignoring invalid env var name in PI_SANDBOX_ENV: $name" >&2
+    fi
+  done
+fi
+
+# Minimal read-only host filesystem (not the whole host root).
+args+=(--ro-bind /nix /nix --ro-bind /etc /etc)
+for p in /bin /usr /lib64 /sys /run/current-system /run/wrappers /run/systemd/resolve /run/nscd /run/pi-web; do
+  if [[ -e "$p" ]]; then
+    args+=(--ro-bind "$p" "$p")
+  fi
+done
+
+# Devices, private tmpfs areas, and private home.
+args+=(
+  --dev /dev
+  --dev-bind-try /dev/pts /dev/pts
+  --proc /proc
+  --tmpfs /tmp
+  --dir /tmp/pi-runtime
+  --chmod 0700 /tmp/pi-runtime
+  --tmpfs /var/tmp
+  --tmpfs "$HOME_REAL"
+)
+
+# Extra ro/rw mounts (under the private home for host paths under $HOME).
+for p in "${RO_BINDS[@]:-}"; do
+  [[ -n "$p" ]] || continue
+  args+=(--ro-bind "$p" "$p")
+done
+for p in "${RW_BINDS[@]:-}"; do
+  [[ -n "$p" ]] || continue
+  args+=(--bind "$p" "$p")
+done
+
+args+=(--chdir "$WORKSPACE" -- "$PI_BIN" "$@")
+exec "$BWRAP" "${args[@]}"

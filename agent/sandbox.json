@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "bash": {
+    "enabled": true,
+    "network": false,
+    "extraReadOnly": [],
+    "extraWritable": []
+  },
+  "files": {
+    "enabled": true,
+    "extraReadable": ["/nix/store"],
+    "extraWritable": [],
+    "denyPaths": [
+      "~/.pi/agent/auth.json",
+      "~/.pi/agent/models-store.json",
+      "~/.pi/agent/trust.json",
+      "~/.pi/agent/sessions"
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "pi-sandbox-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sandbox built-in pi tools: bubblewrap-isolated bash and path-guarded file tools.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
