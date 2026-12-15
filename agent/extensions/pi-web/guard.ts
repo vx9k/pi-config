@@ -156,9 +156,13 @@ export function isBlockedHost(hostname: string): boolean {
 
 /** Fetch URLs: public http(s) on ports 80/443 only, no embedded credentials. */
 export function scanFetchUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  // Require an explicit authority; WHATWG URL turns hostless forms like
+  // "http:///go/v1/x" into host "go" instead of rejecting them.
+  if (!/^[a-z][a-z0-9+.-]*:\/\/[^/?#\\]/i.test(trimmed)) return false;
   let u: URL;
   try {
-    u = new URL(raw);
+    u = new URL(trimmed);
   } catch {
     return false;
   }
