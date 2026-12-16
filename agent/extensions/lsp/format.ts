@@ -5,8 +5,8 @@ export interface DiagnosticLike {
   uri?: string;
   range: LspRange;
   severity?: number;
-  code?: string | number;
-  source?: string;
+  code?: string | number | undefined;
+  source?: string | undefined;
   message: string;
 }
 
@@ -36,7 +36,7 @@ function formatRange(range: LspRange): string {
 
 export function formatDiagnostic(d: DiagnosticLike): string {
   const sev = severityName(d.severity);
-  const code = d.code !== undefined && d.code !== null ? ` [${d.code}]` : "";
+  const code = d.code !== undefined ? ` [${d.code}]` : "";
   const source = d.source ? ` (${d.source})` : "";
   const file = d.uri ? `${formatUriPath(d.uri)}:` : "";
   const pos = d.uri ? `${d.range.start.line + 1}:${d.range.start.character + 1} ` : "";
@@ -44,7 +44,7 @@ export function formatDiagnostic(d: DiagnosticLike): string {
 }
 
 export function formatDiagnostics(
-  diagnostics: ReadonlyArray<DiagnosticLike & { uri?: string }>,
+  diagnostics: readonly (DiagnosticLike & { uri?: string })[],
   maxItems = 200,
 ): string {
   if (diagnostics.length === 0) return "No diagnostics.";
@@ -74,7 +74,7 @@ export function formatLocation(loc: LocationLike): string {
   return `${formatUriPath(loc.uri)}:${formatPosition(loc.range.start)}:${loc.range.end.line + 1}:${loc.range.end.character + 1}`;
 }
 
-export function formatLocations(locations: ReadonlyArray<LocationLike>, maxItems = 100): string {
+export function formatLocations(locations: readonly LocationLike[], maxItems = 100): string {
   if (locations.length === 0) return "No locations found.";
   const lines = locations.slice(0, maxItems).map((loc) => `- ${formatUriPath(loc.uri)}:${formatPosition(loc.range.start)}`);
   if (locations.length > maxItems) lines.push(`... ${locations.length - maxItems} more location(s)`);
@@ -90,19 +90,19 @@ function hoverContentsToText(contents: unknown): string {
   if (typeof contents === "string") return contents;
   if (contents && typeof contents === "object") {
     const obj = contents as Record<string, unknown>;
-    if (typeof obj.value === "string") return obj.value;
+    if (typeof obj["value"] === "string") return obj["value"];
     if (Array.isArray(contents)) {
       return contents
         .map((item) => {
           if (typeof item === "string") return item;
           if (item && typeof item === "object" && typeof (item as { value?: unknown }).value === "string") {
-            return String((item as { value: string }).value);
+            return (item as { value: string }).value;
           }
           return JSON.stringify(item);
         })
         .join("\n\n");
     }
-    if (typeof obj.kind === "string" && typeof obj.value === "string") return obj.value;
+    if (typeof obj["kind"] === "string" && typeof obj["value"] === "string") return obj["value"];
   }
   return contents === null || contents === undefined ? "" : JSON.stringify(contents);
 }
@@ -117,9 +117,9 @@ export function formatHover(hover: HoverLike | null): string {
 
 export interface SymbolLike {
   name: string;
-  kind?: number;
-  detail?: string;
-  containerName?: string;
+  kind?: number | undefined;
+  detail?: string | undefined;
+  containerName?: string | undefined;
   location?: LocationLike | { uri: string; range: LspRange };
   selectionRange?: LspRange;
   children?: SymbolLike[];
@@ -166,11 +166,11 @@ function symbolLine(sym: SymbolLike, depth: number): string {
   return `${"  ".repeat(depth)}${sym.name} [${kind}]${detail}${container}${loc}`;
 }
 
-export function formatSymbols(symbols: ReadonlyArray<SymbolLike>, maxItems = 200): string {
+export function formatSymbols(symbols: readonly SymbolLike[], maxItems = 200): string {
   if (symbols.length === 0) return "No symbols found.";
   const lines: string[] = [];
   let count = 0;
-  const walk = (list: ReadonlyArray<SymbolLike>, depth: number) => {
+  const walk = (list: readonly SymbolLike[], depth: number) => {
     for (const sym of list) {
       if (count >= maxItems) return;
       lines.push(symbolLine(sym, depth));
@@ -185,13 +185,13 @@ export function formatSymbols(symbols: ReadonlyArray<SymbolLike>, maxItems = 200
 
 export interface CompletionItemLike {
   label: string;
-  kind?: number;
-  detail?: string;
+  kind?: number | undefined;
+  detail?: string | undefined;
   documentation?: unknown;
-  insertText?: string;
+  insertText?: string | undefined;
 }
 
-export function formatCompletions(items: ReadonlyArray<CompletionItemLike>, maxItems = 50): string {
+export function formatCompletions(items: readonly CompletionItemLike[], maxItems = 50): string {
   if (items.length === 0) return "No completions.";
   const lines = items.slice(0, maxItems).map((item) => {
     const detail = item.detail ? ` — ${item.detail}` : "";
@@ -203,14 +203,14 @@ export function formatCompletions(items: ReadonlyArray<CompletionItemLike>, maxI
 
 export interface CodeActionLike {
   title: string;
-  kind?: string;
+  kind?: string | undefined;
   isPreferred?: boolean;
   disabled?: unknown;
   edit?: unknown;
   command?: unknown;
 }
 
-export function formatCodeActions(actions: ReadonlyArray<CodeActionLike>): string {
+export function formatCodeActions(actions: readonly CodeActionLike[]): string {
   if (actions.length === 0) return "No code actions available.";
   return actions
     .map((a, i) => {

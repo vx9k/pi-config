@@ -38,9 +38,9 @@ test("LspClient talks to a mock server over Content-Length stdio", async () => {
         server: mockConfig(),
         root: dir,
         timeoutSec: 5,
-        spawnProcess: async () => {
+        spawnProcess: () => {
           const child = spawn(process.execPath, [mockServer], { stdio: ["pipe", "pipe", "pipe"] });
-          return { child, kill: () => child.kill("SIGKILL") };
+          return Promise.resolve({ child, kill: () => child.kill("SIGKILL") });
         },
       });
       try {
@@ -53,7 +53,7 @@ test("LspClient talks to a mock server over Content-Length stdio", async () => {
           500,
         );
         assert.equal(diagnostics.length, 1);
-        assert.equal(diagnostics[0].message, "mock diagnostic");
+        assert.equal(diagnostics[0]?.message, "mock diagnostic");
         assert.equal(diagnostics[0].uri?.startsWith("file://"), true);
 
         // Editing the document must yield the fresh publishDiagnostics, not the stale cache.
@@ -64,7 +64,7 @@ test("LspClient talks to a mock server over Content-Length stdio", async () => {
           500,
         );
         assert.equal(updated.length, 1);
-        assert.equal(updated[0].message, "mock diagnostic updated");
+        assert.equal(updated[0]?.message, "mock diagnostic updated");
         assert.equal(updated[0].severity, 1);
 
         const position = { line: 0, character: 6 };
@@ -74,27 +74,27 @@ test("LspClient talks to a mock server over Content-Length stdio", async () => {
         assert.match(hover.contents.value, /mock hover/);
         const defs = await client.definition(file, position, "typescript");
         assert.equal(defs.length, 1);
-        assert.equal(defs[0].uri.startsWith("file://"), true);
+        assert.equal(defs[0]?.uri.startsWith("file://"), true);
         const refs = await client.references(file, position, "typescript");
         assert.equal(refs.length, 1);
-        const symbols = (await client.documentSymbols(file, "typescript")) as Array<{ name: string }>;
-        assert.equal(symbols[0].name, "docSymbol");
-        const workspaceSymbols = (await client.workspaceSymbols("val")) as Array<{ name: string }>;
-        assert.equal(workspaceSymbols[0].name, "sym:val");
+        const symbols = (await client.documentSymbols(file, "typescript")) as { name: string }[];
+        assert.equal(symbols[0]?.name, "docSymbol");
+        const workspaceSymbols = (await client.workspaceSymbols("val")) as { name: string }[];
+        assert.equal(workspaceSymbols[0]?.name, "sym:val");
         const rename = (await client.rename(file, position, "renamed", "typescript")) as {
           changes: Record<string, unknown[]>;
         };
-        assert.equal(Object.values(rename.changes)[0].length, 1);
+        assert.equal(Object.values(rename.changes)[0]?.length, 1);
         const edits = await client.formatting(file, "typescript");
         assert.equal(edits.length, 1);
         const completions = (await client.completion(file, position, "typescript")) as {
-          items: Array<{ label: string }>;
+          items: { label: string }[];
         };
-        assert.equal(completions.items[0].label, "alpha");
-        const actions = (await client.codeActions(file, { start: position, end: position }, "typescript", [])) as Array<{
+        assert.equal(completions.items[0]?.label, "alpha");
+        const actions = (await client.codeActions(file, { start: position, end: position }, "typescript", [])) as {
           title: string;
-        }>;
-        assert.equal(actions[0].title, "Mock fix");
+        }[];
+        assert.equal(actions[0]?.title, "Mock fix");
       } finally {
         await client.shutdown();
       }

@@ -139,8 +139,8 @@ export class LspManager {
         }
       };
       signal("SIGTERM");
-      const timer = setTimeout(() => signal("SIGKILL"), Math.max(0, graceMs));
-      timer.unref?.();
+      const timer = setTimeout(() => { signal("SIGKILL"); }, Math.max(0, graceMs));
+      timer.unref();
     };
     return { child, kill };
   }
@@ -183,12 +183,12 @@ export class LspManager {
       root: canonicalRoot,
       timeoutSec: this.config.timeoutSec,
       spawnProcess: () => this.spawnServerProcess(server, canonicalRoot),
-      onLog: (line) => this.log(line),
+      onLog: (line) => { this.log(line); },
     });
     try {
       await client.start(signal);
     } catch (err) {
-      await client.shutdown().catch(() => {});
+      await client.shutdown().catch(() => undefined); // best effort; the start error wins
       throw err;
     }
     const active: ActiveClient = { key, server, root: canonicalRoot, client };
@@ -209,7 +209,7 @@ export class LspManager {
 
   async workspaceSymbols(
     query: string,
-    options: { server?: string; path?: string; signal?: AbortSignal },
+    options: { server?: string | undefined; path?: string | undefined; signal?: AbortSignal | undefined },
   ): Promise<{ server: LspServerConfig; result: unknown }[]> {
     let targets: ActiveClient[];
     if (options.server) {
@@ -243,14 +243,14 @@ export class LspManager {
       this.clients.delete(key);
       closing.push(active);
     }
-    await Promise.all(closing.map((active) => active.client.shutdown().catch(() => {})));
+    await Promise.all(closing.map((active) => active.client.shutdown().catch(() => undefined)));
     return closing.length;
   }
 
   async shutdownAll(): Promise<void> {
     const closing = [...this.clients.values()];
     this.clients.clear();
-    await Promise.all(closing.map((active) => active.client.shutdown().catch(() => {})));
+    await Promise.all(closing.map((active) => active.client.shutdown().catch(() => undefined)));
   }
 }
 

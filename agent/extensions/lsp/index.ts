@@ -10,7 +10,7 @@ import {
 import { Type } from "typebox";
 import { createSandboxRuntime, findExecutable } from "../shared/sandbox.ts";
 import { resolveReadPath, resolveWritePath } from "../sandbox/guard.ts";
-import type { LspTextEdit } from "./text.ts";
+import { isLspTextEdit, type LspTextEdit } from "./text.ts";
 import { applyTextEdits, pathToUri, toLspPosition, uriToPath } from "./text.ts";
 import {
   formatCodeActions,
@@ -66,7 +66,7 @@ function collectWorkspaceEdits(edit: unknown): Map<string, LspTextEdit[]> {
   if (ws.changes && typeof ws.changes === "object") {
     for (const [uri, edits] of Object.entries(ws.changes)) {
       if (Array.isArray(edits) && edits.length > 0) {
-        out.set(uri, edits as LspTextEdit[]);
+        out.set(uri, edits);
       }
     }
   }
@@ -76,8 +76,8 @@ function collectWorkspaceEdits(edit: unknown): Map<string, LspTextEdit[]> {
       const docEdit = change as { textDocument?: { uri?: string }; edits?: unknown[] };
       if (typeof docEdit.textDocument?.uri === "string" && Array.isArray(docEdit.edits)) {
         const edits = docEdit.edits
-          .filter((e): e is LspTextEdit => Boolean(e && typeof e === "object" && "range" in e && "newText" in e))
-          .map((e) => ({ range: e.range, newText: String(e.newText) }));
+          .filter(isLspTextEdit)
+          .map((e) => ({ range: e.range, newText: e.newText }));
         if (edits.length > 0) out.set(docEdit.textDocument.uri, edits);
       }
     }
@@ -93,7 +93,7 @@ async function applyWorkspaceEdit(
   const grouped = collectWorkspaceEdits(edit);
   if (grouped.size === 0) return {};
   // Validate every target before writing any file.
-  const targets: Array<{ uri: string; path: string; edits: LspTextEdit[] }> = [];
+  const targets: { uri: string; path: string; edits: LspTextEdit[] }[] = [];
   for (const [uri, edits] of grouped) {
     let path: string;
     try {
@@ -126,21 +126,21 @@ function normalizeSymbols(result: unknown): SymbolLike[] {
   for (const raw of result) {
     if (!raw || typeof raw !== "object") continue;
     const sym = raw as Record<string, unknown>;
-    if (typeof sym.name !== "string") continue;
-    const location = sym.location && typeof sym.location === "object" ? (sym.location as LocationLike) : undefined;
+    if (typeof sym["name"] !== "string") continue;
+    const location = sym["location"] && typeof sym["location"] === "object" ? (sym["location"] as LocationLike) : undefined;
     const selectionRange =
-      sym.selectionRange && typeof sym.selectionRange === "object"
-        ? (sym.selectionRange as { start: { line: number; character: number }; end: { line: number; character: number } })
+      sym["selectionRange"] && typeof sym["selectionRange"] === "object"
+        ? (sym["selectionRange"] as { start: { line: number; character: number }; end: { line: number; character: number } })
         : undefined;
     let children: SymbolLike[] | undefined;
-    if (Array.isArray(sym.children)) {
-      children = normalizeSymbols(sym.children);
+    if (Array.isArray(sym["children"])) {
+      children = normalizeSymbols(sym["children"]);
     }
     mapped.push({
-      name: sym.name,
-      kind: typeof sym.kind === "number" ? sym.kind : undefined,
-      detail: typeof sym.detail === "string" ? sym.detail : undefined,
-      containerName: typeof sym.containerName === "string" ? sym.containerName : undefined,
+      name: sym["name"],
+      kind: typeof sym["kind"] === "number" ? sym["kind"] : undefined,
+      detail: typeof sym["detail"] === "string" ? sym["detail"] : undefined,
+      containerName: typeof sym["containerName"] === "string" ? sym["containerName"] : undefined,
       ...(location ? { location } : {}),
       ...(selectionRange ? { selectionRange } : {}),
       ...(children ? { children } : {}),
@@ -159,11 +159,11 @@ function normalizeCompletionItems(result: unknown): CompletionItemLike[] {
   return list
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && "label" in item))
     .map((item) => ({
-      label: String(item.label),
-      kind: typeof item.kind === "number" ? item.kind : undefined,
-      detail: typeof item.detail === "string" ? item.detail : undefined,
-      documentation: item.documentation,
-      insertText: typeof item.insertText === "string" ? item.insertText : undefined,
+      label: String(item["label"]),
+      kind: typeof item["kind"] === "number" ? item["kind"] : undefined,
+      detail: typeof item["detail"] === "string" ? item["detail"] : undefined,
+      documentation: item["documentation"],
+      insertText: typeof item["insertText"] === "string" ? item["insertText"] : undefined,
     }));
 }
 
@@ -179,7 +179,7 @@ export default function (pi: ExtensionAPI) {
 
   const getManager = (cwd: string): LspManager => {
     const ws = resolve(cwd);
-    if (!manager || manager.workspace !== ws) {
+    if (manager?.workspace !== ws) {
       if (manager) void manager.shutdownAll();
       workspace = ws;
       config = loadLspConfig(getAgentDir());
@@ -193,7 +193,7 @@ export default function (pi: ExtensionAPI) {
 
   const runtimeFor = async (cwd: string) => await createSandboxRuntime(getAgentDir(), cwd);
 
-  const statusText = async (cwd: string): Promise<string> => {
+  const statusText = (cwd: string): string => {
     const mgr = getManager(cwd);
     refreshConfig();
     const lines: string[] = [];
@@ -266,15 +266,15 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: LspParams,
     executionMode: "sequential",
-    async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const cwd = ctx?.cwd || workspace;
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const cwd = ctx.cwd || workspace;
       const mgr = getManager(cwd);
       if (!config.enabled) throw new Error("LSP extension is disabled in agent/lsp.json.");
       const runtime = await runtimeFor(cwd);
-      const action = params.action;
+      const action = params.action as string;
       if (action === "status") {
         return {
-          content: [{ type: "text" as const, text: await statusText(cwd) }],
+          content: [{ type: "text" as const, text: statusText(cwd) }],
           details: { action, workspace: mgr.workspace },
         };
       }
@@ -456,10 +456,13 @@ export default function (pi: ExtensionAPI) {
         const diagnostics = active.client.cachedDiagnostics(uri);
         const result = await active.client.codeActions(file, range, languageId, diagnostics, signal);
         const actions = Array.isArray(result)
-          ? (result as Array<{ title?: unknown; kind?: unknown; isPreferred?: unknown }>)
-              .filter((a) => a && typeof a.title === "string")
+          ? (result as ({ title?: unknown; kind?: unknown; isPreferred?: unknown } | null)[])
+              .filter(
+                (a): a is { title: string; kind?: unknown; isPreferred?: unknown } =>
+                  a !== null && typeof a.title === "string",
+              )
               .map((a) => ({
-                title: String(a.title),
+                title: a.title,
                 kind: typeof a.kind === "string" ? a.kind : undefined,
                 isPreferred: Boolean(a.isPreferred),
               }))
@@ -489,11 +492,11 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Usage: /lsp [status|reload|restart [server]]", "warning");
         return;
       }
-      ctx.ui.notify(await statusText(ctx.cwd), "info");
+      ctx.ui.notify(statusText(ctx.cwd), "info");
     },
   });
 
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", (_event, ctx) => {
     workspace = resolve(ctx.cwd);
     refreshConfig();
   });

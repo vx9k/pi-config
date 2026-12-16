@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyTextEdits,
+  isLspTextEdit,
   offsetToPosition,
   pathToUri,
   positionToOffset,
@@ -47,4 +48,14 @@ test("file URI conversion round-trips", () => {
   assert.match(uri, /^file:\/\//);
   assert.equal(uriToPath(uri), path);
   assert.throws(() => uriToPath("https://example.com/x"), /non-file URI/);
+});
+
+test("isLspTextEdit accepts well-formed edits and rejects malformed server data", () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } };
+  assert.equal(isLspTextEdit({ range, newText: "foo" }), true);
+  assert.equal(isLspTextEdit({ range, newText: 42 }), false);
+  assert.equal(isLspTextEdit({ range: { start: { line: 0 } }, newText: "x" }), false);
+  assert.equal(isLspTextEdit({ newText: "x" }), false);
+  assert.equal(isLspTextEdit(null), false);
+  assert.equal(isLspTextEdit("edit"), false);
 });

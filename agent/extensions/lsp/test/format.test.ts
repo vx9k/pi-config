@@ -41,7 +41,7 @@ test("formatHover, locations, symbols and completions", () => {
     },
   ]);
   assert.match(symbols, /foo \[Function\] — \(x: number\)/);
-  assert.match(symbols, /  bar \[Variable\] \/p\/a\.ts:1:1/);
+  assert.match(symbols, / {2}bar \[Variable\] \/p\/a\.ts:1:1/);
   assert.match(formatCompletions([{ label: "alpha", detail: "string" }, { label: "beta" }]), /- alpha — string/);
   assert.match(formatCodeActions([{ title: "Fix", kind: "quickfix", isPreferred: true }]), /1\. Fix \(quickfix\) \[preferred\]/);
 });

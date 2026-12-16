@@ -16,6 +16,22 @@ export interface LspTextEdit {
   newText: string;
 }
 
+function isPosition(value: unknown): value is LspPosition {
+  if (value === null || typeof value !== "object") return false;
+  const p = value as Record<string, unknown>;
+  return typeof p["line"] === "number" && typeof p["character"] === "number";
+}
+
+/** Runtime check for a server-sent TextEdit: drops malformed entries instead of coercing them. */
+export function isLspTextEdit(value: unknown): value is LspTextEdit {
+  if (value === null || typeof value !== "object") return false;
+  const e = value as Record<string, unknown>;
+  const range = e["range"];
+  if (range === null || typeof range !== "object") return false;
+  const r = range as Record<string, unknown>;
+  return typeof e["newText"] === "string" && isPosition(r["start"]) && isPosition(r["end"]);
+}
+
 export function pathToUri(path: string): string {
   return pathToFileURL(path).href;
 }

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { LspServerConfig } from "./config.ts";
 import { formatDiagnostics, type DiagnosticLike } from "./format.ts";
 import { encodeLspMessage, LspMessageParser } from "./protocol.ts";
-import { pathToUri, type LspPosition, type LspRange, type LspTextEdit } from "./text.ts";
+import { isLspTextEdit, pathToUri, type LspPosition, type LspRange, type LspTextEdit } from "./text.ts";
 
 export interface LspProcessHandle {
   child: ChildProcess;
@@ -44,18 +44,18 @@ export class LspClient {
   readonly rootUri: string;
   private readonly timeoutSec: number;
   private readonly spawnProcess: () => Promise<LspProcessHandle>;
-  private readonly onLog?: (line: string) => void;
+  private readonly onLog?: ((line: string) => void) | undefined;
   private readonly parser = new LspMessageParser();
   private readonly pending = new Map<number, PendingRequest>();
   private readonly diagnostics = new Map<string, DiagnosticLike[]>();
   private readonly diagnosticWaiters = new Map<string, Set<() => void>>();
   private readonly documents = new Map<string, OpenDocument>();
   private nextId = 1;
-  private processHandle?: LspProcessHandle;
+  private processHandle?: LspProcessHandle | undefined;
   private child?: ChildProcess;
   private exited = false;
   private started = false;
-  private startPromise?: Promise<void>;
+  private startPromise?: Promise<void> | undefined;
   private stderrTail = "";
   private serverCapabilities: Record<string, unknown> = {};
   private serverInfo: { name?: string; version?: string } | undefined;
@@ -86,7 +86,7 @@ export class LspClient {
   }
 
   async start(signal?: AbortSignal): Promise<void> {
-    if (this.startPromise) return await this.startPromise;
+    if (this.startPromise) { await this.startPromise; return; }
     this.startPromise = this.doStart(signal);
     try {
       await this.startPromise;
@@ -100,7 +100,7 @@ export class LspClient {
     const handle = await this.spawnProcess();
     this.processHandle = handle;
     this.child = handle.child;
-    this.child.stdout?.on("data", (chunk: Buffer) => this.onStdout(chunk));
+    this.child.stdout?.on("data", (chunk: Buffer) => { this.onStdout(chunk); });
     this.child.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       this.stderrTail = (this.stderrTail + text).slice(-8192);
@@ -108,9 +108,8 @@ export class LspClient {
         if (line.trim()) this.onLog?.(`[${this.server.id}] ${line}`);
       }
     });
-    this.child.once("error", (err) => this.onExit(`process error: ${err.message}`));
-    this.child.once("exit", (code, exitSignal) =>
-      this.onExit(`exited (${code ?? exitSignal ?? "unknown"})`),
+    this.child.once("error", (err) => { this.onExit(`process error: ${err.message}`); });
+    this.child.once("exit", (code, exitSignal) => { this.onExit(`exited (${code ?? exitSignal ?? "unknown"})`); },
     );
 
     const rootUri = this.rootUri;
@@ -152,7 +151,7 @@ export class LspClient {
     const result = (await this.request("initialize", initializeParams, 30000, signal)) as {
       capabilities?: Record<string, unknown>;
       serverInfo?: { name?: string; version?: string };
-    };
+    } | null;
     if (this.exited) throw new Error(`LSP server ${this.server.id} exited during initialize.`);
     this.serverCapabilities = result?.capabilities ?? {};
     this.serverInfo = result?.serverInfo;
@@ -194,33 +193,33 @@ export class LspClient {
   private handleMessage(raw: unknown): void {
     if (!raw || typeof raw !== "object") return;
     const msg = raw as Record<string, unknown>;
-    const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== null && msg.id !== undefined;
-    if (hasId && typeof msg.method !== "string") {
+    const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg["id"] !== null && msg["id"] !== undefined;
+    if (hasId && typeof msg["method"] !== "string") {
       // Response to a client request.
-      const id = Number(msg.id);
+      const id = Number(msg["id"]);
       const pending = this.pending.get(id);
       if (!pending) return;
       this.pending.delete(id);
       if (pending.timer) clearTimeout(pending.timer);
       pending.cleanup?.();
-      if (msg.error) {
-        const errObj = msg.error as { message?: string; code?: number };
+      if (msg["error"]) {
+        const errObj = msg["error"] as { message?: string; code?: number };
         pending.reject(new Error(`LSP ${pending.method} failed${errObj.code !== undefined ? ` (${errObj.code})` : ""}: ${errObj.message ?? "unknown error"}`));
       } else {
-        pending.resolve(msg.result);
+        pending.resolve(msg["result"]);
       }
       return;
     }
-    if (typeof msg.method !== "string") return;
+    if (typeof msg["method"] !== "string") return;
     if (hasId) {
       // Server -> client request. Answer defensively; we do not implement guest requests.
-      const id = msg.id as string | number;
-      if (msg.method === "workspace/configuration") {
-        const items = ((msg.params as { items?: unknown[] } | undefined)?.items ?? []) as unknown[];
+      const id = msg["id"] as string | number;
+      if (msg["method"] === "workspace/configuration") {
+        const items = ((msg["params"] as { items?: unknown[] } | undefined)?.items ?? []);
         this.sendRaw({ jsonrpc: "2.0", id, result: items.map(() => null) });
         return;
       }
-      if (msg.method === "workspace/workspaceFolders") {
+      if (msg["method"] === "workspace/workspaceFolders") {
         this.sendRaw({
           jsonrpc: "2.0",
           id,
@@ -228,7 +227,7 @@ export class LspClient {
         });
         return;
       }
-      if (msg.method === "workspace/applyEdit") {
+      if (msg["method"] === "workspace/applyEdit") {
         this.sendRaw({
           jsonrpc: "2.0",
           id,
@@ -236,14 +235,14 @@ export class LspClient {
         });
         return;
       }
-      if (msg.method === "window/showMessageRequest") {
+      if (msg["method"] === "window/showMessageRequest") {
         this.sendRaw({ jsonrpc: "2.0", id, result: null });
         return;
       }
       this.sendRaw({ jsonrpc: "2.0", id, result: null });
       return;
     }
-    this.handleNotification(msg.method, msg.params);
+    this.handleNotification(msg["method"], msg["params"]);
   }
 
   private handleNotification(method: string, params: unknown): void {
@@ -254,15 +253,15 @@ export class LspClient {
       for (const raw of p.diagnostics ?? []) {
         if (!raw || typeof raw !== "object") continue;
         const d = raw as Record<string, unknown>;
-        const range = d.range as LspRange | undefined;
-        if (!range || !range.start || !range.end || typeof d.message !== "string") continue;
+        const range = d["range"] as Partial<LspRange> | null | undefined;
+        if (!range?.start || !range.end || typeof d["message"] !== "string") continue;
         normalized.push({
           uri: p.uri,
-          range,
-          severity: typeof d.severity === "number" ? d.severity : 1,
-          code: typeof d.code === "string" || typeof d.code === "number" ? d.code : undefined,
-          source: typeof d.source === "string" ? d.source : undefined,
-          message: d.message,
+          range: { start: range.start, end: range.end },
+          severity: typeof d["severity"] === "number" ? d["severity"] : 1,
+          code: typeof d["code"] === "string" || typeof d["code"] === "number" ? d["code"] : undefined,
+          source: typeof d["source"] === "string" ? d["source"] : undefined,
+          message: d["message"],
         });
       }
       this.diagnostics.set(p.uri, normalized);
@@ -320,7 +319,7 @@ export class LspClient {
           reject(new Error("aborted"));
         };
         signal.addEventListener("abort", onAbort, { once: true });
-        entry.cleanup = () => signal.removeEventListener("abort", onAbort);
+        entry.cleanup = () => { signal.removeEventListener("abort", onAbort); };
       }
       this.pending.set(id, entry);
       this.sendRaw({ jsonrpc: "2.0", id, method, params });
@@ -336,7 +335,7 @@ export class LspClient {
   ): Promise<DiagnosticLike[]> {
     const uri = pathToUri(path);
     const previous = this.diagnostics.get(uri);
-    const changed = await this.openDocument(path, text, languageId);
+    const changed = this.openDocument(path, text, languageId);
     if (changed) {
       // The document changed: wait for a fresh publishDiagnostics, falling back
       // to the last known result if the server never republishes.
@@ -356,30 +355,29 @@ export class LspClient {
     if (signal?.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
       let done = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = () => {
         if (done) return;
         done = true;
-        if (timer) clearTimeout(timer);
+        clearTimeout(timer);
         const set = this.diagnosticWaiters.get(uri);
         set?.delete(finish);
-        if (set && set.size === 0) this.diagnosticWaiters.delete(uri);
+        if (set?.size === 0) this.diagnosticWaiters.delete(uri);
         signal?.removeEventListener("abort", finish);
         resolve();
       };
+      const timer = setTimeout(finish, waitMs);
       let set = this.diagnosticWaiters.get(uri);
       if (!set) {
         set = new Set();
         this.diagnosticWaiters.set(uri, set);
       }
       set.add(finish);
-      timer = setTimeout(finish, waitMs);
       signal?.addEventListener("abort", finish, { once: true });
     });
   }
 
   /** Returns true when the document was opened or its content changed. */
-  async openDocument(path: string, text: string, languageId: string): Promise<boolean> {
+  openDocument(path: string, text: string, languageId: string): boolean {
     const uri = pathToUri(path);
     const existing = this.documents.get(uri);
     if (existing) {
@@ -403,7 +401,7 @@ export class LspClient {
 
   async syncFile(path: string, languageId: string): Promise<string> {
     const text = await readFile(path, "utf8");
-    await this.openDocument(path, text, languageId);
+    this.openDocument(path, text, languageId);
     return text;
   }
 
@@ -515,8 +513,8 @@ export class LspClient {
     );
     if (!Array.isArray(result)) return [];
     return result
-      .filter((e): e is LspTextEdit => Boolean(e && typeof e === "object" && "range" in e && "newText" in e))
-      .map((e) => ({ range: e.range, newText: String(e.newText) }));
+      .filter(isLspTextEdit)
+      .map((e) => ({ range: e.range, newText: e.newText }));
   }
 
   async completion(
@@ -541,7 +539,7 @@ export class LspClient {
 
   private waitForProcessExit(ms: number): Promise<boolean> {
     const child = this.child;
-    if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+    if (child?.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
       let done = false;
       const finish = (value: boolean) => {
@@ -551,8 +549,8 @@ export class LspClient {
         child.removeListener("exit", onExitEvent);
         resolve(value);
       };
-      const onExitEvent = () => finish(true);
-      const timer = setTimeout(() => finish(false), Math.max(0, ms));
+      const onExitEvent = () => { finish(true); };
+      const timer = setTimeout(() => { finish(false); }, Math.max(0, ms));
       child.once("exit", onExitEvent);
     });
   }
@@ -604,18 +602,18 @@ function normalizeLocations(result: unknown, fallbackPath: string, _text: string
   for (const entry of raw) {
     if (!entry || typeof entry !== "object") continue;
     const e = entry as Record<string, unknown>;
-    if (typeof e.uri === "string" && e.range && typeof e.range === "object") {
-      out.push({ uri: e.uri, range: e.range as LspRange });
-    } else if (e.targetUri && typeof e.targetUri === "string" && typeof e.targetRange === "object") {
+    if (typeof e["uri"] === "string" && e["range"] && typeof e["range"] === "object") {
+      out.push({ uri: e["uri"], range: e["range"] as LspRange });
+    } else if (e["targetUri"] && typeof e["targetUri"] === "string" && typeof e["targetRange"] === "object") {
       const range =
-        e.targetSelectionRange && typeof e.targetSelectionRange === "object"
-          ? (e.targetSelectionRange as LspRange)
-          : (e.targetRange as LspRange);
-      out.push({ uri: e.targetUri, range });
-    } else if (e.target && typeof e.target === "object") {
-      const target = e.target as Record<string, unknown>;
-      if (typeof target.uri === "string" && target.range && typeof target.range === "object") {
-        out.push({ uri: target.uri, range: target.range as LspRange });
+        e["targetSelectionRange"] && typeof e["targetSelectionRange"] === "object"
+          ? (e["targetSelectionRange"] as LspRange)
+          : (e["targetRange"] as LspRange);
+      out.push({ uri: e["targetUri"], range });
+    } else if (e["target"] && typeof e["target"] === "object") {
+      const target = e["target"] as Record<string, unknown>;
+      if (typeof target["uri"] === "string" && target["range"] && typeof target["range"] === "object") {
+        out.push({ uri: target["uri"], range: target["range"] as LspRange });
       }
     }
   }

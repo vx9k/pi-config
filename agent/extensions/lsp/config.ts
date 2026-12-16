@@ -240,22 +240,22 @@ function mergeServer(base: LspServerConfig | undefined, id: string, raw: unknown
       };
   return {
     id,
-    language: stringValue(r.language, defaults.language),
-    extensions: stringArray(r.extensions, defaults.extensions).map((e) =>
+    language: stringValue(r["language"], defaults.language),
+    extensions: stringArray(r["extensions"], defaults.extensions).map((e) =>
       e.startsWith(".") ? e.toLowerCase() : `.${e.toLowerCase()}`,
     ),
-    markers: stringArray(r.markers, defaults.markers),
-    command: stringValue(r.command, defaults.command),
-    fallbackCommands: stringArray(r.fallbackCommands, defaults.fallbackCommands),
-    args: stringArray(r.args, defaults.args),
-    enabled: bool(r.enabled, defaults.enabled),
-    network: bool(r.network, defaults.network),
-    sandbox: bool(r.sandbox, defaults.sandbox),
-    env: stringRecord(r.env, defaults.env),
-    extraReadOnly: stringArray(r.extraReadOnly, defaults.extraReadOnly),
-    extraWritable: stringArray(r.extraWritable, defaults.extraWritable),
-    ...(r.initializationOptions && typeof r.initializationOptions === "object" && !Array.isArray(r.initializationOptions)
-      ? { initializationOptions: { ...(r.initializationOptions as Record<string, unknown>) } }
+    markers: stringArray(r["markers"], defaults.markers),
+    command: stringValue(r["command"], defaults.command),
+    fallbackCommands: stringArray(r["fallbackCommands"], defaults.fallbackCommands),
+    args: stringArray(r["args"], defaults.args),
+    enabled: bool(r["enabled"], defaults.enabled),
+    network: bool(r["network"], defaults.network),
+    sandbox: bool(r["sandbox"], defaults.sandbox),
+    env: stringRecord(r["env"], defaults.env),
+    extraReadOnly: stringArray(r["extraReadOnly"], defaults.extraReadOnly),
+    extraWritable: stringArray(r["extraWritable"], defaults.extraWritable),
+    ...(r["initializationOptions"] && typeof r["initializationOptions"] === "object" && !Array.isArray(r["initializationOptions"])
+      ? { initializationOptions: { ...(r["initializationOptions"] as Record<string, unknown>) } }
       : defaults.initializationOptions
         ? { initializationOptions: { ...defaults.initializationOptions } }
         : {}),
@@ -264,7 +264,7 @@ function mergeServer(base: LspServerConfig | undefined, id: string, raw: unknown
 
 export function parseLspConfig(raw: unknown): LspConfig {
   const root = asRecord(raw);
-  const autoDiscover = bool(root.autoDiscover, DEFAULT_LSP_CONFIG.autoDiscover);
+  const autoDiscover = bool(root["autoDiscover"], DEFAULT_LSP_CONFIG.autoDiscover);
   const presets = new Map(DEFAULT_LSP_SERVERS.map((s) => [s.id, s]));
   const map = new Map<string, LspServerConfig>();
   if (autoDiscover) {
@@ -275,11 +275,11 @@ export function parseLspConfig(raw: unknown): LspConfig {
     const base = map.get(id) ?? presets.get(id);
     map.set(id, mergeServer(base, id, entry));
   };
-  const override = root.servers;
+  const override = root["servers"];
   if (Array.isArray(override)) {
     for (const entry of override) {
       const r = asRecord(entry);
-      const id = typeof r.id === "string" && r.id.trim() !== "" ? r.id.trim() : undefined;
+      const id = typeof r["id"] === "string" && r["id"].trim() !== "" ? r["id"].trim() : undefined;
       if (!id) continue;
       applyEntry(id, r);
     }
@@ -296,10 +296,10 @@ function finalize(root: Record<string, unknown>, servers: LspServerConfig[]): Ls
   const clamp = (v: unknown, fallback: number, min: number, max: number): number =>
     typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
   return {
-    enabled: bool(root.enabled, DEFAULT_LSP_CONFIG.enabled),
-    autoDiscover: bool(root.autoDiscover, DEFAULT_LSP_CONFIG.autoDiscover),
-    timeoutSec: clamp(root.timeoutSec, DEFAULT_LSP_CONFIG.timeoutSec, 1, 300),
-    diagnosticsWaitMs: clamp(root.diagnosticsWaitMs, DEFAULT_LSP_CONFIG.diagnosticsWaitMs, 0, 30000),
+    enabled: bool(root["enabled"], DEFAULT_LSP_CONFIG.enabled),
+    autoDiscover: bool(root["autoDiscover"], DEFAULT_LSP_CONFIG.autoDiscover),
+    timeoutSec: clamp(root["timeoutSec"], DEFAULT_LSP_CONFIG.timeoutSec, 1, 300),
+    diagnosticsWaitMs: clamp(root["diagnosticsWaitMs"], DEFAULT_LSP_CONFIG.diagnosticsWaitMs, 0, 30000),
     servers,
   };
 }

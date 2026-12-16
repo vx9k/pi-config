@@ -41,12 +41,12 @@ test("config overrides and custom servers", () => {
   });
   const clangd = config.servers.find((s) => s.id === "clangd");
   assert.equal(clangd?.enabled, false);
-  assert.deepEqual(clangd?.args, ["--compile-commands-dir=build"]);
+  assert.deepEqual(clangd.args, ["--compile-commands-dir=build"]);
   assert.equal(config.timeoutSec, 5);
   const custom = config.servers.find((s) => s.id === "custom");
   assert.equal(custom?.command, "/bin/foo");
-  assert.deepEqual(custom?.extensions, [".foo"]);
-  assert.equal(custom?.sandbox, false);
+  assert.deepEqual(custom.extensions, [".foo"]);
+  assert.equal(custom.sandbox, false);
   assert.equal(serverForPath(config, "/p/x.foo")?.id, "custom");
 });
 
@@ -57,8 +57,8 @@ test("autoDiscover false uses only explicitly configured servers", () => {
   });
   assert.equal(explicit.servers.length, 1);
   assert.equal(explicit.servers[0]?.id, "python");
-  assert.equal(explicit.servers[0]?.command, "basedpyright-langserver");
-  assert.equal(explicit.servers[0]?.language, "python");
+  assert.equal(explicit.servers[0].command, "basedpyright-langserver");
+  assert.equal(explicit.servers[0].language, "python");
   assert.equal(serverForPath(explicit, "/p/a.ts"), undefined);
   assert.equal(serverForPath(explicit, "/p/a.py")?.id, "python");
   assert.equal(parseLspConfig({ autoDiscover: false }).servers.length, 0);
@@ -66,9 +66,11 @@ test("autoDiscover false uses only explicitly configured servers", () => {
 
 test("missing preset servers expose install hints", () => {
   const config = parseLspConfig(undefined);
-  const rust = config.servers.find((s) => s.id === "rust-analyzer")!;
+  const rust = config.servers.find((s) => s.id === "rust-analyzer");
+  assert.ok(rust);
   assert.match(serverInstallHint(rust) ?? "", /nix profile install nixpkgs#rust-analyzer/);
-  const nix = config.servers.find((s) => s.id === "nix")!;
+  const nix = config.servers.find((s) => s.id === "nix");
+  assert.ok(nix);
   assert.match(serverInstallHint(nix) ?? "", /nixd/);
   assert.equal(serverInstallHint({ id: "custom" }), undefined);
 });
