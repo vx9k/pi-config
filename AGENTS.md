@@ -110,6 +110,13 @@ Layout:
   module/flake), `~/.nixos` (deploys `services.pi-web` and references the
   pi-web flake input).
 
+## Security
+
+`SECURITY.md` holds the threat model, the defence layers, the known
+limitations and how to report vulnerabilities. Changes to `agent/sandbox.json`,
+`agent/devtools.json`, `agent/mcp.json` or `agent/bin/*` are security changes:
+keep SECURITY.md accurate when you make them.
+
 ## Never commit
 
 `agent/auth.json`, `agent/models-store.json`, `agent/sessions/`,
