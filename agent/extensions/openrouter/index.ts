@@ -121,8 +121,8 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       contextPercent: ctx.getContextUsage()?.percent ?? null,
     });
 
-    if (patch.provider) {
-      payload.provider = { ...asRecord(payload.provider), ...asRecord(patch.provider) };
+    if (patch["provider"]) {
+      payload["provider"] = { ...asRecord(payload["provider"]), ...asRecord(patch["provider"]) };
       changed = true;
     }
     for (const key of ["models", "plugins", "service_tier", "session_id"]) {
@@ -133,13 +133,13 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
     }
 
     if (config.serverTools.length > 0 && PROVIDER_APIS.has(api)) {
-      const tools = appendServerTools(payload.tools, config.serverTools);
+      const tools = appendServerTools(payload["tools"], config.serverTools);
       if (tools) {
-        payload.tools = tools;
+        payload["tools"] = tools;
         changed = true;
       }
-      if (config.maxToolCalls !== null && payload.max_tool_calls === undefined) {
-        payload.max_tool_calls = Math.min(30, Math.max(1, config.maxToolCalls));
+      if (config.maxToolCalls !== null && payload["max_tool_calls"] === undefined) {
+        payload["max_tool_calls"] = Math.min(30, Math.max(1, config.maxToolCalls));
         changed = true;
       }
     }
@@ -183,7 +183,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       `serviceTier: ${config.routing.serviceTier ?? "default"}`,
       `fallbacks: ${
         config.routing.fallbacks.enabled
-          ? `${config.routing.fallbacks.models.join(" > ") || "(none listed)"}`
+          ? (config.routing.fallbacks.models.join(" > ") || "(none listed)")
           : "off"
       }`,
       `plugins: ${
@@ -191,7 +191,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
           config.plugins.webSearch ? "web" : "",
           config.plugins.responseHealing ? "response-healing" : "",
           config.plugins.contextCompression ? "context-compression" : "",
-          ...config.plugins.extra.map((plugin) => String(plugin.id ?? "?")),
+          ...config.plugins.extra.map((plugin) => (typeof plugin["id"] === "string" ? plugin["id"] : "?")),
         ]
           .filter(Boolean)
           .join(", ") || "none"
@@ -225,18 +225,18 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       ["status", "last", "on", "off", "reload", "help"]
         .filter((value) => value.startsWith(prefix))
         .map((value) => ({ value, label: value })),
-    handler: async (args, ctx) => {
-      const sub = (args ?? "").trim().toLowerCase();
+    handler: (args, ctx) => {
+      const sub = args.trim().toLowerCase();
       if (sub === "on" || sub === "off") {
         sessionEnabled = sub === "on";
         ctx.ui.notify(`openrouter shaping ${sessionEnabled ? "enabled" : "disabled"} for this session`, "info");
-        return;
+        return Promise.resolve();
       }
       if (sub === "reload") {
         config = loadConfig(getAgentDir());
         sessionEnabled = config.enabled;
         ctx.ui.notify(`openrouter config reloaded (${config.enabled ? "enabled" : "disabled"})`, "info");
-        return;
+        return Promise.resolve();
       }
       if (sub === "last") {
         const payload = {
@@ -245,7 +245,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
           cache: state.cacheStatus ? { status: state.cacheStatus, age: state.cacheAge } : null,
         };
         ctx.ui.notify(JSON.stringify(payload, null, 2), "info");
-        return;
+        return Promise.resolve();
       }
       if (sub === "help") {
         ctx.ui.notify(
@@ -261,9 +261,10 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
           ].join("\n"),
           "info",
         );
-        return;
+        return Promise.resolve();
       }
       ctx.ui.notify(status(ctx), "info");
+      return Promise.resolve();
     },
   });
 }

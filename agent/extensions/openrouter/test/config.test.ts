@@ -14,7 +14,7 @@ test("parseConfig merges partial valid values", () => {
     plugins: { responseHealing: true },
     routerMetadata: false,
   });
-  assert.equal(cfg.routing.provider.sort, "price");
+  assert.equal(cfg.routing.provider["sort"], "price");
   assert.equal(cfg.routing.serviceTier, "flex");
   assert.equal(cfg.plugins.responseHealing, true);
   assert.equal(cfg.routerMetadata, false);
@@ -53,7 +53,7 @@ test("response cache TTL is clamped to the OpenRouter range", () => {  assert.eq
 test("trusted plugin ids survive, and unknown keys are ignored", () => {
   const cfg = parseConfig({ plugins: { webSearch: true, unknown: true }, mystery: 1 });
   assert.equal(cfg.plugins.webSearch, true);
-  assert.equal((cfg as unknown as Record<string, unknown>).mystery, undefined);
+  assert.equal((cfg as unknown as Record<string, unknown>)["mystery"], undefined);
 });
 
 test("context compression threshold validates its range", () => {

@@ -43,7 +43,7 @@ export function modelMatches(pattern: string, modelId: string, provider: string)
 export interface ModelRef {
   id: string;
   provider: string;
-  api?: string;
+  api?: string | undefined;
 }
 
 /**
@@ -62,14 +62,14 @@ export function buildProvider(
   const overlay = thinkingLevel ? routing.byThinkingLevel[thinkingLevel] ?? {} : {};
   const merged: Record<string, unknown> = { ...routing.provider, ...overlay };
   if (routing.fallbacks.enabled && routing.fallbacks.sortPartitionNone) {
-    const current = merged.sort;
+    const current = merged["sort"];
     const by =
       typeof current === "string"
         ? current
-        : current && typeof current === "object" && typeof (current as Record<string, unknown>).by === "string"
-          ? ((current as Record<string, unknown>).by as string)
+        : current && typeof current === "object" && typeof (current as Record<string, unknown>)["by"] === "string"
+          ? ((current as Record<string, unknown>)["by"] as string)
           : "price";
-    merged.sort = { by, partition: "none" };
+    merged["sort"] = { by, partition: "none" };
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
 }
@@ -95,7 +95,7 @@ export function buildPlugins(
     (threshold !== null && contextPercent !== null && contextPercent >= threshold);
   if (armed) plugins.push({ id: "context-compression" });
   for (const extra of config.plugins.extra) {
-    if (typeof extra.id === "string" && extra.id.length > 0) plugins.push({ ...extra });
+    if (typeof extra["id"] === "string" && extra["id"].length > 0) plugins.push({ ...extra });
   }
   return plugins.length > 0 ? plugins : undefined;
 }
@@ -130,18 +130,18 @@ export function buildBodyPatch(input: BodyPatchInput): Record<string, unknown> {
 
   if (PROVIDER_APIS.has(api)) {
     const provider = buildProvider(config, model, thinkingLevel);
-    if (provider) patch.provider = provider;
+    if (provider) patch["provider"] = provider;
     const models = buildFallbackModels(config, model.id);
-    if (models && FALLBACK_APIS.has(api)) patch.models = models;
+    if (models && FALLBACK_APIS.has(api)) patch["models"] = models;
   }
   const plugins = buildPlugins(config, api, input.contextPercent ?? null);
-  if (plugins) patch.plugins = plugins;
+  if (plugins) patch["plugins"] = plugins;
 
   if (config.routing.serviceTier && PROVIDER_APIS.has(api)) {
-    patch.service_tier = config.routing.serviceTier;
+    patch["service_tier"] = config.routing.serviceTier;
   }
   if (config.sessionId && sessionId && BODY_SESSION_APIS.has(api)) {
-    patch.session_id = sessionId;
+    patch["session_id"] = sessionId;
   }
   return patch;
 }
@@ -173,11 +173,11 @@ export function appendServerTools(
   serverTools: string[],
 ): Record<string, unknown>[] | undefined {
   if (serverTools.length === 0) return undefined;
-  const list = Array.isArray(tools) ? [...tools] : [];
+  const list: unknown[] = Array.isArray(tools) ? [...(tools as unknown[])] : [];
   const present = new Set(
     list
       .map((tool) =>
-        tool && typeof tool === "object" ? (tool as Record<string, unknown>).type : undefined,
+        tool && typeof tool === "object" ? (tool as Record<string, unknown>)["type"] : undefined,
       )
       .filter((type): type is string => typeof type === "string"),
   );
@@ -209,12 +209,12 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 /** Selected endpoint's provider slug from `openrouter_metadata.endpoints`. */
 function selectedProvider(metadata: Record<string, unknown>): string | null {
-  const endpoints = asRecord(metadata.endpoints);
-  const available = Array.isArray(endpoints.available) ? endpoints.available : [];
+  const endpoints = asRecord(metadata["endpoints"]);
+  const available = Array.isArray(endpoints["available"]) ? endpoints["available"] : [];
   for (const endpoint of available) {
     const record = asRecord(endpoint);
-    if (record.selected === true) {
-      const provider = record.provider ?? record.name ?? record.slug;
+    if (record["selected"] === true) {
+      const provider = record["provider"] ?? record["name"] ?? record["slug"];
       return typeof provider === "string" ? provider : null;
     }
   }
@@ -226,25 +226,25 @@ function selectedProvider(metadata: Record<string, unknown>): string | null {
  * null when the field is absent (metadata is opt-in, and cache hits strip it).
  */
 export function parseRouterMetadata(data: unknown): RouteInfo | null {
-  const metadata = asRecord(asRecord(data).openrouter_metadata);
+  const metadata = asRecord(asRecord(data)["openrouter_metadata"]);
   if (Object.keys(metadata).length === 0) return null;
-  const pipeline = Array.isArray(metadata.pipeline)
-    ? metadata.pipeline
+  const pipeline = Array.isArray(metadata["pipeline"])
+    ? metadata["pipeline"]
         .map((stage) => {
           const record = asRecord(stage);
-          const type = typeof record.type === "string" ? record.type : "stage";
-          const name = typeof record.name === "string" ? record.name : "";
+          const type = typeof record["type"] === "string" ? record["type"] : "stage";
+          const name = typeof record["name"] === "string" ? record["name"] : "";
           return name ? `${type}:${name}` : type;
         })
         .filter((label) => label.length > 0)
     : [];
   return {
-    requested: typeof metadata.requested === "string" ? metadata.requested : "",
-    strategy: typeof metadata.strategy === "string" ? metadata.strategy : "",
-    summary: typeof metadata.summary === "string" ? metadata.summary : "",
-    attempt: typeof metadata.attempt === "number" ? metadata.attempt : 0,
-    isByok: metadata.is_byok === true,
-    region: typeof metadata.region === "string" ? metadata.region : null,
+    requested: typeof metadata["requested"] === "string" ? metadata["requested"] : "",
+    strategy: typeof metadata["strategy"] === "string" ? metadata["strategy"] : "",
+    summary: typeof metadata["summary"] === "string" ? metadata["summary"] : "",
+    attempt: typeof metadata["attempt"] === "number" ? metadata["attempt"] : 0,
+    isByok: metadata["is_byok"] === true,
+    region: typeof metadata["region"] === "string" ? metadata["region"] : null,
     provider: selectedProvider(metadata),
     pipeline,
   };

@@ -147,21 +147,21 @@ function recordArray(value: unknown): Record<string, unknown>[] {
 /** Merge parsed JSON over defaults, validating every field. */
 export function parseConfig(value: unknown): OpenRouterConfig {
   const raw = asRecord(value);
-  const app = asRecord(raw.app);
-  const routing = asRecord(raw.routing);
-  const fallbacks = asRecord(routing.fallbacks);
-  const plugins = asRecord(raw.plugins);
-  const cache = asRecord(raw.responseCache);
+  const app = asRecord(raw["app"]);
+  const routing = asRecord(raw["routing"]);
+  const fallbacks = asRecord(routing["fallbacks"]);
+  const plugins = asRecord(raw["plugins"]);
+  const cache = asRecord(raw["responseCache"]);
 
   const byLevel: Record<string, Record<string, unknown>> = {};
-  for (const [level, provider] of Object.entries(asRecord(routing.byThinkingLevel))) {
+  for (const [level, provider] of Object.entries(asRecord(routing["byThinkingLevel"]))) {
     const record = asRecord(provider);
     if (Object.keys(record).length > 0) byLevel[level] = record;
   }
 
-  const serviceTier = typeof routing.serviceTier === "string" ? routing.serviceTier : null;
-  const maxToolCalls = typeof raw.maxToolCalls === "number" ? Math.trunc(raw.maxToolCalls) : null;
-  const compressionAt = plugins.contextCompressionAtPercent;
+  const serviceTier = typeof routing["serviceTier"] === "string" ? routing["serviceTier"] : null;
+  const maxToolCalls = typeof raw["maxToolCalls"] === "number" ? Math.trunc(raw["maxToolCalls"]) : null;
+  const compressionAt = plugins["contextCompressionAtPercent"];
   const compressionThreshold =
     typeof compressionAt === "number" && Number.isFinite(compressionAt) && compressionAt >= 1 && compressionAt <= 100
       ? compressionAt
@@ -170,45 +170,45 @@ export function parseConfig(value: unknown): OpenRouterConfig {
         : DEFAULT_CONFIG.plugins.contextCompressionAtPercent;
 
   return {
-    enabled: bool(raw.enabled, DEFAULT_CONFIG.enabled),
+    enabled: bool(raw["enabled"], DEFAULT_CONFIG.enabled),
     app: {
-      enabled: bool(app.enabled, DEFAULT_CONFIG.app.enabled),
-      name: str(app.name, DEFAULT_CONFIG.app.name),
-      referer: str(app.referer, DEFAULT_CONFIG.app.referer),
-      categories: strArray(app.categories, DEFAULT_CONFIG.app.categories).slice(0, 2),
-      visibility: app.visibility === "public" ? "public" : "hidden",
+      enabled: bool(app["enabled"], DEFAULT_CONFIG.app.enabled),
+      name: str(app["name"], DEFAULT_CONFIG.app.name),
+      referer: str(app["referer"], DEFAULT_CONFIG.app.referer),
+      categories: strArray(app["categories"], DEFAULT_CONFIG.app.categories).slice(0, 2),
+      visibility: app["visibility"] === "public" ? "public" : "hidden",
     },
     routing: {
-      provider: asRecord(routing.provider),
+      provider: asRecord(routing["provider"]),
       models:
-        routing.models === undefined
+        routing["models"] === undefined
           ? DEFAULT_CONFIG.routing.models
-          : strArray(routing.models, DEFAULT_CONFIG.routing.models),
+          : strArray(routing["models"], DEFAULT_CONFIG.routing.models),
       byThinkingLevel: byLevel,
       serviceTier,
       fallbacks: {
-        enabled: bool(fallbacks.enabled, DEFAULT_CONFIG.routing.fallbacks.enabled),
-        models: strArray(fallbacks.models, DEFAULT_CONFIG.routing.fallbacks.models),
+        enabled: bool(fallbacks["enabled"], DEFAULT_CONFIG.routing.fallbacks.enabled),
+        models: strArray(fallbacks["models"], DEFAULT_CONFIG.routing.fallbacks.models),
         sortPartitionNone: bool(
-          fallbacks.sortPartitionNone,
+          fallbacks["sortPartitionNone"],
           DEFAULT_CONFIG.routing.fallbacks.sortPartitionNone,
         ),
       },
     },
     plugins: {
-      responseHealing: bool(plugins.responseHealing, DEFAULT_CONFIG.plugins.responseHealing),
-      contextCompression: bool(plugins.contextCompression, DEFAULT_CONFIG.plugins.contextCompression),
+      responseHealing: bool(plugins["responseHealing"], DEFAULT_CONFIG.plugins.responseHealing),
+      contextCompression: bool(plugins["contextCompression"], DEFAULT_CONFIG.plugins.contextCompression),
       contextCompressionAtPercent: compressionThreshold,
-      webSearch: bool(plugins.webSearch, DEFAULT_CONFIG.plugins.webSearch),
-      extra: recordArray(plugins.extra),
+      webSearch: bool(plugins["webSearch"], DEFAULT_CONFIG.plugins.webSearch),
+      extra: recordArray(plugins["extra"]),
     },
-    serverTools: strArray(raw.serverTools, DEFAULT_CONFIG.serverTools),
+    serverTools: strArray(raw["serverTools"], DEFAULT_CONFIG.serverTools),
     maxToolCalls,
-    sessionId: bool(raw.sessionId, DEFAULT_CONFIG.sessionId),
-    routerMetadata: bool(raw.routerMetadata, DEFAULT_CONFIG.routerMetadata),
+    sessionId: bool(raw["sessionId"], DEFAULT_CONFIG.sessionId),
+    routerMetadata: bool(raw["routerMetadata"], DEFAULT_CONFIG.routerMetadata),
     responseCache: {
-      enabled: bool(cache.enabled, DEFAULT_CONFIG.responseCache.enabled),
-      ttlSeconds: Math.min(86400, Math.max(1, num(cache.ttlSeconds, DEFAULT_CONFIG.responseCache.ttlSeconds))),
+      enabled: bool(cache["enabled"], DEFAULT_CONFIG.responseCache.enabled),
+      ttlSeconds: Math.min(86400, Math.max(1, num(cache["ttlSeconds"], DEFAULT_CONFIG.responseCache.ttlSeconds))),
     },
   };
 }
