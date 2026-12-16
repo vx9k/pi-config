@@ -9,7 +9,7 @@
   "phaseColors": true,
   "sidePanel": {
     "enabled": true,
-    "width": 64,
+    "width": 48,
     "minTerminalWidth": 100,
     "compactWriteEdit": true
   }
