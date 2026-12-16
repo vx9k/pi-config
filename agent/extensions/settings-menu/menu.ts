@@ -771,9 +771,9 @@ export function buildCategories(mcpServerNames: readonly string[] = []): Categor
         id: `mcp.server.${name}`,
         label: `server: ${name}`,
         description: `MCP server "${name}" from mcp.json. Remote HTTP servers use Pi's OAuth/token auth stored in ignored agent/mcp-auth.json; local stdio servers should be wrapped with pi-mcp-sandbox.`,
-        file: "mcp" as ConfigKey,
+        file: "mcp",
         path: ["mcpServers", name, "enabled"],
-        kind: "bool" as SettingKind,
+        kind: "bool",
         values: ["false", "true"],
         fallback: "true",
       })),
@@ -792,17 +792,17 @@ export function getPathValue(obj: unknown, path: readonly string[]): unknown {
 }
 
 export function setPathValue(obj: Record<string, unknown>, path: readonly string[], value: unknown): void {
-  if (path.length === 0) return;
+  const last = path.at(-1);
+  if (last === undefined) return;
   let current: Record<string, unknown> = obj;
-  for (let i = 0; i < path.length - 1; i++) {
-    const key = path[i];
+  for (const key of path.slice(0, -1)) {
     const next = current[key];
     if (next === null || typeof next !== "object" || Array.isArray(next)) {
       current[key] = {};
     }
     current = current[key] as Record<string, unknown>;
   }
-  current[path[path.length - 1]] = value;
+  current[last] = value;
 }
 
 export function displayValue(def: SettingDef, store: Record<string, Record<string, unknown>>): string {

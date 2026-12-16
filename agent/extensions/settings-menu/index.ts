@@ -68,15 +68,15 @@ export default function (pi: ExtensionAPI) {
         return;
       }
     }
-    const mcpServers = store.mcp.mcpServers;
+    const mcpServers = store.mcp["mcpServers"];
     const mcpNames =
       mcpServers && typeof mcpServers === "object" && !Array.isArray(mcpServers)
-        ? Object.keys(mcpServers as Record<string, unknown>)
+        ? Object.keys(mcpServers)
         : [];
     const categories = buildCategories(mcpNames);
     const pendingWrites: Promise<void>[] = [];
 
-    await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
+    await ctx.ui.custom<undefined>((tui, theme, _keybindings, done) => {
       let statusMessage = "";
       let headerRows = 0;
 
@@ -108,7 +108,7 @@ export default function (pi: ExtensionAPI) {
           setPathValue(current, def.path, value);
           await writeFile(filePath, JSON.stringify(current, null, 2) + "\n", "utf8");
         })
-          .catch((err) => {
+          .catch((err: unknown) => {
             statusMessage = `Save failed: ${err instanceof Error ? err.message : String(err)}`;
           })
           .finally(() => {
@@ -139,7 +139,7 @@ export default function (pi: ExtensionAPI) {
             }
             tui.requestRender();
           },
-          () => subDone(undefined),
+          () => { subDone(undefined); },
           { enableSearch: true },
         );
         let subHeaderRows = 0;
@@ -154,13 +154,13 @@ export default function (pi: ExtensionAPI) {
             list.invalidate();
           },
           handleInput(data: string) {
-            list.handleInput?.(data);
+            list.handleInput(data);
             tui.requestRender();
           },
           handleMouse(event: TuiMouseEvent) {
             if (event.y < subHeaderRows) return undefined;
             const shifted = { ...event, y: event.y - subHeaderRows };
-            const result = list.handleMouse?.(shifted);
+            const result = list.handleMouse(shifted);
             if (result) tui.requestRender();
             return result;
           },
@@ -180,8 +180,10 @@ export default function (pi: ExtensionAPI) {
         rootItems,
         Math.min(rootItems.length + 2, 12),
         getSettingsListTheme(),
-        () => {},
-        () => done(undefined),
+        () => {
+          // root items open submenus; each submenu saves its own values
+        },
+        () => { done(undefined); },
         { enableSearch: true },
       );
 
@@ -200,13 +202,13 @@ export default function (pi: ExtensionAPI) {
           rootList.invalidate();
         },
         handleInput(data: string) {
-          rootList.handleInput?.(data);
+          rootList.handleInput(data);
           tui.requestRender();
         },
         handleMouse(event: TuiMouseEvent) {
           if (event.y < headerRows) return undefined;
           const shifted = { ...event, y: event.y - headerRows };
-          const result = rootList.handleMouse?.(shifted);
+          const result = rootList.handleMouse(shifted);
           if (result) tui.requestRender();
           return result;
         },

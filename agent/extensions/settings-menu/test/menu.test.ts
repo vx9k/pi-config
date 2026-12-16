@@ -28,7 +28,7 @@ test("categories cover core settings and all LSP presets", () => {
   assert.ok(lsp.settings.some((s) => s.id === "lsp.server.rust-analyzer"));
   assert.ok(lsp.settings.some((s) => s.id === "lsp.server.nix"));
   const mcp = buildCategories(["github"]).find((c) => c.id === "mcp");
-  assert.equal(mcp?.settings[0].path.join("."), "mcpServers.github.enabled");
+  assert.equal(mcp?.settings[0]?.path.join("."), "mcpServers.github.enabled");
   assert.equal(configFileName("sandbox"), "sandbox.json");
   assert.equal(configFileName("settings"), "settings.json");
 });
@@ -40,12 +40,15 @@ test("dotted path get/set and value parsing/display", () => {
   assert.equal(getPathValue(obj, ["retry", "provider", "maxRetries"]), 2);
   assert.equal(getPathValue(obj, ["missing", "x"]), undefined);
   const categories = buildCategories([]);
-  const def = categories.find((c) => c.id === "models")!.settings.find((s) => s.id === "settings.retry.enabled")!;
+  const models = categories.find((c) => c.id === "models");
+  const def = models?.settings.find((s) => s.id === "settings.retry.enabled");
+  assert.ok(def);
   assert.equal(displayValue(def, { settings: {} }), "true");
   assert.equal(displayValue(def, { settings: { retry: { enabled: false } } }), "false");
   assert.equal(parseSettingValue(def, "true"), true);
   assert.equal(parseSettingValue(def, "false"), false);
-  const numDef = categories.find((c) => c.id === "models")!.settings.find((s) => s.id === "settings.retry.maxRetries")!;
+  const numDef = models?.settings.find((s) => s.id === "settings.retry.maxRetries");
+  assert.ok(numDef);
   assert.equal(parseSettingValue(numDef, "5"), 5);
   assert.throws(() => parseSettingValue(numDef, "abc"), /Invalid number/);
 });
