@@ -36,16 +36,17 @@ function sandboxAllowlistActive(): boolean {
 }
 
 export default function (pi: ExtensionAPI) {
-  pi.on("tool_call", async (event) => {
+  pi.on("tool_call", (event) => {
     if (!isToolCallEventType("bash", event)) return;
     if (sandboxAllowlistActive()) return;
     if (isBlockedBashCommand(event.input.command)) {
       return { block: true, reason: BLOCKED_MSG };
     }
+    return undefined;
   });
 
   // Also intercept user `!` / `!!` commands.
-  pi.on("user_bash", async (event) => {
+  pi.on("user_bash", (event) => {
     if (sandboxAllowlistActive()) return;
     if (isBlockedBashCommand(event.command)) {
       return {
@@ -57,5 +58,6 @@ export default function (pi: ExtensionAPI) {
         },
       };
     }
+    return undefined;
   });
 }
