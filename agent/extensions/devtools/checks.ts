@@ -22,8 +22,8 @@ export interface CheckDefinition {
 
 export interface ProjectSignals {
   files: readonly string[];
-  packageJson?: Record<string, unknown>;
-  makefileContent?: string;
+  packageJson?: Record<string, unknown> | undefined;
+  makefileContent?: string | undefined;
 }
 
 function shellQuote(value: string): string {
@@ -64,8 +64,8 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
   const files = new Set(signals.files);
   const pkg = signals.packageJson ?? {};
   const scripts =
-    pkg.scripts && typeof pkg.scripts === "object" && !Array.isArray(pkg.scripts)
-      ? (pkg.scripts as Record<string, unknown>)
+    pkg["scripts"] && typeof pkg["scripts"] === "object" && !Array.isArray(pkg["scripts"])
+      ? (pkg["scripts"] as Record<string, unknown>)
       : {};
   const pm = packageManager(signals.files);
   for (const [name, value] of Object.entries(scripts)) {
@@ -246,8 +246,8 @@ export interface RunCheckOptions {
   runtime: SandboxRuntime;
   config: DevtoolsConfig;
   check: CheckDefinition;
-  timeoutOverrideSec?: number;
-  signal?: AbortSignal;
+  timeoutOverrideSec?: number | undefined;
+  signal?: AbortSignal | undefined;
   onData?: (chunk: Buffer, stream: "stdout" | "stderr") => void;
 }
 

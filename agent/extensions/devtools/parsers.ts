@@ -2,6 +2,14 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/**
+ * Capture group `index` of a successful match. Groups that did not participate
+ * read as "" — callers treat an empty code/branch the same as a missing one.
+ */
+function group(match: RegExpMatchArray, index: number): string {
+  return match[index] ?? "";
+}
+
 export type DiagnosticSeverity = "error" | "warning" | "info" | "hint";
 
 export interface ProjectDiagnostic {
@@ -14,6 +22,7 @@ export interface ProjectDiagnostic {
   source: string;
 }
 
+// eslint-disable-next-line no-control-regex -- matching the ESC byte of ANSI sequences is the point
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
 function stripAnsi(text: string): string {
@@ -46,9 +55,9 @@ function normalizeSeverity(raw: string): DiagnosticSeverity {
   return "error";
 }
 
-function extractCode(message: string): { message: string; code?: string } {
-  const match = message.match(/^(.*?)\s+\[(-W[^\]]+|[A-Z]+\d+)\]\s*$/);
-  if (match) return { message: match[1].trim(), code: match[2] };
+function extractCode(message: string): { message: string; code?: string | undefined } {
+  const match = /^(.*?)\s+\[(-W[^\]]+|[A-Z]+\d+)\]\s*$/.exec(message);
+  if (match) return { message: group(match, 1).trim(), code: group(match, 2) };
   return { message: message.trim() };
 }
 
@@ -90,73 +99,73 @@ export function parseDiagnostics(
   for (const rawLine of lines) {
     const line = rawLine;
     // Rust cargo: "error[E0308]: mismatched types" followed by " --> src/main.rs:3:5"
-    const rustHead = line.match(/^\s*(error|warning)(?:\[([A-Z]\d+)\])?:\s*(.+)$/);
+    const rustHead = /^\s*(error|warning)(?:\[([A-Z]\d+)\])?:\s*(.+)$/.exec(line);
     if (rustHead && !/^\s*\d/.test(line)) {
-      pendingRust = { severity: rustHead[1], code: rustHead[2], message: rustHead[3] };
+      pendingRust = { severity: group(rustHead, 1), code: group(rustHead, 2), message: group(rustHead, 3) };
       // Also handle single-line "error: msg" from rustc without location? skip.
       continue;
     }
-    const rustLoc = line.match(/^\s*-->\s+(.+?):(\d+):(\d+)\s*$/);
+    const rustLoc = /^\s*-->\s+(.+?):(\d+):(\d+)\s*$/.exec(line);
     if (rustLoc && pendingRust) {
-      add(rustLoc[1], Number(rustLoc[2]), Number(rustLoc[3]), pendingRust.severity, pendingRust.message, pendingRust.code);
+      add(group(rustLoc, 1), Number(group(rustLoc, 2)), Number(group(rustLoc, 3)), pendingRust.severity, pendingRust.message, pendingRust.code);
       pendingRust = undefined;
       continue;
     }
 
     // TypeScript: path(line,col): error TS1234: message
-    let m = line.match(/^(.+?)\((\d+),(\d+)\):\s+(error|warning|info)\s+(TS\d+):\s*(.*)$/);
+    let m = /^(.+?)\((\d+),(\d+)\):\s+(error|warning|info)\s+(TS\d+):\s*(.*)$/.exec(line);
     if (m) {
-      add(m[1], Number(m[2]), Number(m[3]), m[4], m[6], m[5]);
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
     }
     // TypeScript pretty: path:line:col - error TS1234: message
-    m = line.match(/^(.+?):(\d+):(\d+)\s+-\s+(error|warning|info)\s+(TS\d+):\s*(.*)$/);
+    m = /^(.+?):(\d+):(\d+)\s+-\s+(error|warning|info)\s+(TS\d+):\s*(.*)$/.exec(line);
     if (m) {
-      add(m[1], Number(m[2]), Number(m[3]), m[4], m[6], m[5]);
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
     }
     // Clang / GCC / rustc short: path:line:col: (fatal )?(error|warning|note): message [-Wcode]
-    m = line.match(/^(.+?):(\d+):(\d+):\s+(fatal error|error|warning|note):\s*(.*)$/);
+    m = /^(.+?):(\d+):(\d+):\s+(fatal error|error|warning|note):\s*(.*)$/.exec(line);
     if (m) {
-      const extracted = extractCode(m[5]);
-      add(m[1], Number(m[2]), Number(m[3]), m[4], extracted.message, extracted.code);
+      const extracted = extractCode(group(m, 5));
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), extracted.message, extracted.code);
       continue;
     }
     // Rust short with code: path:line:col: error[E0308]: message
-    m = line.match(/^(.+?):(\d+):(\d+):\s+(error|warning)(?:\[([A-Z]\d+)\])?:\s*(.*)$/);
+    m = /^(.+?):(\d+):(\d+):\s+(error|warning)(?:\[([A-Z]\d+)\])?:\s*(.*)$/.exec(line);
     if (m) {
-      add(m[1], Number(m[2]), Number(m[3]), m[4], m[6], m[5]);
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
     }
     // Pyright: path:line:col - error: message
-    m = line.match(/^(.+?):(\d+):(\d+)\s+-\s+(error|warning|information|info|hint):\s*(.*)$/);
+    m = /^(.+?):(\d+):(\d+)\s+-\s+(error|warning|information|info|hint):\s*(.*)$/.exec(line);
     if (m) {
-      add(m[1], Number(m[2]), Number(m[3]), m[4], m[5]);
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 5));
       continue;
     }
     // mypy / pylint: path:line: (error|warning|note): message
-    m = line.match(/^(.+?):(\d+):\s+(error|warning|note|info):\s*(.*)$/);
-    if (m && !m[1].startsWith(" ") && m[1].includes(".")) {
-      add(m[1], Number(m[2]), 1, m[3], m[4]);
+    m = /^(.+?):(\d+):\s+(error|warning|note|info):\s*(.*)$/.exec(line);
+    if (m && !group(m, 1).startsWith(" ") && group(m, 1).includes(".")) {
+      add(group(m, 1), Number(group(m, 2)), 1, group(m, 3), group(m, 4));
       continue;
     }
     // flake8 / ruff: path:line:col: CODE message
-    m = line.match(/^(.+?):(\d+):(\d+):\s+([A-Za-z]+\d+)\s+(.*)$/);
+    m = /^(.+?):(\d+):(\d+):\s+([A-Za-z]+\d+)\s+(.*)$/.exec(line);
     if (m) {
-      const sev = m[4].startsWith("W") ? "warning" : "error";
-      add(m[1], Number(m[2]), Number(m[3]), sev, m[5], m[4]);
+      const sev = group(m, 4).startsWith("W") ? "warning" : "error";
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), sev, group(m, 5), group(m, 4));
       continue;
     }
     // Generic LSP-ish or compiler line: path:line:col severity: message
-    m = line.match(/^(.+?):(\d+):(\d+)\s+(error|warning|info|hint)(?:\s+\[([^\]]+)\])?(?:\s+\([^)]+\))?:\s*(.*)$/i);
+    m = /^(.+?):(\d+):(\d+)\s+(error|warning|info|hint)(?:\s+\[([^\]]+)\])?(?:\s+\([^)]+\))?:\s*(.*)$/i.exec(line);
     if (m) {
-      add(m[1], Number(m[2]), Number(m[3]), m[4], m[6], m[5]);
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
     }
     // eslint stylish-ish: "  12:4  error  message  rule"
-    const eslint = line.match(/^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$/);
+    const eslint = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$/.exec(line);
     if (eslint) {
-      add("<eslint>", Number(eslint[1]), Number(eslint[2]), eslint[3], eslint[4], eslint[5]);
+      add("<eslint>", Number(group(eslint, 1)), Number(group(eslint, 2)), group(eslint, 3), group(eslint, 4), group(eslint, 5));
     }
   }
   diagnostics.sort(
@@ -170,7 +179,7 @@ export function parseDiagnostics(
 }
 
 export function formatProjectDiagnostics(
-  diagnostics: ReadonlyArray<ProjectDiagnostic>,
+  diagnostics: readonly ProjectDiagnostic[],
   workspace: string,
   maxItems = 200,
 ): string {
@@ -219,9 +228,9 @@ export function parseGitStatusBranch(line: string): Pick<GitStatus, "branch" | "
   if (clean.startsWith("HEAD (no branch)")) {
     return { branch: "HEAD", ahead: 0, behind: 0, detached: true };
   }
-  const noCommits = clean.match(/^No commits yet on (.+)$/);
-  if (noCommits) return { branch: noCommits[1], ahead: 0, behind: 0, detached: false };
-  const meta = clean.match(/^(.+?)(?:\s+\[([^\]]+)\])?$/);
+  const noCommits = /^No commits yet on (.+)$/.exec(clean);
+  if (noCommits) return { branch: group(noCommits, 1), ahead: 0, behind: 0, detached: false };
+  const meta = /^(.+?)(?:\s+\[([^\]]+)\])?$/.exec(clean);
   const branchPart = meta?.[1] ?? clean;
   const bits = branchPart.split("...");
   const branch = bits[0] || "HEAD";
@@ -255,8 +264,8 @@ export function parseGitStatusPorcelain(output: string): GitStatus {
       continue;
     }
     if (rawLine.length < 3) continue;
-    const x = rawLine[0];
-    const y = rawLine[1];
+    const x = rawLine.charAt(0);
+    const y = rawLine.charAt(1);
     const path = rawLine.slice(3).trim();
     if (!path) continue;
     const displayed = path.includes(" -> ") ? path.split(" -> ").pop() || path : path;
@@ -331,7 +340,7 @@ export interface DiffRisk {
   diffLine: number;
 }
 
-const RISK_PATTERNS: Array<{ kind: string; regex: RegExp }> = [
+const RISK_PATTERNS: { kind: string; regex: RegExp }[] = [
   { kind: "private-key", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
   { kind: "openai-key", regex: /\bsk-(?:proj-|or-)?[A-Za-z0-9_-]{16,}\b/ },
   { kind: "github-token", regex: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ },

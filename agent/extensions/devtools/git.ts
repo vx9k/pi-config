@@ -15,11 +15,11 @@ export interface GitContext {
   workspace: string;
   runtime: SandboxRuntime;
   config: DevtoolsConfig;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface GitRunOptions {
-  timeoutSec?: number;
+  timeoutSec?: number | undefined;
   network?: boolean;
   maxOutputBytes?: number;
   env?: Record<string, string>;
@@ -186,13 +186,13 @@ export function validateRef(ref: string): string {
 }
 
 export interface GitCommitOptions {
-  message?: string;
-  all?: boolean;
-  amend?: boolean;
-  noEdit?: boolean;
-  allowEmpty?: boolean;
-  sign?: boolean;
-  skipHooks?: boolean;
+  message?: string | undefined;
+  all?: boolean | undefined;
+  amend?: boolean | undefined;
+  noEdit?: boolean | undefined;
+  allowEmpty?: boolean | undefined;
+  sign?: boolean | undefined;
+  skipHooks?: boolean | undefined;
 }
 
 export function buildCommitCommand(options: GitCommitOptions): { argsPrefix: string[]; args: string[] } {
@@ -213,10 +213,10 @@ export function buildCommitCommand(options: GitCommitOptions): { argsPrefix: str
 }
 
 export interface GitFetchOptions {
-  remote?: string;
-  all?: boolean;
-  prune?: boolean;
-  tags?: boolean;
+  remote?: string | undefined;
+  all?: boolean | undefined;
+  prune?: boolean | undefined;
+  tags?: boolean | undefined;
 }
 
 export function buildFetchArgs(options: GitFetchOptions = {}): string[] {
@@ -232,10 +232,10 @@ export function buildFetchArgs(options: GitFetchOptions = {}): string[] {
 }
 
 export interface GitPullOptions {
-  remote?: string;
-  branch?: string;
-  rebase?: boolean;
-  ffOnly?: boolean;
+  remote?: string | undefined;
+  branch?: string | undefined;
+  rebase?: boolean | undefined;
+  ffOnly?: boolean | undefined;
 }
 
 export function buildPullArgs(options: GitPullOptions = {}): string[] {
@@ -249,12 +249,12 @@ export function buildPullArgs(options: GitPullOptions = {}): string[] {
 }
 
 export interface GitPushOptions {
-  remote?: string;
-  branch?: string;
-  setUpstream?: boolean;
-  forceWithLease?: boolean;
-  tags?: boolean;
-  dryRun?: boolean;
+  remote?: string | undefined;
+  branch?: string | undefined;
+  setUpstream?: boolean | undefined;
+  forceWithLease?: boolean | undefined;
+  tags?: boolean | undefined;
+  dryRun?: boolean | undefined;
 }
 
 export function buildPushArgs(options: GitPushOptions = {}): string[] {
@@ -270,10 +270,10 @@ export function buildPushArgs(options: GitPushOptions = {}): string[] {
 }
 
 export interface GitCheckoutOptions {
-  branch?: string;
-  ref?: string;
-  create?: boolean;
-  startPoint?: string;
+  branch?: string | undefined;
+  ref?: string | undefined;
+  create?: boolean | undefined;
+  startPoint?: string | undefined;
 }
 
 export function buildCheckoutArgs(options: GitCheckoutOptions): string[] {
@@ -289,10 +289,10 @@ export function buildCheckoutArgs(options: GitCheckoutOptions): string[] {
 
 export interface GitTagOptions {
   name: string;
-  message?: string;
-  annotated?: boolean;
-  sign?: boolean;
-  ref?: string;
+  message?: string | undefined;
+  annotated?: boolean | undefined;
+  sign?: boolean | undefined;
+  ref?: string | undefined;
 }
 
 export function buildTagCommand(options: GitTagOptions): { argsPrefix: string[]; args: string[] } {
@@ -315,10 +315,10 @@ export function buildTagCommand(options: GitTagOptions): { argsPrefix: string[];
 export type GitStashAction = "push" | "list" | "pop" | "apply" | "drop" | "show";
 
 export interface GitStashOptions {
-  stashAction?: GitStashAction;
-  message?: string;
-  includeUntracked?: boolean;
-  stashRef?: string;
+  stashAction?: GitStashAction | undefined;
+  message?: string | undefined;
+  includeUntracked?: boolean | undefined;
+  stashRef?: string | undefined;
 }
 
 function validateStashRef(raw: string): string {

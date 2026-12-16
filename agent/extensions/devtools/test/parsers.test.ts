@@ -51,16 +51,16 @@ test("git status, branches and numstat parsers", () => {
   assert.deepEqual(status.staged.map((x) => x.path), ["staged.ts", "added.ts"]);
   assert.deepEqual(status.unstaged.map((x) => x.path), ["unstaged.ts"]);
   assert.deepEqual(status.untracked, ["new.txt"]);
-  assert.equal(status.conflicted[0].path, "conflict.ts");
+  assert.equal(status.conflicted[0]?.path, "conflict.ts");
 
   const branches = parseGitBranches("*\tmain\torigin/main\tabc1234\tsubject\n \tfeature\t\tdef5678\tother");
-  assert.equal(branches[0].current, true);
+  assert.equal(branches[0]?.current, true);
   assert.equal(branches[0].name, "main");
-  assert.equal(branches[1].upstream, undefined);
+  assert.equal(branches[1]?.upstream, undefined);
 
   const stats = parseNumstat("10\t2\tsrc/a.ts\n-\t-\timage.png\n1\t0\tb.ts");
   assert.deepEqual(stats[0], { path: "src/a.ts", insertions: 10, deletions: 2, binary: false });
-  assert.equal(stats[1].binary, true);
+  assert.equal(stats[1]?.binary, true);
 });
 
 test("diff risk scanner and test path classifier", () => {

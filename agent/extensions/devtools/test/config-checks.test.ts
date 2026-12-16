@@ -26,8 +26,8 @@ test("devtools config defaults and validation", () => {
   assert.equal(cfg.gh.configDir, "~/.gh");
   assert.equal(cfg.gh.tokenFromHost, false);
   assert.equal(cfg.checks.auto, false);
-  assert.equal(cfg.checks.commands.fmt.command, "prettier --check .");
-  assert.equal(cfg.checks.commands.bad, undefined);
+  assert.equal(cfg.checks.commands["fmt"]?.command, "prettier --check .");
+  assert.equal(cfg.checks.commands["bad"], undefined);
   assert.equal(cfg.diagnostics.maxItems, 10);
 });
 
@@ -57,7 +57,7 @@ test("auto detects package scripts, cargo, nix, make and python checks", () => {
   assert.ok(ids.includes("python:pytest"));
   const typecheck = checks.find((c) => c.id === "pnpm:typecheck");
   assert.equal(typecheck?.kind, "typecheck");
-  assert.equal(typecheck?.diagnostic, true);
+  assert.equal(typecheck.diagnostic, true);
   const testCheck = checks.find((c) => c.id === "pnpm:test");
   assert.equal(testCheck?.diagnostic, false);
   assert.match(formatCheckList(checks), /pnpm:typecheck.*tsc --noEmit/);
@@ -76,8 +76,8 @@ test("config checks override auto checks and disable entries", () => {
   const resolved = resolveChecks(config, auto);
   const testCheck = resolved.find((c) => c.id === "npm:test");
   assert.equal(testCheck?.command, "node --test --test-reporter=spec");
-  assert.equal(testCheck?.timeoutSec, 30);
-  assert.equal(testCheck?.source, "config");
+  assert.equal(testCheck.timeoutSec, 30);
+  assert.equal(testCheck.source, "config");
   const extra = resolved.find((c) => c.id === "extra");
   assert.equal(extra?.enabled, false);
 });

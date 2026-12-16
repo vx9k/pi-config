@@ -43,10 +43,8 @@ import {
   ghFailure,
   isGhOk,
   runGh,
-  type GhApiMethod,
   type GhCommandParams,
   type GhContext,
-  type GhFieldValue,
   type GhMergeMethod,
 } from "./gh.ts";
 import {
@@ -61,7 +59,7 @@ import {
 
 interface NestedToolResult {
   isError?: boolean;
-  content?: Array<{ type?: string; text?: string }>;
+  content?: { type?: string; text?: string }[];
   details?: Record<string, unknown>;
 }
 
@@ -78,8 +76,8 @@ function toWorkspaceRelative(path: string, workspace: string): string {
 function nestedText(result: NestedToolResult | undefined): string {
   if (!result?.content) return "";
   return result.content
-    .filter((b) => b && typeof b.text === "string")
-    .map((b) => b.text as string)
+    .map((b) => b.text)
+    .filter((text): text is string => typeof text === "string")
     .join("\n");
 }
 
@@ -233,7 +231,7 @@ export default function (pi: ExtensionAPI) {
         config,
         signal,
       };
-      const action = params.action;
+      const action = params.action as string;
       const rawPaths = [...(params.paths ?? []), ...(params.path ? [params.path] : [])];
       if (action === "status") {
         const { status, result } = await getGitStatus(gitCtx);
@@ -511,9 +509,9 @@ export default function (pi: ExtensionAPI) {
         ...(params.auto !== undefined ? { auto: params.auto } : {}),
         ...(params.deleteBranch !== undefined ? { deleteBranch: params.deleteBranch } : {}),
         ...(params.labels !== undefined ? { labels: params.labels } : {}),
-        ...(params.method !== undefined ? { method: params.method as GhApiMethod } : {}),
+        ...(params.method !== undefined ? { method: params.method as string } : {}),
         ...(params.endpoint !== undefined ? { endpoint: params.endpoint } : {}),
-        ...(params.fields !== undefined ? { fields: params.fields as Record<string, GhFieldValue> } : {}),
+        ...(params.fields !== undefined ? { fields: params.fields } : {}),
         ...(params.headers !== undefined ? { headers: params.headers } : {}),
         ...(params.log !== undefined ? { log: params.log } : {}),
         ...(params.logFailed !== undefined ? { logFailed: params.logFailed } : {}),
@@ -663,11 +661,18 @@ export default function (pi: ExtensionAPI) {
       }
       const diagnostics: ProjectDiagnostic[] = [];
       const sources: string[] = [];
-      const checkSummaries: Array<Record<string, unknown>> = [];
+      const checkSummaries: {
+        id: string;
+        command: string;
+        ok: boolean;
+        exitCode: number | null;
+        timedOut: boolean;
+        durationMs: number;
+      }[] = [];
       const lspInfo: Record<string, unknown> = {};
 
       if (config.diagnostics.includeLsp && params.useLsp !== false) {
-        const availableTools = (ctx as unknown as { tools?: Array<string | { name?: string }> }).tools ?? [];
+        const availableTools = (ctx as unknown as { tools?: (string | { name?: string } | null)[] }).tools ?? [];
         const hasLsp = availableTools.some((t) =>
           typeof t === "string" ? t === "lsp" : t?.name === "lsp",
         );
@@ -680,38 +685,39 @@ export default function (pi: ExtensionAPI) {
             const nested = (await ctx.executeTool(
               "lsp",
               { action: "diagnostics", ...(lspPath ? { path: lspPath } : {}) },
-              { signal },
+              signal ? { signal } : {},
             )) as NestedToolResult;
             if (!nested.isError) {
               sources.push("lsp");
-              lspInfo.ok = true;
-              lspInfo.server = nested.details?.server;
-              lspInfo.path = nested.details?.path;
-              const fromDetails = convertLspDiagnostics(nested.details?.diagnostics, workspace);
+              lspInfo["ok"] = true;
+              lspInfo["server"] = nested.details?.["server"];
+              lspInfo["path"] = nested.details?.["path"];
+              const fromDetails = convertLspDiagnostics(nested.details?.["diagnostics"], workspace);
               if (fromDetails.length > 0) diagnostics.push(...fromDetails);
               else {
                 const text = nestedText(nested);
                 diagnostics.push(...parseDiagnostics(text, "lsp", workspace));
               }
             } else {
-              lspInfo.ok = false;
-              lspInfo.error = nestedText(nested).slice(0, 500);
+              lspInfo["ok"] = false;
+              lspInfo["error"] = nestedText(nested).slice(0, 500);
             }
           } catch (err) {
-            lspInfo.ok = false;
-            lspInfo.error = err instanceof Error ? err.message : String(err);
+            lspInfo["ok"] = false;
+            lspInfo["error"] = err instanceof Error ? err.message : String(err);
           }
         } else {
-          lspInfo.ok = false;
-          lspInfo.error = "lsp tool unavailable";
+          lspInfo["ok"] = false;
+          lspInfo["error"] = "lsp tool unavailable";
         }
       }
 
       if (config.diagnostics.includeChecks && params.runChecks !== false) {
         const allChecks = await discoverChecks(workspace, config);
         let selected = allChecks.filter((c) => c.enabled && c.diagnostic);
-        if (params.checks && params.checks.length > 0) {
-          selected = allChecks.filter((c) => params.checks!.includes(c.id));
+        const requested = params.checks;
+        if (requested && requested.length > 0) {
+          selected = allChecks.filter((c) => requested.includes(c.id));
         }
         for (const check of selected) {
           if (signal?.aborted) break;
@@ -749,7 +755,7 @@ export default function (pi: ExtensionAPI) {
               .map((c) => `${c.id}=${c.ok ? "ok" : `fail(${c.exitCode ?? "?"})`}`)
               .join(", ")}`
           : "Checks: none run";
-      const lspError = typeof lspInfo.error === "string" && !lspInfo.ok ? `\nLSP: ${lspInfo.error}` : "";
+      const lspError = typeof lspInfo["error"] === "string" && !lspInfo["ok"] ? `\nLSP: ${lspInfo["error"]}` : "";
       const text = `${formatProjectDiagnostics(limited, workspace, config.diagnostics.maxItems)}\n${checkSummaryText}${lspError}`;
       return {
         content: [{ type: "text" as const, text }],
@@ -904,7 +910,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerCommand("devtools", {
     description: "Show devtools config: /devtools [status]",
-    handler: async (_args, ctx: ExtensionContext) => {
+    handler: (_args, ctx: ExtensionContext) => {
       const config = loadDevtoolsConfig(getAgentDir());
       const lines = [
         `devtools: ${config.enabled ? "enabled" : "disabled"}`,
@@ -916,6 +922,7 @@ export default function (pi: ExtensionAPI) {
         `config: ${devtoolsConfigPath(getAgentDir())}`,
       ];
       ctx.ui.notify(lines.join("\n"), "info");
+      return Promise.resolve();
     },
   });
 }

@@ -12,11 +12,11 @@ export interface GhContext {
   workspace: string;
   runtime: SandboxRuntime;
   config: DevtoolsConfig;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface GhRunOptions {
-  timeoutSec?: number;
+  timeoutSec?: number | undefined;
   network?: boolean;
   maxOutputBytes?: number;
   env?: Record<string, string>;
@@ -44,7 +44,8 @@ export interface GhCommandParams {
   auto?: boolean;
   deleteBranch?: boolean;
   labels?: string[];
-  method?: GhApiMethod | string;
+  /** Any string from the model; validated against GH_API_METHODS (a GhApiMethod) before use. */
+  method?: string;
   endpoint?: string;
   fields?: Record<string, GhFieldValue>;
   headers?: string[];
@@ -317,24 +318,24 @@ export async function runGh(
   let injectedToken = false;
   if (
     cfg.tokenFromHost &&
-    !cfg.env.GH_TOKEN &&
-    !cfg.env.GITHUB_TOKEN &&
-    !options.env?.GH_TOKEN &&
-    !options.env?.GITHUB_TOKEN
+    !cfg.env["GH_TOKEN"] &&
+    !cfg.env["GITHUB_TOKEN"] &&
+    !options.env?.["GH_TOKEN"] &&
+    !options.env?.["GITHUB_TOKEN"]
   ) {
     const auth = resolveGhAuthToken({
       env: process.env,
       findExecutable: (name) => findExecutable(name, ctx.runtime.user),
     });
     if (auth) {
-      env.GH_TOKEN = auth.token;
+      env["GH_TOKEN"] = auth.token;
       injectedToken = true;
     }
   }
   const configDir = resolve(expandHomeAndEnv(cfg.configDir, ctx.runtime.home, process.env));
-  if (!cfg.env.GH_CONFIG_DIR && !options.env?.GH_CONFIG_DIR) env.GH_CONFIG_DIR = configDir;
+  if (!cfg.env["GH_CONFIG_DIR"] && !options.env?.["GH_CONFIG_DIR"]) env["GH_CONFIG_DIR"] = configDir;
   Object.assign(env, cfg.env, options.env);
-  const hasExplicitToken = Boolean(env.GH_TOKEN || env.GITHUB_TOKEN);
+  const hasExplicitToken = Boolean(env["GH_TOKEN"] || env["GITHUB_TOKEN"]);
   const extraReadOnly = [...cfg.extraReadOnly];
   if (hasExplicitToken || injectedToken) {
     // With an injected GH_TOKEN, avoid mounting hosts.yml: its keyring-backed

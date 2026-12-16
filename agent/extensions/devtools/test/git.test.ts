@@ -140,8 +140,8 @@ test("git status/branch formatting", () => {
   const status = parseGitStatusPorcelain("## main...origin/main [ahead 1]\nM  a.ts\n?? b.ts\n");
   const text = formatGitStatus(status);
   assert.match(text, /Branch: main \(origin\/main, ahead 1\)/);
-  assert.match(text, /Staged \(1\):\n  M a\.ts/);
-  assert.match(text, /Untracked \(1\):\n  \? b\.ts/);
+  assert.match(text, /Staged \(1\):\n {2}M a\.ts/);
+  assert.match(text, /Untracked \(1\):\n {2}\? b\.ts/);
   assert.match(
     formatGitBranches([{ current: true, name: "main", upstream: "origin/main", commit: "abc", subject: "msg" }]),
     /\* main -> origin\/main abc msg/,
