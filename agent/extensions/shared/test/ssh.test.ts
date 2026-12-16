@@ -39,9 +39,9 @@ test("ssh forwarding mounts key dir and forwards agent from env", () => {
   assert.deepEqual(plan.extraReadOnly, ["/home/vx/.ssh", "/run/user/1000/gcr/ssh"]);
   assert.equal(plan.keyDir, "/home/vx/.ssh");
   assert.equal(plan.agentSocket, "/run/user/1000/gcr/ssh");
-  assert.equal(plan.env.SSH_AUTH_SOCK, "/run/user/1000/gcr/ssh");
-  assert.equal(plan.env.GIT_SSH_COMMAND, "ssh -F /dev/null -o BatchMode=yes");
-  assert.equal(plan.env.GIT_TERMINAL_PROMPT, "0");
+  assert.equal(plan.env["SSH_AUTH_SOCK"], "/run/user/1000/gcr/ssh");
+  assert.equal(plan.env["GIT_SSH_COMMAND"], "ssh -F /dev/null -o BatchMode=yes");
+  assert.equal(plan.env["GIT_TERMINAL_PROMPT"], "0");
   assert.equal(plan.maskSystemSshConfig, true);
 });
 
@@ -61,7 +61,7 @@ test("ssh forwarding uses user ssh config and falls back to runtime agent candid
     isSocket: (p) => sockets.has(p),
   });
   assert.equal(plan.agentSocket, "/run/user/1000/gcr/ssh");
-  assert.match(plan.env.GIT_SSH_COMMAND, /^ssh -F \/home\/vx\/\.ssh\/config -o BatchMode=yes$/);
+  assert.match(plan.env["GIT_SSH_COMMAND"] ?? "", /^ssh -F \/home\/vx\/\.ssh\/config -o BatchMode=yes$/);
   assert.ok(sshAgentCandidates({
     config: config({ agentSocket: "$HOME/custom.sock" }),
     home: "/home/vx",
@@ -95,7 +95,7 @@ test("ignores missing or non-socket agent paths and resolves symlinked ssh confi
     isSocket: () => false,
   });
   assert.equal(plan.agentSocket, undefined);
-  assert.equal(plan.env.SSH_AUTH_SOCK, undefined);
+  assert.equal(plan.env["SSH_AUTH_SOCK"], undefined);
   assert.equal(
     resolveSystemSshConfigMask(
       (p) => p === "/etc/ssh/ssh_config",

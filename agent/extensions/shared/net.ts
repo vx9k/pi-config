@@ -10,6 +10,7 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import * as net from "node:net";
+import type { Duplex } from "node:stream";
 import { promises as dnsPromises } from "node:dns";
 import {
   chmodSync,
@@ -48,22 +49,22 @@ export interface ProxyTarget {
 }
 
 export async function defaultLookup(hostname: string): Promise<ResolvedAddress[]> {
-  const results = await dnsPromises.lookup(hostname, { all: true, verbatim: true });
+  const results = await dnsPromises.lookup(hostname, { all: true, order: "verbatim" });
   return results.map((entry) => ({ address: entry.address, family: entry.family as 4 | 6 }));
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms);
-    timer.unref?.();
+    const timer = setTimeout(() => { reject(new Error(`timeout after ${ms}ms`)); }, ms);
+    timer.unref();
     promise.then(
       (value) => {
         clearTimeout(timer);
         resolve(value);
       },
-      (err) => {
+      (err: unknown) => {
         clearTimeout(timer);
-        reject(err);
+        reject(err instanceof Error ? err : new Error(String(err)));
       },
     );
   });
@@ -295,7 +296,7 @@ async function handleHttpRequest(
     const first = target.addresses[0];
     if (!first) throw new Error("no target address");
     const headers = stripHopHeaders(req.headers);
-    headers.host = url.host;
+    headers["host"] = url.host;
     const secure = url.protocol === "https:";
     const upstreamModule = secure ? https : http;
     const upstream = upstreamModule.request(
@@ -307,15 +308,15 @@ async function handleHttpRequest(
         method: req.method ?? "GET",
         headers,
         ...(secure ? { servername: url.hostname } : {}),
-        lookup: pinnedLookup(target.addresses) as never,
+        lookup: pinnedLookup(target.addresses),
       },
       (upstreamRes) => {
-        const outHeaders = stripHopHeaders(upstreamRes.headers as http.IncomingHttpHeaders);
+        const outHeaders = stripHopHeaders(upstreamRes.headers);
         res.writeHead(upstreamRes.statusCode ?? 502, outHeaders);
         upstreamRes.pipe(res);
       },
     );
-    upstream.on("error", (err) => proxyError(res, err));
+    upstream.on("error", (err) => { proxyError(res, err); });
     req.on("error", () => upstream.destroy());
     res.on("close", () => upstream.destroy());
     req.pipe(upstream);
@@ -327,7 +328,7 @@ async function handleHttpRequest(
 async function handleConnect(
   state: ProxyState,
   req: http.IncomingMessage,
-  clientSocket: net.Socket,
+  clientSocket: Duplex,
   head: Buffer,
 ): Promise<void> {
   try {
@@ -362,14 +363,14 @@ async function handleConnect(
 
 function createProxyState(dir: string, socketPath: string, bridgeSource: string, policy: NetworkConfig): ProxyState {
   const sockets = new Set<net.Socket>();
-  let stateRef: ProxyState | undefined;
+  // The handlers close over `state` (declared below); the server only
+  // receives connections after ensureNetworkProxy() listens on it, by which
+  // time `state` is initialised.
   const server = http.createServer((req, res) => {
-    if (stateRef) void handleHttpRequest(stateRef, req, res);
-    else proxyError(res, new Error("proxy not ready"));
+    void handleHttpRequest(state, req, res);
   });
   server.on("connect", (req, clientSocket, head) => {
-    if (stateRef) void handleConnect(stateRef, req, clientSocket as net.Socket, head);
-    else (clientSocket as net.Socket).destroy();
+    void handleConnect(state, req, clientSocket, head);
   });
   server.on("connection", (socket) => {
     sockets.add(socket);
@@ -396,7 +397,6 @@ function createProxyState(dir: string, socketPath: string, bridgeSource: string,
   };
   copyFileSync(bridgeSource, state.bridgePath);
   chmodSync(state.bridgePath, 0o644);
-  stateRef = state;
   return state;
 }
 
@@ -409,45 +409,43 @@ export async function ensureNetworkProxy(config: NetworkConfig, bridgeSourcePath
     }
     return proxyState;
   }
-  if (!proxyStarting) {
-    proxyStarting = (async () => {
-      const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-      const dir = join(tmpdir(), `pi-net-${uid}-${process.pid}`);
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      chmodSync(dir, 0o700);
-      const socketPath = join(dir, "proxy.sock");
-      const created = createProxyState(dir, socketPath, bridgeSourcePath, config);
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const onError = (err: Error) => reject(err);
-          created.server.once("error", onError);
-          created.server.listen(socketPath, () => {
-            created.server.off("error", onError);
-            resolve();
-          });
+  proxyStarting ??= (async () => {
+    const uid = typeof process.getuid === "function" ? process.getuid() : 0;
+    const dir = join(tmpdir(), `pi-net-${uid}-${process.pid}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    const socketPath = join(dir, "proxy.sock");
+    const created = createProxyState(dir, socketPath, bridgeSourcePath, config);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onError = (err: Error) => { reject(err); };
+        created.server.once("error", onError);
+        created.server.listen(socketPath, () => {
+          created.server.off("error", onError);
+          resolve();
         });
-      } catch (err) {
-        // Never publish a proxy that is not listening: clean up so the next
-        // call retries instead of reusing a dead state for the whole session.
-        created.server.close();
-        rmSync(dir, { recursive: true, force: true });
-        throw err;
-      }
-      try {
-        chmodSync(socketPath, 0o600);
-      } catch {
-        // best effort
-      }
-      // Publish only once the socket accepts connections, so a concurrent
-      // caller never receives a proxy that is still starting.
-      proxyState = created;
-      installExitCleanup();
-      return created;
-    })().finally(() => {
-      proxyStarting = undefined;
-    });
-  }
+      });
+    } catch (err) {
+      // Never publish a proxy that is not listening: clean up so the next
+      // call retries instead of reusing a dead state for the whole session.
+      created.server.close();
+      rmSync(dir, { recursive: true, force: true });
+      throw err;
+    }
+    try {
+      chmodSync(socketPath, 0o600);
+    } catch {
+      // best effort
+    }
+    // Publish only once the socket accepts connections, so a concurrent
+    // caller never receives a proxy that is still starting.
+    proxyState = created;
+    installExitCleanup();
+    return created;
+  })().finally(() => {
+    proxyStarting = undefined;
+  });
   const state = await proxyStarting;
   state.policy = clonePolicy(config);
   return state;
@@ -469,7 +467,7 @@ export async function shutdownNetworkProxy(): Promise<void> {
   }
   await new Promise<void>((resolve) => {
     try {
-      state.server.close(() => resolve());
+      state.server.close(() => { resolve(); });
     } catch {
       resolve();
     }
@@ -513,7 +511,7 @@ export interface AllowlistNetworkPlan {
   bridgePath: string;
   proxyPort: number;
   extraReadOnly: string[];
-  fileMounts: Array<{ source: string; destination: string }>;
+  fileMounts: { source: string; destination: string }[];
   env: Record<string, string>;
 }
 

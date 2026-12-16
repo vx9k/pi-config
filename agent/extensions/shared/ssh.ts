@@ -14,7 +14,7 @@ export interface SshForwardingOptions {
   config: SshSandboxConfig;
   home: string;
   sourceEnv: NodeJS.ProcessEnv;
-  uid?: number;
+  uid?: number | undefined;
   pathExists: (path: string) => boolean;
   isSocket: (path: string) => boolean;
   realpath?: (path: string) => string;
@@ -48,7 +48,7 @@ export function sshAgentCandidates(options: {
   config: SshSandboxConfig;
   home: string;
   sourceEnv: NodeJS.ProcessEnv;
-  uid?: number;
+  uid?: number | undefined;
 }): string[] {
   const candidates: string[] = [];
   const add = (raw: string | undefined) => {
@@ -61,9 +61,9 @@ export function sshAgentCandidates(options: {
     if (expanded && !candidates.includes(expanded)) candidates.push(expanded);
   };
   add(options.config.agentSocket);
-  const envSock = options.sourceEnv.SSH_AUTH_SOCK;
+  const envSock = options.sourceEnv["SSH_AUTH_SOCK"];
   if (typeof envSock === "string" && envSock.startsWith("/")) add(envSock);
-  const runtimeDir = options.sourceEnv.XDG_RUNTIME_DIR;
+  const runtimeDir = options.sourceEnv["XDG_RUNTIME_DIR"];
   if (typeof runtimeDir === "string" && runtimeDir.startsWith("/") && !runtimeDir.startsWith("/tmp/")) {
     add(`${runtimeDir}/ssh-agent`);
     add(`${runtimeDir}/ssh-agent.socket`);
@@ -114,7 +114,7 @@ export function buildSshForwardingPlan(options: SshForwardingOptions): SshForwar
     }
     if (agentSocket) {
       extraReadOnly.push(agentSocket);
-      env.SSH_AUTH_SOCK = agentSocket;
+      env["SSH_AUTH_SOCK"] = agentSocket;
     }
   }
 
@@ -128,8 +128,8 @@ export function buildSshForwardingPlan(options: SshForwardingOptions): SshForwar
     }
     // -F bypasses /etc/ssh/ssh_config (and its NixOS includes, whose
     // root-owned files appear as overflow uid inside the user namespace).
-    env.GIT_SSH_COMMAND = `ssh -F ${shellQuote(sshConfig)} -o BatchMode=yes`;
-    env.GIT_TERMINAL_PROMPT = "0";
+    env["GIT_SSH_COMMAND"] = `ssh -F ${shellQuote(sshConfig)} -o BatchMode=yes`;
+    env["GIT_TERMINAL_PROMPT"] = "0";
   }
 
   return {

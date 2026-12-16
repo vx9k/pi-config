@@ -37,17 +37,17 @@ export const PROCESS_BACKENDS: readonly ProcessBackend[] = ["auto", "direct", "s
 export function parseProcessConfig(raw: unknown): ProcessConfig {
   const r = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const backend =
-    typeof r.backend === "string" && (PROCESS_BACKENDS as readonly string[]).includes(r.backend)
-      ? (r.backend as ProcessBackend)
+    typeof r["backend"] === "string" && (PROCESS_BACKENDS as readonly string[]).includes(r["backend"])
+      ? (r["backend"] as ProcessBackend)
       : DEFAULT_PROCESS_CONFIG.backend;
   const clampInt = (value: unknown, fallback: number, min: number, max: number): number =>
     typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
   return {
     backend,
-    memoryMaxMb: clampInt(r.memoryMaxMb, DEFAULT_PROCESS_CONFIG.memoryMaxMb, 0, 1_048_576),
-    cpuQuotaPercent: clampInt(r.cpuQuotaPercent, DEFAULT_PROCESS_CONFIG.cpuQuotaPercent, 0, 100_000),
-    tasksMax: clampInt(r.tasksMax, DEFAULT_PROCESS_CONFIG.tasksMax, 0, 1_000_000),
-    graceMs: clampInt(r.graceMs, DEFAULT_PROCESS_CONFIG.graceMs, 0, 30_000),
+    memoryMaxMb: clampInt(r["memoryMaxMb"], DEFAULT_PROCESS_CONFIG.memoryMaxMb, 0, 1_048_576),
+    cpuQuotaPercent: clampInt(r["cpuQuotaPercent"], DEFAULT_PROCESS_CONFIG.cpuQuotaPercent, 0, 100_000),
+    tasksMax: clampInt(r["tasksMax"], DEFAULT_PROCESS_CONFIG.tasksMax, 0, 1_000_000),
+    graceMs: clampInt(r["graceMs"], DEFAULT_PROCESS_CONFIG.graceMs, 0, 30_000),
   };
 }
 
@@ -115,11 +115,11 @@ export interface SystemdEnvLookup {
  */
 export function canUseSystemdUserScope(env: NodeJS.ProcessEnv, lookup: SystemdEnvLookup): boolean {
   if (!lookup.executableExists("systemd-run") || !lookup.executableExists("systemctl")) return false;
-  const runtimeDir = env.XDG_RUNTIME_DIR;
+  const runtimeDir = env["XDG_RUNTIME_DIR"];
   if (!runtimeDir || !runtimeDir.startsWith("/") || runtimeDir.startsWith("/tmp/")) return false;
   if (lookup.pathExists(`${runtimeDir}/systemd/private`)) return true;
   if (lookup.pathExists(`${runtimeDir}/bus`)) return true;
-  const bus = env.DBUS_SESSION_BUS_ADDRESS;
+  const bus = env["DBUS_SESSION_BUS_ADDRESS"];
   return typeof bus === "string" && bus !== "";
 }
 

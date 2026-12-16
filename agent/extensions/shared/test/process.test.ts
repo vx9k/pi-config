@@ -133,7 +133,7 @@ test("terminateWithGrace is graceful when the process exits on SIGTERM", async (
   const result = await terminateWithGrace({
     graceMs: 50,
     signalProcess: (sig) => signals.push(sig),
-    waitExited: async () => true,
+    waitExited: () => Promise.resolve(true),
   });
   assert.deepEqual(signals, ["SIGTERM"]);
   assert.equal(result.forced, false);
@@ -146,7 +146,7 @@ test("terminateWithGrace escalates to SIGKILL for the group and systemd unit", a
     graceMs: 10,
     signalProcess: (sig) => signals.push(sig),
     signalUnit: (sig) => unitSignals.push(sig),
-    waitExited: async () => signals.includes("SIGKILL"),
+    waitExited: () => Promise.resolve(signals.includes("SIGKILL")),
   });
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
   assert.deepEqual(unitSignals, ["SIGTERM", "SIGKILL"]);
@@ -161,7 +161,7 @@ test("terminateWithGrace ignores already-gone errors and zero grace", async () =
       signals.push(sig);
       if (sig === "SIGTERM") throw new Error("ESRCH");
     },
-    waitExited: async () => true,
+    waitExited: () => Promise.resolve(true),
   });
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
   assert.equal(result.forced, true);

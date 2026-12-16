@@ -12,6 +12,7 @@ import {
   evaluateProxyTarget,
   shutdownNetworkProxy,
   type LookupFn,
+  type ResolvedAddress,
 } from "../net.ts";
 
 function config(overrides: Partial<NetworkConfig> = {}): NetworkConfig {
@@ -24,17 +25,19 @@ function config(overrides: Partial<NetworkConfig> = {}): NetworkConfig {
   };
 }
 
-const fakeLookup: LookupFn = async (host) => {
-  if (host === "github.com") return [{ address: "140.82.112.3", family: 4 }];
-  if (host === "api.github.com") {
-    return [
-      { address: "2606:4700::1", family: 6 },
-      { address: "140.82.112.5", family: 4 },
-    ];
-  }
-  if (host === "cloudflare.com") return [{ address: "104.16.132.229", family: 4 }];
-  if (host === "internal.github.com") return [{ address: "10.0.0.5", family: 4 }];
-  throw new Error("ENOTFOUND");
+const fakeAddresses: Partial<Record<string, ResolvedAddress[]>> = {
+  "github.com": [{ address: "140.82.112.3", family: 4 }],
+  "api.github.com": [
+    { address: "2606:4700::1", family: 6 },
+    { address: "140.82.112.5", family: 4 },
+  ],
+  "cloudflare.com": [{ address: "104.16.132.229", family: 4 }],
+  "internal.github.com": [{ address: "10.0.0.5", family: 4 }],
+};
+
+const fakeLookup: LookupFn = (host) => {
+  const addresses = fakeAddresses[host];
+  return addresses ? Promise.resolve(addresses) : Promise.reject(new Error("ENOTFOUND"));
 };
 
 test("proxy target validation enforces allowlist, deny list, ports and private IP blocks", async () => {
@@ -52,7 +55,7 @@ test("proxy target validation enforces allowlist, deny list, ports and private I
   await assert.rejects(() => evaluateProxyTarget("internal.github.com", 443, config(), fakeLookup), /blocked address/);
   await assert.rejects(() => evaluateProxyTarget("missing.example", 443, config({ allowDomains: ["*.example"] }), fakeLookup), /DNS resolution failed/);
   await assert.rejects(
-    () => evaluateProxyTarget("metadata.internal", 443, config({ allowDomains: ["*.internal"] }), async () => [{ address: "1.1.1.1", family: 4 }]),
+    () => evaluateProxyTarget("metadata.internal", 443, config({ allowDomains: ["*.internal"] }), () => Promise.resolve([{ address: "1.1.1.1", family: 4 }])),
     /domain not allowed/,
   );
 });
@@ -82,21 +85,21 @@ function canConnect(socketPath: string): Promise<boolean> {
       socket.destroy();
       resolve(true);
     });
-    socket.once("error", () => resolve(false));
+    socket.once("error", () => { resolve(false); });
   });
 }
 
 test("a proxy whose listen failed is never reused; the next call retries", async () => {
-  const savedTmp = process.env.TMPDIR;
+  const savedTmp = process.env["TMPDIR"];
   const restoreTmp = () => {
-    if (savedTmp === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = savedTmp;
+    if (savedTmp === undefined) delete process.env["TMPDIR"];
+    else process.env["TMPDIR"] = savedTmp;
   };
   // A socket path longer than sun_path (108 bytes) makes listen() fail.
   const longTmp = join(tmpdir(), `pi-net-test-${"x".repeat(120)}`);
   mkdirSync(longTmp, { recursive: true });
   try {
-    process.env.TMPDIR = longTmp;
+    process.env["TMPDIR"] = longTmp;
     await assert.rejects(ensureNetworkProxy(config(), bridgeSource));
     restoreTmp();
     const state = await ensureNetworkProxy(config(), bridgeSource);

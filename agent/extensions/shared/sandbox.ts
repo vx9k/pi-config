@@ -42,7 +42,7 @@ export interface SandboxRuntime {
 }
 
 export function currentUser(): string {
-  return process.env.USER || userInfo().username;
+  return process.env["USER"] || userInfo().username;
 }
 
 export function expandConfiguredPath(raw: string, home = homedir()): string {
@@ -77,7 +77,7 @@ export function findExecutable(name: string, user = currentUser()): string | und
     }
   }
   const dirs = [
-    ...(process.env.PATH ?? "").split(":"),
+    ...(process.env["PATH"] ?? "").split(":"),
     "/run/current-system/sw/bin",
     "/run/wrappers/bin",
     `/etc/profiles/per-user/${user}/bin`,
@@ -133,45 +133,43 @@ let systemdProbePromise: Promise<boolean> | undefined;
 
 /** Probe (once) whether `systemd-run --user --scope` works on the host. */
 function probeSystemdUserScope(): Promise<boolean> {
-  if (!systemdProbePromise) {
-    systemdProbePromise = (async () => {
-      if (
-        !canUseSystemdUserScope(process.env, {
-          executableExists: (name) => Boolean(findExecutable(name)),
-          pathExists: (p) => existsSync(p),
-        })
-      ) {
-        return false;
-      }
-      const exe = findExecutable("systemd-run");
-      if (!exe) return false;
-      const trueBinary = findExecutable("true") ?? "/bin/true";
-      return await new Promise<boolean>((resolve) => {
-        let settled = false;
-        const done = (ok: boolean) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve(ok);
-        };
-        const child = spawn(exe, buildSystemdProbeArgs(trueBinary), {
-          stdio: "ignore",
-          env: process.env,
-        });
-        const timer = setTimeout(() => {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            // ignore
-          }
-          done(false);
-        }, 3000);
-        timer.unref?.();
-        child.once("error", () => done(false));
-        child.once("exit", (code) => done(code === 0));
+  systemdProbePromise ??= (async () => {
+    if (
+      !canUseSystemdUserScope(process.env, {
+        executableExists: (name) => Boolean(findExecutable(name)),
+        pathExists: (p) => existsSync(p),
+      })
+    ) {
+      return false;
+    }
+    const exe = findExecutable("systemd-run");
+    if (!exe) return false;
+    const trueBinary = findExecutable("true") ?? "/bin/true";
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const child = spawn(exe, buildSystemdProbeArgs(trueBinary), {
+        stdio: "ignore",
+        env: process.env,
       });
-    })();
-  }
+      const timer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // ignore
+        }
+        done(false);
+      }, 3000);
+      timer.unref();
+      child.once("error", () => { done(false); });
+      child.once("exit", (code) => { done(code === 0); });
+    });
+  })();
   return systemdProbePromise;
 }
 
@@ -287,15 +285,15 @@ export function collectSandboxMasks(
 export interface SandboxLaunchOptions {
   agentDir: string;
   workspace: string;
-  cwd?: string;
-  network?: boolean;
-  extraReadOnly?: readonly string[];
-  extraWritable?: readonly string[];
-  env?: Record<string, string>;
+  cwd?: string | undefined;
+  network?: boolean | undefined;
+  extraReadOnly?: readonly string[] | undefined;
+  extraWritable?: readonly string[] | undefined;
+  env?: Record<string, string> | undefined;
   argv: readonly string[];
   hostname?: string;
-  kind?: string;
-  runtime?: SandboxRuntime;
+  kind?: string | undefined;
+  runtime?: SandboxRuntime | undefined;
 }
 
 export interface SandboxLaunch {
@@ -331,8 +329,8 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
   }
 
   const sourceEnv = { ...process.env, ...(options.env ?? {}) };
-  const requestedNetwork = Boolean(options.network ?? runtime.config.bash.network);
-  const networkMode = runtime.config.network?.mode ?? "host";
+  const requestedNetwork = options.network ?? runtime.config.bash.network;
+  const networkMode = runtime.config.network.mode;
   const useAllowlistNetwork = requestedNetwork && networkMode === "allowlist";
   const useHostNetwork = requestedNetwork && networkMode === "host";
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
@@ -493,14 +491,14 @@ export interface RunSandboxOptions {
   extraReadOnly?: readonly string[];
   extraWritable?: readonly string[];
   env?: Record<string, string>;
-  argv?: readonly string[];
-  shellCommand?: string;
+  argv?: readonly string[] | undefined;
+  shellCommand?: string | undefined;
   timeoutSec?: number;
   maxOutputBytes?: number;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   runtime?: SandboxRuntime;
   kind?: string;
-  onData?: (chunk: Buffer, stream: "stdout" | "stderr") => void;
+  onData?: ((chunk: Buffer, stream: "stdout" | "stderr") => void) | undefined;
 }
 
 export interface RunResult {
@@ -515,7 +513,7 @@ export interface RunResult {
   combined: string;
   truncated: boolean;
   command: string;
-  error?: string;
+  error?: string | undefined;
 }
 
 function truncateMiddle(text: string, maxBytes: number): { text: string; truncated: boolean } {
@@ -644,13 +642,12 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
     const waitExited = (ms: number): Promise<boolean> => {
       if (exited) return Promise.resolve(true);
       return new Promise<boolean>((resolveWait) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
         const waiter = (value: boolean) => {
-          if (timer) clearTimeout(timer);
+          clearTimeout(timer);
           exitWaiters.delete(waiter);
           resolveWait(value);
         };
-        timer = setTimeout(() => waiter(false), Math.max(0, ms));
+        const timer = setTimeout(() => { waiter(false); }, Math.max(0, ms));
         exitWaiters.add(waiter);
       });
     };
@@ -693,8 +690,8 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       else timedOut = true;
       void terminateWithGrace({
         graceMs,
-        signalProcess: (sig) => killProcessGroup(child.pid, sig),
-        signalUnit: (sig) => signalSystemdUnit(launch.unit, sig),
+        signalProcess: (sig) => { killProcessGroup(child.pid, sig); },
+        signalUnit: (sig) => { signalSystemdUnit(launch.unit, sig); },
         waitExited,
       }).then(() => {
         if (settled) return;
@@ -714,24 +711,24 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
             error: aborted ? "aborted" : `timeout after ${timeoutSec}s`,
           });
         }, 500);
-        fallback.unref?.();
+        fallback.unref();
       });
     };
-    const onAbort = () => terminate("abort");
+    const onAbort = () => { terminate("abort"); };
 
     if (options.signal) {
       options.signal.addEventListener("abort", onAbort, { once: true });
       if (options.signal.aborted) onAbort();
     }
     if (timeoutSec > 0) {
-      timeoutHandle = setTimeout(() => terminate("timeout"), timeoutSec * 1000);
+      timeoutHandle = setTimeout(() => { terminate("timeout"); }, timeoutSec * 1000);
     }
 
-    child.stdout?.on("data", (chunk: Buffer) => {
+    child.stdout.on("data", (chunk: Buffer) => {
       stdoutBuf = append(stdoutBuf, chunk);
       options.onData?.(chunk, "stdout");
     });
-    child.stderr?.on("data", (chunk: Buffer) => {
+    child.stderr.on("data", (chunk: Buffer) => {
       stderrBuf = append(stderrBuf, chunk);
       options.onData?.(chunk, "stderr");
     });
@@ -752,7 +749,7 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
     });
     child.once("exit", (code, signal) => {
       markExited();
-      const exitCode = code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : null);
+      const exitCode = code ?? (signal ? 128 + osConstants.signals[signal] : null);
       const error = aborted
         ? "aborted"
         : timedOut
@@ -800,13 +797,12 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
   const waitExited = (ms: number): Promise<boolean> => {
     if (exited) return Promise.resolve(true);
     return new Promise<boolean>((resolveWait) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
       const waiter = (value: boolean) => {
-        if (timer) clearTimeout(timer);
+        clearTimeout(timer);
         exitWaiters.delete(waiter);
         resolveWait(value);
       };
-      timer = setTimeout(() => waiter(false), Math.max(0, ms));
+      const timer = setTimeout(() => { waiter(false); }, Math.max(0, ms));
       exitWaiters.add(waiter);
     });
   };
@@ -835,8 +831,8 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
     killing = true;
     void terminateWithGrace({
       graceMs: grace ?? graceMs,
-      signalProcess: (sig) => killProcessGroup(child.pid, sig),
-      signalUnit: (sig) => signalSystemdUnit(launch.unit, sig),
+      signalProcess: (sig) => { killProcessGroup(child.pid, sig); },
+      signalUnit: (sig) => { signalSystemdUnit(launch.unit, sig); },
       waitExited,
     });
   };
