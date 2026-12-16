@@ -17,7 +17,8 @@ export interface ContentBlockLike {
 
 export interface MessageLike {
   role?: string;
-  content?: string | ContentBlockLike[] | unknown;
+  /** Usually `string | ContentBlockLike[]`; narrowed at each use. */
+  content?: unknown;
   toolCallId?: string;
   toolName?: string;
 }
@@ -35,7 +36,7 @@ export interface ProjectedEntryLike {
 
 export interface PruneEdit {
   targetId: string;
-  replacement: { content: Array<{ type: "text"; text: string }> };
+  replacement: { content: { type: "text"; text: string }[] };
   toolName: string;
   charsBefore: number;
   charsAfter: number;
@@ -63,8 +64,8 @@ function extractContent(content: unknown): { text: string; images: number } {
   let images = 0;
   for (const raw of content) {
     if (!isObject(raw)) continue;
-    if (raw.type === "text" && typeof raw.text === "string") parts.push(raw.text);
-    else if (raw.type === "image") images++;
+    if (raw["type"] === "text" && typeof raw["text"] === "string") parts.push(raw["text"]);
+    else if (raw["type"] === "image") images++;
   }
   return { text: parts.join("\n"), images };
 }
@@ -73,13 +74,13 @@ function collectToolCalls(entries: readonly ProjectedEntryLike[]): Map<string, T
   const calls = new Map<string, ToolCallInfo>();
   for (const pe of entries) {
     const msg = pe.sourceEntry.message;
-    if (pe.sourceEntry.type !== "message" || !msg || msg.role !== "assistant" || !Array.isArray(msg.content)) {
+    if (pe.sourceEntry.type !== "message" || msg?.role !== "assistant" || !Array.isArray(msg.content)) {
       continue;
     }
     for (const block of msg.content) {
-      if (!isObject(block) || block.type !== "toolCall") continue;
-      if (typeof block.id !== "string" || typeof block.name !== "string") continue;
-      calls.set(block.id, { name: block.name, arguments: block.arguments });
+      if (!isObject(block) || block["type"] !== "toolCall") continue;
+      if (typeof block["id"] !== "string" || typeof block["name"] !== "string") continue;
+      calls.set(block["id"], { name: block["name"], arguments: block["arguments"] });
     }
   }
   return calls;
@@ -139,7 +140,7 @@ export function buildPrunedPlaceholder(
 
 function taskMessage(pe: ProjectedEntryLike): MessageLike | undefined {
   const projected = pe.messages[0];
-  if (projected && projected.role === "toolResult") return projected;
+  if (projected?.role === "toolResult") return projected;
   return pe.sourceEntry.message;
 }
 
@@ -151,7 +152,7 @@ export function planPruning(input: PlanPruningInput): PruneEdit[] {
   interface Candidate {
     targetId: string;
     toolName: string;
-    toolCallId?: string;
+    toolCallId?: string | undefined;
     text: string;
     images: number;
     order: number;
@@ -160,7 +161,7 @@ export function planPruning(input: PlanPruningInput): PruneEdit[] {
   const allResults: Candidate[] = [];
   for (const pe of contextEntries) {
     const entry = pe.sourceEntry;
-    if (entry.type !== "message" || !entry.message || entry.message.role !== "toolResult") continue;
+    if (entry.type !== "message" || entry.message?.role !== "toolResult") continue;
     const msg = taskMessage(pe);
     const content = extractContent(msg?.content);
     allResults.push({
@@ -179,9 +180,9 @@ export function planPruning(input: PlanPruningInput): PruneEdit[] {
   const protectedStart = allResults.length - protectedCount;
   const edits: PruneEdit[] = [];
 
-  for (let i = 0; i < allResults.length && edits.length < config.maxPerTurn; i++) {
+  for (const [i, candidate] of allResults.entries()) {
+    if (edits.length >= config.maxPerTurn) break;
     if (i >= protectedStart) break; // keep the newest N results
-    const candidate = allResults[i];
     if (edited.has(candidate.targetId)) continue;
     if (candidate.text.startsWith(PRUNED_MARKER)) continue;
     const bigEnough = candidate.text.length >= config.minChars || candidate.images > 0;

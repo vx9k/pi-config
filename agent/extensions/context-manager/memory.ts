@@ -55,10 +55,10 @@ export function memoryFiles(agentDir: string, cwd: string): MemoryFiles {
 function asNote(value: unknown): MemoryNote | undefined {
   if (value === null || typeof value !== "object") return undefined;
   const v = value as Record<string, unknown>;
-  if (typeof v.id !== "string" || typeof v.text !== "string") return undefined;
-  const createdAt = typeof v.createdAt === "string" ? v.createdAt : new Date(0).toISOString();
-  const updatedAt = typeof v.updatedAt === "string" ? v.updatedAt : createdAt;
-  return { id: v.id, text: v.text, createdAt, updatedAt };
+  if (typeof v["id"] !== "string" || typeof v["text"] !== "string") return undefined;
+  const createdAt = typeof v["createdAt"] === "string" ? v["createdAt"] : new Date(0).toISOString();
+  const updatedAt = typeof v["updatedAt"] === "string" ? v["updatedAt"] : createdAt;
+  return { id: v["id"], text: v["text"], createdAt, updatedAt };
 }
 
 export async function readNotes(file: string): Promise<MemoryNote[]> {

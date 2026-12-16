@@ -15,7 +15,7 @@ const baseConfig: PruneConfigLike = {
   maxPerTurn: 2,
 };
 
-function assistantEntry(id: string, calls: Array<{ id: string; name: string; args?: unknown }>): ProjectedEntryLike {
+function assistantEntry(id: string, calls: { id: string; name: string; args?: unknown }[]): ProjectedEntryLike {
   const message = {
     role: "assistant",
     content: calls.map((call) => ({
@@ -36,7 +36,7 @@ function toolResultEntry(
   images = 0,
 ): ProjectedEntryLike {
   const content = [{ type: "text", text }];
-  if (images > 0) content.push({ type: "image", text: "" } as never);
+  if (images > 0) content.push({ type: "image", text: "" });
   const message = { role: "toolResult", toolCallId, toolName, content, isError: false };
   return { sourceEntry: { id, type: "message", message }, messages: [message] };
 }
@@ -62,11 +62,14 @@ test("prunes oldest bulky results, keeps recent ones, and respects the per-turn 
   const edits = planPruning({ contextEntries: entries, config: baseConfig });
   assert.equal(edits.length, 2);
   assert.deepEqual(edits.map((e) => e.targetId), ["t1", "t2"]);
-  assert.equal(edits[0].toolName, "bash");
-  assert.match(edits[0].replacement.content[0].text, /command=ls -la/);
-  assert.ok(edits[0].replacement.content[0].text.startsWith(PRUNED_MARKER));
-  assert.ok(edits[0].replacement.content[0].text.length <= baseConfig.maxPrunedChars);
-  assert.ok(edits[0].charsAfter < edits[0].charsBefore);
+  const [first] = edits;
+  assert.ok(first);
+  assert.equal(first.toolName, "bash");
+  const firstText = first.replacement.content[0]?.text ?? "";
+  assert.match(firstText, /command=ls -la/);
+  assert.ok(firstText.startsWith(PRUNED_MARKER));
+  assert.ok(firstText.length <= baseConfig.maxPrunedChars);
+  assert.ok(first.charsAfter < first.charsBefore);
 });
 
 test("skips already edited, already pruned, tiny, and protected results", () => {
@@ -107,8 +110,8 @@ test("prunes old image results even when text is short", () => {
     config: { ...baseConfig, keepRecentToolResults: 1 },
   });
   assert.equal(edits.length, 1);
-  assert.equal(edits[0].targetId, "t1");
-  assert.match(edits[0].replacement.content[0].text, /1 image\(s\)/);
+  assert.equal(edits[0]?.targetId, "t1");
+  assert.match(edits[0].replacement.content[0]?.text ?? "", /1 image\(s\)/);
 });
 
 test("buildPrunedPlaceholder always respects maxChars", () => {

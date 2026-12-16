@@ -27,7 +27,7 @@ async function withTemp(fn: (dir: string) => Promise<void>) {
   }
 }
 
-test("memory file paths are project-scoped and deterministic", async () => {
+test("memory file paths are project-scoped and deterministic", () => {
   const a = memoryFiles("/agent", "/home/vx/project-a");
   const b = memoryFiles("/agent", "/home/vx/project-a");
   const c = memoryFiles("/agent", "/home/vx/project-b");
@@ -48,7 +48,7 @@ test("add, list, replace, and remove notes", async () => {
 
     let notes = await readNotes(file);
     assert.equal(notes.length, 2);
-    assert.equal(notes[0].text, "User prefers NixOS");
+    assert.equal(notes[0]?.text, "User prefers NixOS");
 
     const replaced = await replaceNote(file, first.id.slice(0, 4), "User prefers NixOS unstable", limits, new Date("2026-01-03T00:00:00Z"));
     assert.ok(replaced);
@@ -60,7 +60,7 @@ test("add, list, replace, and remove notes", async () => {
 
     notes = await readNotes(file);
     assert.equal(notes.length, 2);
-    assert.equal(notes[1].id, second.id);
+    assert.equal(notes[1]?.id, second.id);
 
     assert.equal(await removeNote(file, "missing"), false);
     assert.equal(await removeNote(file, second.id), true);

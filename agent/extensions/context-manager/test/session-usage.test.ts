@@ -55,7 +55,7 @@ test("collectUsage sums assistant usage and per-model buckets", () => {
   assert.equal(report.totals.cacheRead, 52000);
   assert.equal(report.totals.cacheWrite, 100);
   assert.equal(report.byModel.length, 1);
-  assert.equal(report.byModel[0]!.totals.cacheRead, 52000);
+  assert.equal(report.byModel[0]?.totals.cacheRead, 52000);
   assert.ok(Math.abs(report.totals.cost - (0.0015 + 0.0003 + 0.005)) < 1e-9);
 });
 
@@ -151,7 +151,7 @@ test("formatUsageLines omits the block for an empty branch", () => {
   const summary = cacheSummary(report, () => 2);
   const lines = formatUsageLines(report, summary);
   assert.equal(lines.length, 3);
-  assert.match(lines[0]!, /^Tokens: 1 requests · 2k prompt · 100 output · 2\.1k billed$/);
-  assert.match(lines[1]!, /^Cost: /);
-  assert.match(lines[2]!, /^Cache: 50% of prompt tokens from cache/);
+  assert.match(lines[0] ?? "", /^Tokens: 1 requests · 2k prompt · 100 output · 2\.1k billed$/);
+  assert.match(lines[1] ?? "", /^Cost: /);
+  assert.match(lines[2] ?? "", /^Cache: 50% of prompt tokens from cache/);
 });

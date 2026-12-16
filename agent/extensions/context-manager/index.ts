@@ -75,7 +75,7 @@ function projectionToolStats(entries: readonly unknown[]): { count: number; char
   let chars = 0;
   let pruned = 0;
   for (const raw of entries) {
-    const pe = raw as { messages?: Array<{ role?: string; content?: unknown }> };
+    const pe = raw as { messages?: { role?: string; content?: unknown }[] };
     for (const msg of pe.messages ?? []) {
       if (msg.role !== "toolResult") continue;
       count++;
@@ -98,7 +98,7 @@ export default function (pi: ExtensionAPI) {
     config = loadConfig(getAgentDir());
   };
 
-  pi.on("session_start", async () => {
+  pi.on("session_start", () => {
     refreshConfig();
   });
 
@@ -128,7 +128,7 @@ export default function (pi: ExtensionAPI) {
     parameters: MemoryParams,
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const action = params.action;
+      const action = params.action as string;
       if (action === "list") {
         const { files, snapshot } = await readMemorySnapshot(getAgentDir(), ctx.cwd);
         const filtered =
@@ -190,31 +190,29 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event, ctx) => {
     if (!config.memory.enabled) {
-      delete event.systemPromptOptions.sections.memory;
+      delete event.systemPromptOptions.sections["memory"];
       return;
     }
     try {
       const { snapshot } = await readMemorySnapshot(getAgentDir(), ctx.cwd);
       const section = formatMemoryForPrompt(snapshot, config.memory.maxInjectedChars);
-      if (section) event.systemPromptOptions.sections.memory = section;
-      else delete event.systemPromptOptions.sections.memory;
+      if (section) event.systemPromptOptions.sections["memory"] = section;
+      else delete event.systemPromptOptions.sections["memory"];
     } catch {
-      delete event.systemPromptOptions.sections.memory;
+      delete event.systemPromptOptions.sections["memory"];
     }
   });
 
   // --- Stale tool-result pruning ----------------------------------------
 
-  pi.on("turn_end", async (event, ctx) => {
+  pi.on("turn_end", (event, ctx) => {
     if (!config.prune.enabled) return;
     const usage = ctx.getContextUsage();
     if (!usage || usage.tokens === null) return;
     const percent =
-      usage.percent !== null && usage.percent !== undefined
-        ? usage.percent
-        : usage.contextWindow > 0
+      usage.percent ?? (usage.contextWindow > 0
           ? (usage.tokens / usage.contextWindow) * 100
-          : null;
+          : null);
     if (percent === null || percent < config.prune.atPercent) return;
 
     const contextEntries = event.context.contextEntries as unknown as ProjectedEntryLike[];
@@ -256,7 +254,7 @@ export default function (pi: ExtensionAPI) {
       const cache = cacheSummary(report, (provider, model) => {
         try {
           const found = ctx.modelRegistry.find(provider, model);
-          const rate = found?.cost?.input;
+          const rate = found?.cost.input;
           return typeof rate === "number" ? rate : null;
         } catch {
           return null;
@@ -267,7 +265,7 @@ export default function (pi: ExtensionAPI) {
       const usageLine = usage?.tokens != null
         ? `${usage.tokens.toLocaleString()} / ${usage.contextWindow.toLocaleString()} tokens` +
           (usage.percent != null ? ` (${usage.percent.toFixed(1)}%)` : "")
-        : `unknown (window ${usage?.contextWindow?.toLocaleString() ?? "?"})`;
+        : `unknown (window ${usage?.contextWindow.toLocaleString() ?? "?"})`;
 
       const lines = [
         `Context usage: ${usageLine}`,

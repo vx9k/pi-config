@@ -70,24 +70,24 @@ function integer(value: unknown, fallback: number, min: number, max: number): nu
 /** Parse a user config object, falling back field-by-field on invalid values. */
 export function parseConfig(raw: unknown): ContextManagerConfig {
   const root = asRecord(raw);
-  const mem = asRecord(root.memory);
-  const pr = asRecord(root.prune);
+  const mem = asRecord(root["memory"]);
+  const pr = asRecord(root["prune"]);
   const d = DEFAULT_CONFIG;
 
   return {
     memory: {
-      enabled: bool(mem.enabled, d.memory.enabled),
-      maxNoteChars: integer(mem.maxNoteChars, d.memory.maxNoteChars, 40, 10_000),
-      maxNotesPerScope: integer(mem.maxNotesPerScope, d.memory.maxNotesPerScope, 1, 1_000),
-      maxInjectedChars: integer(mem.maxInjectedChars, d.memory.maxInjectedChars, 100, 50_000),
+      enabled: bool(mem["enabled"], d.memory.enabled),
+      maxNoteChars: integer(mem["maxNoteChars"], d.memory.maxNoteChars, 40, 10_000),
+      maxNotesPerScope: integer(mem["maxNotesPerScope"], d.memory.maxNotesPerScope, 1, 1_000),
+      maxInjectedChars: integer(mem["maxInjectedChars"], d.memory.maxInjectedChars, 100, 50_000),
     },
     prune: {
-      enabled: bool(pr.enabled, d.prune.enabled),
-      atPercent: integer(pr.atPercent, d.prune.atPercent, 1, 99),
-      keepRecentToolResults: integer(pr.keepRecentToolResults, d.prune.keepRecentToolResults, 0, 1_000),
-      minChars: integer(pr.minChars, d.prune.minChars, 100, 10_000_000),
-      maxPrunedChars: integer(pr.maxPrunedChars, d.prune.maxPrunedChars, 80, 10_000),
-      maxPerTurn: integer(pr.maxPerTurn, d.prune.maxPerTurn, 1, 100),
+      enabled: bool(pr["enabled"], d.prune.enabled),
+      atPercent: integer(pr["atPercent"], d.prune.atPercent, 1, 99),
+      keepRecentToolResults: integer(pr["keepRecentToolResults"], d.prune.keepRecentToolResults, 0, 1_000),
+      minChars: integer(pr["minChars"], d.prune.minChars, 100, 10_000_000),
+      maxPrunedChars: integer(pr["maxPrunedChars"], d.prune.maxPrunedChars, 80, 10_000),
+      maxPerTurn: integer(pr["maxPerTurn"], d.prune.maxPerTurn, 1, 100),
     },
   };
 }

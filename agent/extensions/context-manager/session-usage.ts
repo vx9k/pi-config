@@ -25,7 +25,7 @@ export interface UsageNumbers {
 
 export interface UsageEntryLike {
   type?: string;
-  message?: { role?: string; usage?: UsageNumbers; provider?: string; model?: string };
+  message?: { role?: string; usage?: UsageNumbers | undefined; provider?: string; model?: string };
   usage?: UsageNumbers;
   provider?: string;
   model?: string;
@@ -79,7 +79,7 @@ function toNumber(value: unknown): number {
 }
 
 function addUsage(totals: UsageTotals, usage: UsageNumbers): void {
-  const cost = (usage.cost ?? {}) as UsageCostLike;
+  const cost = (usage.cost ?? {});
   totals.input += toNumber(usage.input);
   totals.output += toNumber(usage.output);
   totals.cacheRead += toNumber(usage.cacheRead);
@@ -103,7 +103,7 @@ function usageOf(entry: UsageEntryLike): { usage: UsageNumbers; provider: string
     };
   }
   const message = entry.message;
-  if (!message || !message.usage) return null;
+  if (!message?.usage) return null;
   return {
     usage: message.usage,
     provider: message.provider ?? "",
