@@ -523,6 +523,10 @@ export default function (pi: ExtensionAPI) {
         label: patch.label ?? "",
         status: patch.status ?? "streaming",
         startedAt: patch.startedAt ?? Date.now(),
+        // Session replay creates finished activities in one call; keep their
+        // timing or the sidebar shows no duration after /reload.
+        ...(patch.endedAt !== undefined ? { endedAt: patch.endedAt } : {}),
+        ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
       };
       activities.push(item);
     } else {
