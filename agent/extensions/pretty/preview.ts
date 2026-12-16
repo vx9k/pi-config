@@ -14,8 +14,8 @@ export interface CodePreview {
   content: string;
   edits: EditPair[];
   phase: CodePhase;
-  diff?: string;
-  error?: string;
+  diff?: string | undefined;
+  error?: string | undefined;
 }
 
 export interface DisplayLine {
@@ -42,6 +42,15 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Render a model-supplied scalar arg; objects become JSON, never "[object Object]". */
+export function scalarText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  // JSON.stringify returns undefined for undefined/functions/symbols despite its lib type.
+  const json = JSON.stringify(value) as string | undefined;
+  return json ?? String(value);
+}
+
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
@@ -60,23 +69,23 @@ export function previewFromArgs(
 ): CodePreview | undefined {
   if (toolName !== "write" && toolName !== "edit") return undefined;
   const a = asRecord(args);
-  const path = str(a.file_path) || str(a.path);
+  const path = str(a["file_path"]) || str(a["path"]);
   if (toolName === "write") {
     return {
       toolCallId,
       toolName: "write",
       path,
-      content: str(a.content),
+      content: str(a["content"]),
       edits: [],
       phase: "streaming",
     };
   }
-  const rawEdits = Array.isArray(a.edits) ? a.edits : [];
+  const rawEdits = Array.isArray(a["edits"]) ? a["edits"] : [];
   const edits: EditPair[] = [];
   for (const raw of rawEdits) {
     const e = asRecord(raw);
-    const oldText = str(e.oldText);
-    const newText = str(e.newText);
+    const oldText = str(e["oldText"]);
+    const newText = str(e["newText"]);
     if (oldText !== "" || newText !== "") edits.push({ oldText, newText });
   }
   return {
@@ -99,7 +108,7 @@ export function updatePreview(
   const fromArgs = previewFromArgs(toolCallId, toolName, args);
   if (!fromArgs) return preview;
   // Keep a completed/error phase if we are only refreshing args for the same call.
-  if (preview && preview.toolCallId === toolCallId && (preview.phase === "done" || preview.phase === "error")) {
+  if (preview?.toolCallId === toolCallId && (preview.phase === "done" || preview.phase === "error")) {
     return { ...fromArgs, phase: preview.phase, diff: preview.diff, error: preview.error };
   }
   return { ...fromArgs, phase };
@@ -109,9 +118,9 @@ export function withPreviewPhase(
   preview: CodePreview | undefined,
   toolCallId: string,
   phase: CodePhase,
-  extra: { diff?: string; error?: string } = {},
+  extra: { diff?: string | undefined; error?: string | undefined } = {},
 ): CodePreview | undefined {
-  if (!preview || preview.toolCallId !== toolCallId) return preview;
+  if (preview?.toolCallId !== toolCallId) return preview;
   return { ...preview, phase, ...extra };
 }
 
@@ -119,10 +128,10 @@ export function summarizeToolCall(
   toolName: string,
   args: unknown,
   cwd = "",
-  home = process.env.HOME,
+  home = process.env["HOME"],
 ): string {
   const a = asRecord(args);
-  const path = str(a.file_path) || str(a.path);
+  const path = str(a["file_path"]) || str(a["path"]);
   const shownPath = path ? displayPath(path, cwd, home) : "";
   let text = "";
   switch (toolName) {
@@ -131,16 +140,16 @@ export function summarizeToolCall(
     case "read":
     case "ls":
       text = shownPath;
-      if (toolName === "read" && (a.offset !== undefined || a.limit !== undefined)) {
+      if (toolName === "read" && (a["offset"] !== undefined || a["limit"] !== undefined)) {
         const bits: string[] = [];
-        if (a.offset !== undefined) bits.push(`@${a.offset}`);
-        if (a.limit !== undefined) bits.push(`+${a.limit}`);
+        if (a["offset"] !== undefined) bits.push(`@${scalarText(a["offset"])}`);
+        if (a["limit"] !== undefined) bits.push(`+${scalarText(a["limit"])}`);
         if (bits.length) text += ` ${bits.join("")}`;
       }
       break;
     case "bash":
     case "powershell": {
-      let command = oneLine(str(a.command));
+      let command = oneLine(str(a["command"]));
       if (cwd) {
         const escaped = cwd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         command = command
@@ -153,16 +162,16 @@ export function summarizeToolCall(
     }
     case "grep":
     case "find":
-      text = `${str(a.pattern)}${shownPath ? ` ${shownPath}` : ""}`;
+      text = `${str(a["pattern"])}${shownPath ? ` ${shownPath}` : ""}`;
       break;
     case "web_search":
-      text = str(a.query);
+      text = str(a["query"]);
       break;
     case "web_fetch":
-      text = str(a.url);
+      text = str(a["url"]);
       break;
     case "memory":
-      text = [str(a.action), str(a.scope), str(a.id), str(a.text)].filter(Boolean).join(" ");
+      text = [str(a["action"]), str(a["scope"]), str(a["id"]), str(a["text"])].filter(Boolean).join(" ");
       break;
     default: {
       const keys = Object.keys(a);
@@ -179,7 +188,7 @@ export function summarizeToolCall(
   return truncate(oneLine(text), 64);
 }
 
-export function displayPath(path: string, cwd: string, home = process.env.HOME): string {
+export function displayPath(path: string, cwd: string, home = process.env["HOME"]): string {
   if (!path) return "";
   if (cwd && (path === cwd || path.startsWith(`${cwd}/`))) {
     const rel = path.slice(cwd.length).replace(/^\/+/, "");
@@ -236,8 +245,7 @@ function buildEditLines(preview: CodePreview): DisplayLine[] {
       }
     }
   } else {
-    for (let i = 0; i < preview.edits.length; i++) {
-      const edit = preview.edits[i]!;
+    for (const [i, edit] of preview.edits.entries()) {
       if (preview.edits.length > 1) all.push({ kind: "meta", text: `edit ${i + 1}/${preview.edits.length}` });
       for (const line of splitCodeLines(edit.oldText)) all.push({ kind: "del", text: line });
       for (const line of splitCodeLines(edit.newText)) all.push({ kind: "add", text: line });

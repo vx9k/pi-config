@@ -16,7 +16,7 @@ export function formatCompactTokens(n: number): string {
   return String(Math.round(n));
 }
 
-export function formatCwd(cwd: string, home = process.env.HOME): string {
+export function formatCwd(cwd: string, home = process.env["HOME"]): string {
   if (home && (cwd === home || cwd.startsWith(`${home}/`))) {
     return `~${cwd.slice(home.length)}`;
   }
@@ -26,7 +26,7 @@ export function formatCwd(cwd: string, home = process.env.HOME): string {
 export function formatContextLabel(usage: UsageLike | undefined | null): string {
   if (!usage) return "ctx ?";
   const window = formatCompactTokens(usage.contextWindow);
-  const pct = usage.percent !== null && usage.percent !== undefined ? `${Math.round(usage.percent)}%` : "?";
+  const pct = usage.percent !== null ? `${Math.round(usage.percent)}%` : "?";
   return `ctx ${pct}/${window}`;
 }
 
@@ -58,7 +58,7 @@ export interface LockedInStatusDetails {
   degree?: LockInDegree;
   label?: string;
   activity?: string;
-  spark?: string;
+  spark?: string | undefined;
 }
 
 export function formatLockedInStatus(

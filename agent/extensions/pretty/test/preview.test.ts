@@ -5,6 +5,7 @@ import {
   formatElapsed,
   previewDisplayLines,
   previewFromArgs,
+  scalarText,
   summarizeToolCall,
   updatePreview,
   withPreviewPhase,
@@ -44,7 +45,7 @@ test("write preview follows tail while streaming and shows head when done", () =
   const done = withPreviewPhase(preview, "id", "done");
   const finished = previewDisplayLines(done, 4);
   assert.equal(finished.lines[0]?.lineNumber, 1);
-  assert.equal(finished.lines[0]?.text, "line 1");
+  assert.equal(finished.lines[0].text, "line 1");
 });
 
 test("edit preview renders old/new lines then final diff", () => {
@@ -111,4 +112,18 @@ test("previewDisplayLines supports scrolling and edit stats", () => {
   assert.ok(edit);
   const live = previewDisplayLines(edit, 10);
   assert.match(live.info, /1 edit · \+1 -1/);
+});
+
+test("scalarText renders model args without [object Object]", () => {
+  assert.equal(scalarText(10), "10");
+  assert.equal(scalarText("5"), "5");
+  assert.equal(scalarText(true), "true");
+  assert.equal(scalarText({ n: 1 }), '{"n":1}');
+  assert.equal(scalarText(null), "null");
+  assert.equal(scalarText(undefined), "undefined");
+});
+
+test("summarizeToolCall shows read offset/limit even when the model sends strings", () => {
+  const text = summarizeToolCall("read", { path: "a.ts", offset: "10", limit: 5 });
+  assert.match(text, /@10\+5/);
 });

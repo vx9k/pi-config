@@ -5,7 +5,7 @@ export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", 
 export function spinnerFrame(frame: number): string {
   const len = SPINNER_FRAMES.length;
   const i = ((Math.trunc(frame) % len) + len) % len;
-  return SPINNER_FRAMES[i]!;
+  return SPINNER_FRAMES[i] ?? SPINNER_FRAMES[0];
 }
 
 /**
@@ -33,7 +33,7 @@ export const LOCKED_IN_ICONS = ["⚡", "✦", "✧", "✦"] as const;
 export function lockedInIcon(frame: number): string {
   const len = LOCKED_IN_ICONS.length;
   const i = ((Math.trunc(frame) % len) + len) % len;
-  return LOCKED_IN_ICONS[i]!;
+  return LOCKED_IN_ICONS[i] ?? LOCKED_IN_ICONS[0];
 }
 
 /**

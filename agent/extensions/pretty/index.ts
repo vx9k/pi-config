@@ -162,7 +162,7 @@ function renderSpinner(theme: Theme, frame: number): string {
 
 function renderLockedInGlyph(theme: Theme, frame: number): string {
   const palette = [theme.colors.accent, theme.colors.warning, theme.colors.success];
-  const color = palette[((Math.trunc(frame) % palette.length) + palette.length) % palette.length]!;
+  const color = palette[((Math.trunc(frame) % palette.length) + palette.length) % palette.length] ?? theme.colors.accent;
   return foregroundAnsi(color, theme.getColorMode()) + lockedInIcon(frame) + RESET_FG;
 }
 
@@ -189,7 +189,9 @@ class EmptyFooter implements Component {
   render(): string[] {
     return [];
   }
-  invalidate(): void {}
+  invalidate(): void {
+    // nothing cached
+  }
 }
 
 class SplitHStack extends HStack {
@@ -228,8 +230,17 @@ function styledPreviewLines(lines: DisplayLine[], theme: Theme, preview: CodePre
   });
 }
 
+/**
+ * Cost from a persisted usage record. Session files outlive pi versions, so
+ * read the shape defensively instead of trusting today's types.
+ */
+function usageCostTotal(usage: unknown): number {
+  const total = (usage as { cost?: { total?: unknown } | null } | null | undefined)?.cost?.total;
+  return typeof total === "number" && Number.isFinite(total) ? total : 0;
+}
+
 function extractResultText(result: unknown): string {
-  const content = (result as { content?: unknown })?.content;
+  const content = (result as { content?: unknown } | null | undefined)?.content;
   if (!Array.isArray(content)) return "";
   return content
     .filter((c): c is { type: string; text?: string } => !!c && typeof c === "object")
@@ -329,8 +340,8 @@ export default function (pi: ExtensionAPI) {
   const lockedInActivityText = (): string => {
     let toolName: string | undefined;
     let toolElapsed: string | undefined;
-    if (workingPhase === "tool" && activeTools.size > 0) {
-      const oldest = [...activeTools.values()].sort((a, b) => a.startedAt - b.startedAt)[0]!;
+    const [oldest] = [...activeTools.values()].sort((a, b) => a.startedAt - b.startedAt);
+    if (workingPhase === "tool" && oldest) {
       toolName = oldest.name;
       toolElapsed = formatElapsed(Date.now() - oldest.startedAt);
     }
@@ -350,7 +361,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   const updateTitle = (working: boolean) => {
-    if (!config.titlebarSpinner || !activeCtx || activeCtx.mode !== "tui") return;
+    if (!config.titlebarSpinner || activeCtx?.mode !== "tui") return;
     if (working) {
       titleTouched = true;
       const now = Date.now();
@@ -456,7 +467,7 @@ export default function (pi: ExtensionAPI) {
     const cwd = ctx.cwd;
     try {
       const result = await pi.exec("git", ["branch", "--show-current"], { cwd });
-      const stdout = result?.stdout.trim();
+      const stdout = result.stdout.trim();
       branch = stdout && stdout.length > 0 ? stdout : undefined;
     } catch {
       branch = undefined;
@@ -470,12 +481,12 @@ export default function (pi: ExtensionAPI) {
     let total = 0;
     for (const entry of ctx.sessionManager.getEntries()) {
       if (entry.type === "usage") {
-        total += entry.usage.cost?.total ?? 0;
+        total += usageCostTotal(entry.usage);
       } else if (entry.type === "message") {
         const msg = entry.message as { role?: string; usage?: { cost?: { total?: number } } };
-        if (msg.role === "assistant" || msg.role === "toolResult") total += msg.usage?.cost?.total ?? 0;
+        if (msg.role === "assistant" || msg.role === "toolResult") total += usageCostTotal(msg.usage);
       } else if (entry.type === "compaction" || entry.type === "branch_summary") {
-        total += entry.usage?.cost?.total ?? 0;
+        total += usageCostTotal(entry.usage);
       }
     }
     costCacheLeaf = leaf;
@@ -530,7 +541,7 @@ export default function (pi: ExtensionAPI) {
       };
       activities.push(item);
     } else {
-      if (patch.name !== undefined) item.name = patch.name;
+      item.name = patch.name;
       if (patch.label !== undefined) item.label = patch.label;
       if (patch.status !== undefined) item.status = patch.status;
       if (patch.startedAt !== undefined) item.startedAt = patch.startedAt;
@@ -568,11 +579,11 @@ export default function (pi: ExtensionAPI) {
         timestamp?: number;
       };
       if (msg.role === "assistant" && Array.isArray(msg.content)) {
-        for (const block of msg.content as Array<Record<string, unknown>>) {
-          if (block?.type === "toolCall" && typeof block.id === "string") {
-            calls.set(block.id, {
-              name: typeof block.name === "string" ? block.name : "tool",
-              args: block.arguments ?? {},
+        for (const block of msg.content as (Record<string, unknown> | null)[]) {
+          if (block?.["type"] === "toolCall" && typeof block["id"] === "string") {
+            calls.set(block["id"], {
+              name: typeof block["name"] === "string" ? block["name"] : "tool",
+              args: block["arguments"] ?? {},
             });
           }
         }
@@ -587,7 +598,7 @@ export default function (pi: ExtensionAPI) {
           typeof msg.timestamp === "number" ? msg.timestamp : Date.parse(entry.timestamp) || Date.now();
         const startedAt = durationMs !== undefined ? endedAt - durationMs : endedAt;
         const id = msg.toolCallId ?? entry.id;
-        upsertActivity(id, { name, label, status, startedAt, endedAt, durationMs });
+        upsertActivity(id, { name, label, status, startedAt, endedAt, ...(durationMs !== undefined ? { durationMs } : {}) });
         if ((name === "write" || name === "edit") && args !== undefined) {
           const p = updatePreview(undefined, id, name, args, status === "error" ? "error" : "done");
           if (p) {
@@ -783,7 +794,9 @@ export default function (pi: ExtensionAPI) {
         const color = dragging || hovered ? "accent" : "borderMuted";
         return Array.from({ length: Math.max(1, tui.terminal.rows) }, () => theme.fg(color, cell));
       },
-      invalidate() {},
+      invalidate() {
+        // renders from live state; nothing cached
+      },
       handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
         if (event.type === "move" && !dragging) {
           hovered = true;
@@ -831,7 +844,9 @@ export default function (pi: ExtensionAPI) {
     const sidebar: Component = {
       render: (width: number) =>
         renderSidebar(width, Math.max(1, tui.terminal.rows), activeCtx?.ui.theme ?? ctx.ui.theme),
-      invalidate() {},
+      invalidate() {
+        // renders from live state; nothing cached
+      },
       handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
         if (event.type !== "wheel") return undefined;
         if (!codePreview || sidebarScrollMax <= 0) return { handled: true };
@@ -897,7 +912,7 @@ export default function (pi: ExtensionAPI) {
         activeTui = tui;
       }
 
-      protected renderTopBorder(width: number, hiddenLineCount: number): string {
+      protected override renderTopBorder(width: number, hiddenLineCount: number): string {
         const thm = activeCtx?.ui.theme ?? ctx.ui.theme;
         const edge = (text: string) => this.borderColor(text);
         const degree = config.lockedIn && isWorking ? currentDegree() : 0;
@@ -926,7 +941,7 @@ export default function (pi: ExtensionAPI) {
         return selectedRule(width, left, right, edge, fill);
       }
 
-      protected renderBottomBorder(width: number, hiddenLineCount: number): string {
+      protected override renderBottomBorder(width: number, hiddenLineCount: number): string {
         const thm = activeCtx?.ui.theme ?? ctx.ui.theme;
         const edge = (text: string) => this.borderColor(text);
         const model = formatModelLabel(ctx.model);
@@ -1011,20 +1026,19 @@ export default function (pi: ExtensionAPI) {
         if (
           !config.sidePanel.enabled ||
           !config.sidePanel.compactWriteEdit ||
-          context.expanded ||
-          context.cwd === undefined
+          context.expanded
         ) {
           return base?.renderCall
             ? base.renderCall(args, theme, context)
             : new Text(theme.fg("toolTitle", toolName), 0, 0);
         }
         const a = (args ?? {}) as Record<string, unknown>;
-        const rawPath = typeof a.file_path === "string" ? a.file_path : typeof a.path === "string" ? a.path : "";
+        const rawPath = typeof a["file_path"] === "string" ? a["file_path"] : typeof a["path"] === "string" ? a["path"] : "";
         const shownPath = displayPath(rawPath, context.cwd) || "…";
         const streaming = !context.argsComplete;
         const title = `${theme.fg("accent", "✎ ")}${theme.fg("toolTitle", theme.bold(`${toolName} `))}${theme.fg("accent", shownPath)}`;
         if (toolName === "write") {
-          const content = typeof a.content === "string" ? a.content : "";
+          const content = typeof a["content"] === "string" ? a["content"] : "";
           const lines = content === "" ? 0 : content.replace(/\r?\n$/, "").split(/\r?\n/).length;
           return new Text(
             `${title}${theme.fg("dim", ` · ${lines} line${lines === 1 ? "" : "s"}${streaming ? " · streaming" : ""}`)}`,
@@ -1032,7 +1046,7 @@ export default function (pi: ExtensionAPI) {
             0,
           );
         }
-        const edits = Array.isArray(a.edits) ? a.edits.length : 0;
+        const edits = Array.isArray(a["edits"]) ? a["edits"].length : 0;
         return new Text(
           `${title}${theme.fg("dim", ` · ${edits} edit${edits === 1 ? "" : "s"}${streaming ? " · streaming" : ""}`)}`,
           0,
@@ -1043,8 +1057,7 @@ export default function (pi: ExtensionAPI) {
         if (
           !config.sidePanel.enabled ||
           !config.sidePanel.compactWriteEdit ||
-          options.expanded ||
-          context.cwd === undefined
+          options.expanded
         ) {
           return base?.renderResult
             ? base.renderResult(result, options, theme, context)
@@ -1061,7 +1074,7 @@ export default function (pi: ExtensionAPI) {
 
   // --- Events ------------------------------------------------------------
 
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", (_event, ctx) => {
     config = loadPrettyConfig(agentDir());
     sidebarWidth = config.sidePanel.width;
     workingStartedAt = undefined;
@@ -1072,12 +1085,12 @@ export default function (pi: ExtensionAPI) {
     if (config.enabled) applyUi(ctx);
   });
 
-  pi.on("session_tree", async (_event, ctx) => {
+  pi.on("session_tree", (_event, ctx) => {
     hydrateFromSession(ctx);
     requestRender();
   });
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", () => {
     routeUnsub?.();
     routeUnsub = undefined;
     stopTimer();
@@ -1093,11 +1106,11 @@ export default function (pi: ExtensionAPI) {
     activeCtx = undefined;
   });
 
-  pi.on("session_info_changed", async () => {
+  pi.on("session_info_changed", () => {
     if (config.titlebarSpinner && activeCtx?.mode === "tui") updateTitle(isWorking);
   });
 
-  pi.on("message_start", async (event) => {
+  pi.on("message_start", (event) => {
     if (event.message.role !== "assistant") return;
     streamKeys.clear();
     const now = Date.now();
@@ -1108,7 +1121,7 @@ export default function (pi: ExtensionAPI) {
     if (config.lockedIn && isWorking) requestRender();
   });
 
-  pi.on("message_end", async (event) => {
+  pi.on("message_end", (event) => {
     if (event.message.role !== "assistant") return;
     if (!config.lockedIn) return;
     const usage = (event.message as { usage?: { output?: unknown } }).usage;
@@ -1123,7 +1136,7 @@ export default function (pi: ExtensionAPI) {
     requestRender();
   });
 
-  pi.on("message_update", async (event) => {
+  pi.on("message_update", (event) => {
     const ame = event.assistantMessageEvent;
     const now = Date.now();
     recordStreamTelemetry(ame, event.message, now);
@@ -1133,13 +1146,13 @@ export default function (pi: ExtensionAPI) {
       }
       return;
     }
-    const block = (ame.partial as unknown as { content?: Array<Record<string, unknown>> } | undefined)?.content?.[
+    const block = (ame.partial as unknown as { content?: Record<string, unknown>[] } | undefined)?.content?.[
       ame.contentIndex
-    ] as Record<string, unknown> | undefined;
-    if (!block || block.type !== "toolCall") return;
+    ];
+    if (block?.["type"] !== "toolCall") return;
 
     const index = ame.contentIndex;
-    const rawId = typeof block.id === "string" ? block.id : "";
+    const rawId = typeof block["id"] === "string" ? block["id"] : "";
     let id = rawId || streamKeys.get(index);
     if (!id) {
       id = `stream-${index}`;
@@ -1153,9 +1166,9 @@ export default function (pi: ExtensionAPI) {
       streamKeys.set(index, id);
     }
 
-    const name = typeof block.name === "string" ? block.name : "";
+    const name = typeof block["name"] === "string" ? block["name"] : "";
     if (!name) return;
-    const args = block.arguments ?? {};
+    const args = block["arguments"] ?? {};
     const cwd = activeCtx?.cwd ?? process.cwd();
     upsertActivity(id, { name, label: summarizeToolCall(name, args, cwd), status: "streaming" });
     if (name === "write" || name === "edit") {
@@ -1164,7 +1177,7 @@ export default function (pi: ExtensionAPI) {
     requestRender();
   });
 
-  pi.on("tool_call", async (event) => {
+  pi.on("tool_call", (event) => {
     const cwd = activeCtx?.cwd ?? process.cwd();
     const label = summarizeToolCall(event.toolName, event.input, cwd);
     // Drop a placeholder created before the real toolCall id was known.
@@ -1179,7 +1192,7 @@ export default function (pi: ExtensionAPI) {
     requestRender();
   });
 
-  pi.on("tool_execution_start", async (event) => {
+  pi.on("tool_execution_start", (event) => {
     const cwd = activeCtx?.cwd ?? process.cwd();
     const label = summarizeToolCall(event.toolName, event.args, cwd);
     const startedAt = Date.now();
@@ -1197,7 +1210,7 @@ export default function (pi: ExtensionAPI) {
     requestRender();
   });
 
-  pi.on("tool_execution_end", async (event) => {
+  pi.on("tool_execution_end", (event) => {
     const existing = activities.find((a) => a.id === event.toolCallId);
     const now = Date.now();
     activeTools.delete(event.toolCallId);
@@ -1223,12 +1236,12 @@ export default function (pi: ExtensionAPI) {
     requestRender();
   });
 
-  pi.on("agent_start", async (_event, ctx) => {
+  pi.on("agent_start", (_event, ctx) => {
     startWorking(ctx);
     requestRender();
   });
 
-  pi.on("agent_settled", async (_event, ctx) => {
+  pi.on("agent_settled", (_event, ctx) => {
     stopWorking();
     if (applied) {
       activeCtx = ctx;
@@ -1260,12 +1273,15 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerCommand("lockedin", {
     description: "Toggle the LOCKED IN turbo working animation",
-    handler: async (_args, ctx) => toggleLockedIn(ctx),
+    handler: (_args, ctx) => {
+      toggleLockedIn(ctx);
+      return Promise.resolve();
+    },
   });
 
   pi.registerCommand("pretty", {
     description: "Toggle TUI polish + side panel: /pretty [on|off|reload|status|lockedin]",
-    handler: async (args, ctx) => {
+    handler: (args, ctx) => {
       const action = args.trim().toLowerCase();
       if (action === "" || action === "status") {
         const sp = config.sidePanel;
@@ -1277,12 +1293,12 @@ export default function (pi: ExtensionAPI) {
           `config: ${prettyConfigPath(agentDir())}`,
         ];
         ctx.ui.notify(status.join("\n"), "info");
-        return;
+        return Promise.resolve();
       }
 
       if (action === "lockedin" || action === "locked" || action === "lockin") {
         toggleLockedIn(ctx);
-        return;
+        return Promise.resolve();
       }
 
       if (action === "on" || action === "reload") {
@@ -1296,17 +1312,18 @@ export default function (pi: ExtensionAPI) {
         } else {
           ctx.ui.notify("Pretty UI disabled in config", "info");
         }
-        return;
+        return Promise.resolve();
       }
 
       if (action === "off") {
         teardownUi(ctx);
         config = { ...config, enabled: false };
         ctx.ui.notify("Pretty UI disabled (built-in footer/editor restored)", "info");
-        return;
+        return Promise.resolve();
       }
 
       ctx.ui.notify("Usage: /pretty [on|off|reload|status|lockedin]", "warning");
+      return Promise.resolve();
     },
   });
 }

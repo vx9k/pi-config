@@ -14,7 +14,7 @@ export const LOCKED_IN_PHRASES: readonly string[] = [
 ];
 
 export function lockedInPhrase(degree: LockInDegree): string {
-  return LOCKED_IN_PHRASES[degree] ?? LOCKED_IN_PHRASES[0]!;
+  return LOCKED_IN_PHRASES[degree] ?? "LOCKED IN";
 }
 
 /**
@@ -61,7 +61,7 @@ export function addDeltaSample(window: RateWindow, sample: DeltaSample): void {
     ...(tokens !== undefined ? { tokens } : {}),
   });
   const cutoff = at - window.windowMs;
-  while (window.samples.length > 0 && window.samples[0]!.at < cutoff) window.samples.shift();
+  while ((window.samples[0]?.at ?? Infinity) < cutoff) window.samples.shift();
   if (window.samples.length > 240) window.samples.splice(0, window.samples.length - 240);
 }
 
@@ -77,9 +77,9 @@ export function estimateTokensPerSecond(window: RateWindow, nowMs: number): numb
   const tokenSamples = recent.filter(
     (s): s is DeltaSample & { tokens: number } => typeof s.tokens === "number" && s.tokens > 0,
   );
-  if (tokenSamples.length >= 2) {
-    const first = tokenSamples[0]!;
-    const last = tokenSamples[tokenSamples.length - 1]!;
+  const first = tokenSamples[0];
+  const last = tokenSamples.at(-1);
+  if (first && last && first !== last) {
     const dt = (last.at - first.at) / 1000;
     const delta = last.tokens - first.tokens;
     if (dt > 0.01 && delta > 0) return Math.min(100_000, delta / dt);
@@ -100,8 +100,8 @@ export function lockInTickMs(tps: number, phase: LockInPhase): number {
 
 export interface ActivityLabelOptions {
   tps?: number;
-  toolName?: string;
-  elapsed?: string;
+  toolName?: string | undefined;
+  elapsed?: string | undefined;
 }
 
 function formatTps(tps: number): string {
@@ -140,7 +140,7 @@ export function sparkline(samples: readonly number[], width = 8): string {
   return slice
     .map((v) => {
       const idx = Math.min(7, Math.max(0, Math.round((Math.max(0, v) / max) * 7)));
-      return SPARK_BARS[idx]!;
+      return SPARK_BARS.charAt(idx);
     })
     .join("");
 }

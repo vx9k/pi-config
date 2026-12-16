@@ -12,7 +12,6 @@ import {
 } from "../animation.ts";
 
 test("spinner frames cycle", () => {
-  assert.ok(SPINNER_FRAMES.length > 0);
   assert.equal(spinnerFrame(0), SPINNER_FRAMES[0]);
   assert.equal(spinnerFrame(SPINNER_FRAMES.length), SPINNER_FRAMES[0]);
   assert.equal(spinnerFrame(-1), SPINNER_FRAMES[SPINNER_FRAMES.length - 1]);

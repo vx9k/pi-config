@@ -71,22 +71,22 @@ function integer(value: unknown, fallback: number, min: number, max: number): nu
 
 export function parsePrettyConfig(raw: unknown): PrettyConfig {
   const root = asRecord(raw);
-  const sp = asRecord(root.sidePanel);
+  const sp = asRecord(root["sidePanel"]);
   const d = DEFAULT_PRETTY_CONFIG;
   return {
-    enabled: bool(root.enabled, d.enabled),
-    shimmer: bool(root.shimmer, d.shimmer),
-    titlebarSpinner: bool(root.titlebarSpinner, d.titlebarSpinner),
-    hideFooter: bool(root.hideFooter, d.hideFooter),
-    hideWorkingRow: bool(root.hideWorkingRow, d.hideWorkingRow),
-    lockedIn: bool(root.lockedIn, d.lockedIn),
-    showRoute: bool(root.showRoute, d.showRoute),
-    phaseColors: bool(root.phaseColors, d.phaseColors),
+    enabled: bool(root["enabled"], d.enabled),
+    shimmer: bool(root["shimmer"], d.shimmer),
+    titlebarSpinner: bool(root["titlebarSpinner"], d.titlebarSpinner),
+    hideFooter: bool(root["hideFooter"], d.hideFooter),
+    hideWorkingRow: bool(root["hideWorkingRow"], d.hideWorkingRow),
+    lockedIn: bool(root["lockedIn"], d.lockedIn),
+    showRoute: bool(root["showRoute"], d.showRoute),
+    phaseColors: bool(root["phaseColors"], d.phaseColors),
     sidePanel: {
-      enabled: bool(sp.enabled, d.sidePanel.enabled),
-      width: integer(sp.width, d.sidePanel.width, 24, 200),
-      minTerminalWidth: integer(sp.minTerminalWidth, d.sidePanel.minTerminalWidth, 60, 400),
-      compactWriteEdit: bool(sp.compactWriteEdit, d.sidePanel.compactWriteEdit),
+      enabled: bool(sp["enabled"], d.sidePanel.enabled),
+      width: integer(sp["width"], d.sidePanel.width, 24, 200),
+      minTerminalWidth: integer(sp["minTerminalWidth"], d.sidePanel.minTerminalWidth, 60, 400),
+      compactWriteEdit: bool(sp["compactWriteEdit"], d.sidePanel.compactWriteEdit),
     },
   };
 }

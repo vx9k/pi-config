@@ -37,7 +37,7 @@ export function toolPhase(toolName: string): "reading" | "writing" | "tool" {
 export interface PhaseInput {
   working: boolean;
   phase: LockInPhase;
-  toolName?: string | null;
+  toolName?: string | null | undefined;
 }
 
 /** Collapse pi's stream phases + the active tool name into one display phase. */
