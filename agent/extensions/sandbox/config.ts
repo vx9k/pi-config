@@ -128,56 +128,56 @@ function domainArray(value: unknown, fallback: readonly string[]): string[] {
 
 export function parseSandboxConfig(raw: unknown): SandboxConfig {
   const root = asRecord(raw);
-  const bash = asRecord(root.bash);
-  const files = asRecord(root.files);
-  const ssh = asRecord(root.ssh);
-  const network = asRecord(root.network);
+  const bash = asRecord(root["bash"]);
+  const files = asRecord(root["files"]);
+  const ssh = asRecord(root["ssh"]);
+  const network = asRecord(root["network"]);
   const d = DEFAULT_SANDBOX_CONFIG;
-  const bwrapPath = typeof root.bwrapPath === "string" && root.bwrapPath.trim() !== "" ? root.bwrapPath.trim() : undefined;
+  const bwrapPath = typeof root["bwrapPath"] === "string" && root["bwrapPath"].trim() !== "" ? root["bwrapPath"].trim() : undefined;
   const sshKeyDir =
-    typeof ssh.keyDir === "string" && ssh.keyDir.trim() !== "" ? ssh.keyDir.trim() : d.ssh.keyDir;
+    typeof ssh["keyDir"] === "string" && ssh["keyDir"].trim() !== "" ? ssh["keyDir"].trim() : d.ssh.keyDir;
   const sshAgentSocket =
-    typeof ssh.agentSocket === "string" && ssh.agentSocket.trim() !== "" ? ssh.agentSocket.trim() : undefined;
+    typeof ssh["agentSocket"] === "string" && ssh["agentSocket"].trim() !== "" ? ssh["agentSocket"].trim() : undefined;
   const networkMode =
-    typeof network.mode === "string" && (NETWORK_MODES as readonly string[]).includes(network.mode)
-      ? (network.mode as NetworkMode)
+    typeof network["mode"] === "string" && (NETWORK_MODES as readonly string[]).includes(network["mode"])
+      ? (network["mode"] as NetworkMode)
       : d.network.mode;
   const proxyPort =
-    typeof network.proxyPort === "number" &&
-    Number.isFinite(network.proxyPort) &&
-    network.proxyPort >= 1024 &&
-    network.proxyPort <= 65535
-      ? Math.round(network.proxyPort)
+    typeof network["proxyPort"] === "number" &&
+    Number.isFinite(network["proxyPort"]) &&
+    network["proxyPort"] >= 1024 &&
+    network["proxyPort"] <= 65535
+      ? Math.round(network["proxyPort"])
       : d.network.proxyPort;
   return {
-    enabled: bool(root.enabled, d.enabled),
+    enabled: bool(root["enabled"], d.enabled),
     ...(bwrapPath ? { bwrapPath } : {}),
     bash: {
-      enabled: bool(bash.enabled, d.bash.enabled),
-      network: bool(bash.network, d.bash.network),
-      extraReadOnly: stringArray(bash.extraReadOnly, d.bash.extraReadOnly),
-      extraWritable: stringArray(bash.extraWritable, d.bash.extraWritable),
+      enabled: bool(bash["enabled"], d.bash.enabled),
+      network: bool(bash["network"], d.bash.network),
+      extraReadOnly: stringArray(bash["extraReadOnly"], d.bash.extraReadOnly),
+      extraWritable: stringArray(bash["extraWritable"], d.bash.extraWritable),
     },
     files: {
-      enabled: bool(files.enabled, d.files.enabled),
-      extraReadable: stringArray(files.extraReadable, d.files.extraReadable),
-      extraWritable: stringArray(files.extraWritable, d.files.extraWritable),
-      denyPaths: stringArray(files.denyPaths, d.files.denyPaths),
+      enabled: bool(files["enabled"], d.files.enabled),
+      extraReadable: stringArray(files["extraReadable"], d.files.extraReadable),
+      extraWritable: stringArray(files["extraWritable"], d.files.extraWritable),
+      denyPaths: stringArray(files["denyPaths"], d.files.denyPaths),
     },
     ssh: {
-      enabled: bool(ssh.enabled, d.ssh.enabled),
+      enabled: bool(ssh["enabled"], d.ssh.enabled),
       keyDir: sshKeyDir,
-      forwardAgent: bool(ssh.forwardAgent, d.ssh.forwardAgent),
+      forwardAgent: bool(ssh["forwardAgent"], d.ssh.forwardAgent),
       ...(sshAgentSocket ? { agentSocket: sshAgentSocket } : {}),
-      bypassSystemConfig: bool(ssh.bypassSystemConfig, d.ssh.bypassSystemConfig),
+      bypassSystemConfig: bool(ssh["bypassSystemConfig"], d.ssh.bypassSystemConfig),
     },
     network: {
       mode: networkMode,
-      allowDomains: domainArray(network.allowDomains, d.network.allowDomains),
-      denyDomains: domainArray(network.denyDomains, d.network.denyDomains),
+      allowDomains: domainArray(network["allowDomains"], d.network.allowDomains),
+      denyDomains: domainArray(network["denyDomains"], d.network.denyDomains),
       proxyPort,
     },
-    process: parseProcessConfig(root.process),
+    process: parseProcessConfig(root["process"]),
   };
 }
 

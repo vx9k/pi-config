@@ -144,9 +144,8 @@ export async function resolveWritableDir(rawDir: string, policy: SandboxPathPoli
   // the non-existent suffix. This catches symlink escapes in existing parents.
   let ancestor = dirname(abs);
   while (true) {
-    let stat;
     try {
-      stat = await lstat(ancestor);
+      await lstat(ancestor);
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "ENOENT") throw err;
@@ -155,7 +154,6 @@ export async function resolveWritableDir(rawDir: string, policy: SandboxPathPoli
       ancestor = parent;
       continue;
     }
-    if (!stat) throw blocked(rawDir, "write");
     let realAncestor: string;
     try {
       realAncestor = await realpath(ancestor);

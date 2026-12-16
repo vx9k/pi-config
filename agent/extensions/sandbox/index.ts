@@ -66,7 +66,7 @@ interface ExecOptions {
 }
 
 function findInPath(name: string): string | undefined {
-  const dirs = (process.env.PATH ?? "").split(":");
+  const dirs = (process.env["PATH"] ?? "").split(":");
   for (const dir of dirs) {
     if (!dir) continue;
     const candidate = join(dir, name);
@@ -141,7 +141,7 @@ function homeDir(): string {
 }
 
 function currentUser(): string {
-  return process.env.USER || userInfo().username;
+  return process.env["USER"] || userInfo().username;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -239,13 +239,14 @@ export default function (pi: ExtensionAPI) {
       timeoutSec: options.timeout ?? 0,
       signal: options.signal,
       kind: "bash",
-      onData: (chunk) => options.onData(chunk),
+      onData: (chunk) => { options.onData(chunk); },
     });
     if (options.signal?.aborted || result.aborted) {
       throw new Error("aborted");
     }
     if (result.timedOut) {
-      throw new Error(`timeout:${options.timeout}`);
+      // pi's bash tool parses "timeout:<seconds>" into its timed-out message.
+      throw new Error(`timeout:${options.timeout ?? 0}`);
     }
     if (result.error) {
       throw new Error(result.error);
@@ -355,7 +356,7 @@ export default function (pi: ExtensionAPI) {
     ...readDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      return makeReadDef(ctx?.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
+      return makeReadDef(ctx.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
     },
   });
 
@@ -385,7 +386,7 @@ export default function (pi: ExtensionAPI) {
     ...writeDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      return makeWriteDef(ctx?.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
+      return makeWriteDef(ctx.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
     },
   });
 
@@ -419,7 +420,7 @@ export default function (pi: ExtensionAPI) {
     ...editDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      return makeEditDef(ctx?.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
+      return makeEditDef(ctx.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
     },
   });
 
@@ -446,7 +447,7 @@ export default function (pi: ExtensionAPI) {
     ...lsDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      const baseCwd = ctx?.cwd || initialCwd;
+      const baseCwd = ctx.cwd || initialCwd;
       if (externalLs) {
         const external = await lsBackend(
           {
@@ -478,7 +479,7 @@ export default function (pi: ExtensionAPI) {
     ...findDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      const baseCwd = ctx?.cwd || initialCwd;
+      const baseCwd = ctx.cwd || initialCwd;
       if (externalFind) {
         const external = await findBackend(
           {
@@ -510,7 +511,7 @@ export default function (pi: ExtensionAPI) {
     ...grepDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      const baseCwd = ctx?.cwd || initialCwd;
+      const baseCwd = ctx.cwd || initialCwd;
       if (externalGrep) {
         const external = await grepBackend(
           {
@@ -548,7 +549,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     ...bashDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
-      const baseCwd = ctx?.cwd || initialCwd;
+      const baseCwd = ctx.cwd || initialCwd;
       if (!config.enabled || !config.bash.enabled) {
         return createBashToolDefinition(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
@@ -558,7 +559,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // `!` commands should use the same sandbox.
-  pi.on("user_bash", async (event, ctx) => {
+  pi.on("user_bash", async (_event, ctx) => {
     if (!config.enabled || !config.bash.enabled) return;
     await ensurePolicyFor(ctx);
     return {

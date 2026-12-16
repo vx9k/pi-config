@@ -30,20 +30,20 @@ test("buildSafeEnv drops secrets and forwards safe/pi vars", () => {
       OPENROUTER_API_KEY: "secret",
       SSH_AUTH_SOCK: "/run/user/1000/ssh.sock",
       SECRET_TOKEN: "nope",
-    } as NodeJS.ProcessEnv,
+    },
   });
   const map = Object.fromEntries(env);
-  assert.equal(map.TERM, "xterm-256color");
-  assert.equal(map.LANG, "en_US.UTF-8");
-  assert.equal(map.PI_MODEL, "model-x");
-  assert.equal(map.PI_SESSION_ID, "sess-1");
-  assert.equal(map.HOME, "/home/vx");
-  assert.equal(map.USER, "vx");
-  assert.equal(map.SHELL, "/run/current-system/sw/bin/bash");
-  assert.ok(map.PATH.includes("/nix/store/abc-rg/bin"));
-  assert.equal(map.OPENROUTER_API_KEY, undefined);
-  assert.equal(map.SSH_AUTH_SOCK, undefined);
-  assert.equal(map.SECRET_TOKEN, undefined);
+  assert.equal(map["TERM"], "xterm-256color");
+  assert.equal(map["LANG"], "en_US.UTF-8");
+  assert.equal(map["PI_MODEL"], "model-x");
+  assert.equal(map["PI_SESSION_ID"], "sess-1");
+  assert.equal(map["HOME"], "/home/vx");
+  assert.equal(map["USER"], "vx");
+  assert.equal(map["SHELL"], "/run/current-system/sw/bin/bash");
+  assert.ok(map["PATH"]?.includes("/nix/store/abc-rg/bin"));
+  assert.equal(map["OPENROUTER_API_KEY"], undefined);
+  assert.equal(map["SSH_AUTH_SOCK"], undefined);
+  assert.equal(map["SECRET_TOKEN"], undefined);
 });
 
 test("buildBashSandboxArgs hardens namespaces/mounts and network flag", () => {
@@ -60,7 +60,7 @@ test("buildBashSandboxArgs hardens namespaces/mounts and network flag", () => {
       { path: "/home/vx/project/auth.json", kind: "file" as const },
       { path: "/home/vx/project/sessions", kind: "dir" as const },
     ],
-    env: [["TERM", "xterm-256color"]] as Array<[string, string]>,
+    env: [["TERM", "xterm-256color"]] as [string, string][],
     command: "echo hi",
   };
   const args = buildBashSandboxArgs(base);

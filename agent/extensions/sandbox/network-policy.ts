@@ -177,7 +177,7 @@ function ipv4ToInt(ip: string): number {
   return n;
 }
 
-const BLOCKED_V4: ReadonlyArray<readonly [number, number]> = [
+const BLOCKED_V4: readonly (readonly [number, number])[] = [
   [0x00000000, 8],
   [0x0a000000, 8],
   [0x64400000, 10],
@@ -203,18 +203,19 @@ function ipv4Blocked(ip: string): boolean {
 function ipv6Blocked(ip: string): boolean {
   const lower = ip.toLowerCase().split("%")[0] ?? "";
   if (lower === "::" || lower === "::1") return true;
-  const mapped = lower.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-  if (mapped) return ipv4Blocked(mapped[1]!);
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(lower)?.[1];
+  if (mapped !== undefined) return ipv4Blocked(mapped);
   if (lower.startsWith("::")) return true; // IPv4-compatible/unspecified forms
   if (lower.startsWith("64:ff9b:")) {
-    const nat64Dotted = lower.match(/^64:ff9b::(\d{1,3}(?:\.\d{1,3}){3})$/);
-    if (nat64Dotted) return ipv4Blocked(nat64Dotted[1]!);
+    const nat64Dotted = /^64:ff9b::(\d{1,3}(?:\.\d{1,3}){3})$/.exec(lower)?.[1];
+    if (nat64Dotted !== undefined) return ipv4Blocked(nat64Dotted);
     const tail = (lower.startsWith("64:ff9b::") ? lower.slice(9) : lower.slice(8))
       .split(":")
       .filter(Boolean);
-    if (tail.length >= 2) {
-      const hi = parseInt(tail[tail.length - 2]!, 16);
-      const lo = parseInt(tail[tail.length - 1]!, 16);
+    const [hiText, loText] = tail.slice(-2);
+    if (hiText !== undefined && loText !== undefined) {
+      const hi = parseInt(hiText, 16);
+      const lo = parseInt(loText, 16);
       if (Number.isInteger(hi) && Number.isInteger(lo) && hi >= 0 && hi <= 0xffff && lo >= 0 && lo <= 0xffff) {
         const v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
         return ipv4Blocked(v4);

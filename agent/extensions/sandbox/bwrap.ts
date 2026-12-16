@@ -56,7 +56,7 @@ export interface SafeEnvOptions {
 }
 
 /** Return only non-secret environment values for the bash sandbox. */
-export function buildSafeEnv(options: SafeEnvOptions): Array<[string, string]> {
+export function buildSafeEnv(options: SafeEnvOptions): [string, string][] {
   const { home, user, sourceEnv } = options;
   const env = new Map<string, string>();
   for (const key of SAFE_ENV_KEYS) {
@@ -67,7 +67,7 @@ export function buildSafeEnv(options: SafeEnvOptions): Array<[string, string]> {
   env.set("USER", user);
   env.set("LOGNAME", user);
   env.set("SHELL", "/run/current-system/sw/bin/bash");
-  env.set("PATH", safePath(sourceEnv.PATH ?? "", user));
+  env.set("PATH", safePath(sourceEnv["PATH"] ?? "", user));
   env.set("TMPDIR", "/tmp");
   env.set("XDG_RUNTIME_DIR", "/tmp/pi-runtime");
   if (!env.has("TERM")) env.set("TERM", "xterm-256color");
@@ -93,7 +93,7 @@ export interface SandboxCommandArgsOptions {
   network: boolean;
   extraReadOnly: readonly string[];
   extraWritable: readonly string[];
-  fileMounts?: readonly FileMountEntry[];
+  fileMounts?: readonly FileMountEntry[] | undefined;
   masks: readonly MaskEntry[];
   env: readonly (readonly [string, string])[];
   argv: readonly string[];
