@@ -40,6 +40,7 @@ agent/extensions/
     ssh.ts              # pure SSH key/agent forwarding plan
     gh.ts               # pure host gh token discovery
     test/               # node --test suites for shared pure modules
+    package.json        # "type": "module" + test script only; no "pi" field, so never auto-loaded
   lsp/                  # sandboxed multi-language LSP tool + /lsp command
   devtools/             # sandboxed git, checks, diagnostics, review/diff tools
   settings-menu/        # immersive categorized /config TUI menu (pi-tui SettingsList)

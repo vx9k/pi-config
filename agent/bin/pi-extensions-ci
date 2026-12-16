@@ -3,11 +3,13 @@
 #
 # Covers all existing and future extensions automatically:
 #   • runs unit tests for extension directories with test/*.test.ts
-#   • checks shell scripts with bash -n
-#   • validates tracked JSON config files
+#   • checks shell scripts with bash -n (and shellcheck when installed)
+#   • checks plain .mjs/.js extension modules with node --check
+#   • validates every tracked JSON file (configs and extension manifests)
 #   • loads all extensions through `pi --mode rpc` and asserts no load errors
 #   • optionally typechecks when PI_TYPECHECK_NODE_MODULES points at a directory
-#     containing @earendil-works/pi-coding-agent, pi-tui, and typebox
+#     containing typescript, @types/node, @earendil-works/pi-coding-agent,
+#     pi-ai, pi-agent-core, pi-tui, and typebox (all at pi's version)
 #
 # Usage: agent/bin/pi-extensions-ci [--no-rpc]
 
@@ -20,7 +22,7 @@ for arg in "$@"; do
   case "$arg" in
     --no-rpc) RUN_RPC=0 ;;
     -h|--help)
-      sed -n '2,16p' "$0"
+      sed -n '2,14p' "$0"
       exit 0
       ;;
     *)
@@ -37,6 +39,11 @@ fail() { printf '  FAIL %s\n' "$*"; failures=$((failures + 1)); }
 section() { printf '\n== %s ==\n' "$*"; }
 
 cd "$REPO_DIR" || exit 1
+
+# Private scratch dir: never fixed names in a shared /tmp (concurrent runs
+# would clobber each other, and a pre-created symlink could redirect writes).
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pi-ext-ci.XXXXXX")" || exit 1
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 section "extension unit tests"
 shopt -s nullglob
@@ -66,36 +73,54 @@ done
 section "shell scripts"
 for script in "$REPO_DIR"/agent/bin/*; do
   [[ -f "$script" ]] || continue
+  [[ "$script" =~ \.(ts|js|mjs)$ ]] && continue
   base="$(basename "$script")"
   checks=$((checks + 1))
-  if [[ "$script" == *.sh || ! "$script" =~ \.(ts|js|mjs)$ ]]; then
-    if bash -n "$script" 2>/tmp/pi-ext-ci-bash.err; then
-      ok "$base: syntax"
+  if bash -n "$script" 2>"$WORK_DIR/bash.err"; then
+    ok "$base: syntax"
+  else
+    fail "$base: $(cat "$WORK_DIR/bash.err")"
+  fi
+  if command -v shellcheck >/dev/null 2>&1; then
+    checks=$((checks + 1))
+    if shellcheck -x -S warning "$script" >"$WORK_DIR/shellcheck.out" 2>&1; then
+      ok "$base: shellcheck"
     else
-      fail "$base: $(cat /tmp/pi-ext-ci-bash.err)"
+      fail "$base: shellcheck"
+      head -40 "$WORK_DIR/shellcheck.out" | sed 's/^/       /'
     fi
   fi
 done
-rm -f /tmp/pi-ext-ci-bash.err
+
+section "plain JS modules"
+for mod in "$EXT_DIR"/*/*.mjs "$EXT_DIR"/*/*.js; do
+  [[ -f "$mod" ]] || continue
+  checks=$((checks + 1))
+  if node --check "$mod" 2>"$WORK_DIR/node.err"; then
+    ok "${mod#"$EXT_DIR"/}: syntax"
+  else
+    fail "${mod#"$EXT_DIR"/}: $(head -5 "$WORK_DIR/node.err")"
+  fi
+done
 
 section "json config"
-for cfg in \
-  "$REPO_DIR"/agent/settings.json \
-  "$REPO_DIR"/agent/context-manager.json \
-  "$REPO_DIR"/agent/openrouter.json \
-  "$REPO_DIR"/agent/tools.json \
-  "$REPO_DIR"/agent/pretty.json \
-  "$REPO_DIR"/agent/sandbox.json \
-  "$REPO_DIR"/agent/lsp.json \
-  "$REPO_DIR"/agent/devtools.json \
-  "$REPO_DIR"/agent/mcp.json; do
+# Every tracked JSON file (configs and extension manifests), so new ones are
+# covered automatically. Only tracked files: never read ignored secrets such
+# as auth.json or models-store.json.
+if git -C "$REPO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  # Default pathspec '*' also matches '/', so this covers nested manifests.
+  mapfile -t json_files < <(git -C "$REPO_DIR" ls-files -- 'agent/*.json')
+  json_files=("${json_files[@]/#/$REPO_DIR/}")
+else
+  json_files=("$REPO_DIR"/agent/{settings,context-manager,openrouter,tools,pretty,sandbox,lsp,devtools,mcp}.json "$EXT_DIR"/*/package.json)
+fi
+for cfg in "${json_files[@]}"; do
   [[ -f "$cfg" ]] || continue
   checks=$((checks + 1))
-  base="$(basename "$cfg")"
   if node -e "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$cfg" 2>/dev/null; then
-    ok "$base: valid JSON"
+    ok "${cfg#"$REPO_DIR"/agent/}: valid JSON"
   else
-    fail "$base: invalid JSON"
+    fail "${cfg#"$REPO_DIR"/agent/}: invalid JSON"
   fi
 done
 
@@ -120,6 +145,15 @@ fi
 section "typecheck (optional)"
 if [[ -n "${PI_TYPECHECK_NODE_MODULES:-}" && -x "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" ]]; then
   checks=$((checks + 1))
+  # tsc resolves bare imports (`@earendil-works/*`, `typebox`) from each
+  # file's ancestor node_modules, which this repo deliberately lacks. Compile
+  # through a scratch root holding a node_modules symlink plus a symlink to
+  # agent/, and keep the symlinked paths (--preserveSymlinks) so resolution
+  # walks up into the scratch root rather than the real repo.
+  ts_root="$WORK_DIR/tsroot"
+  mkdir -p "$ts_root"
+  ln -s "$(cd "$PI_TYPECHECK_NODE_MODULES" && pwd)" "$ts_root/node_modules"
+  ln -s "$REPO_DIR/agent" "$ts_root/agent"
   files=()
   # All extension sources, tests, shared modules, and root-level files (e.g. guard.ts).
   for f in "$EXT_DIR"/*.ts "$EXT_DIR"/*/*.ts "$EXT_DIR"/*/test/*.ts; do
@@ -128,15 +162,17 @@ if [[ -n "${PI_TYPECHECK_NODE_MODULES:-}" && -x "${PI_TYPECHECK_NODE_MODULES}/.b
   if (( ${#files[@]} > 0 )); then
     mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
   fi
-  if "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" --noEmit --strict --skipLibCheck --target ES2022 \
-      --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions \
-      --erasableSyntaxOnly "${files[@]}" 2>/tmp/pi-ext-ci-tsc.err; then
+  types_opt=()
+  [[ -d "$PI_TYPECHECK_NODE_MODULES/@types/node" ]] && types_opt=(--types node)
+  # tsc prints diagnostics on stdout, so capture both streams.
+  if (cd "$ts_root" && "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" --noEmit --strict --skipLibCheck \
+      --target ES2022 --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions \
+      --erasableSyntaxOnly --preserveSymlinks "${types_opt[@]}" "${files[@]}") >"$WORK_DIR/tsc.out" 2>&1; then
     ok "tsc passed for ${#files[@]} file(s)"
   else
     fail "tsc failed"
-    tail -40 /tmp/pi-ext-ci-tsc.err | sed 's/^/       /'
+    tail -40 "$WORK_DIR/tsc.out" | sed 's/^/       /'
   fi
-  rm -f /tmp/pi-ext-ci-tsc.err
 else
   echo "  skipped (set PI_TYPECHECK_NODE_MODULES=/path/to/node_modules)"
 fi

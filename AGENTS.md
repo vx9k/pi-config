@@ -94,9 +94,11 @@ Layout:
   `agent/mcp.json`; OAuth tokens/logs ignored (`agent/mcp-auth.json`,
   `agent/mcp.log*`).
 - `agent/bin/pi-extensions-ci` — auto-discovers and validates **all** current
-  and future extensions: runs test/*.test.ts, checks bin scripts, validates JSON
-  configs, loads all extensions via RPC, optional typecheck when
-  `PI_TYPECHECK_NODE_MODULES` is set.
+  and future extensions: runs test/*.test.ts, checks bin scripts (`bash -n`,
+  plus shellcheck when on PATH), `node --check`s `.mjs` modules, validates
+  every tracked JSON file, loads all extensions via RPC, optional strict
+  typecheck when `PI_TYPECHECK_NODE_MODULES` is set (compiled through a
+  scratch root with a `node_modules` symlink, since the repo has none).
 - `agent/bin/pi-sandbox` — bubblewrap wrapper that runs all of pi (tools and
   extensions) inside a filesystem sandbox. Root is read-only, `$HOME` is a
   private tmpfs, workspace + `~/.pi` are rw. Keep its bind paths in sync if
@@ -294,7 +296,10 @@ into docs or tests.
 - If the workspace is `$HOME` or `/`, the script refuses rather than exposing
   the whole home directory. Use `PI_SANDBOX_WORKSPACE` or `cd` into a project.
 - Extra mounts: `PI_SANDBOX_RO` / `PI_SANDBOX_RW` (colon-separated, `~` expands);
-  extra env forwarding: `PI_SANDBOX_ENV` (colon-separated variable names).
+  extra env forwarding: `PI_SANDBOX_ENV` (colon-separated variable names). Any
+  read-write mount (including `PI_SANDBOX_RW`, `PI_CODING_AGENT_DIR`, and
+  `pi-mcp-sandbox --rw`/`MCP_SANDBOX_RW`) that resolves to `/` or `$HOME` is
+  refused the same way as the workspace.
 - `~/.pi` (including auth files) is mounted rw because pi itself needs it; this
   is a documented limitation vs. managed sandboxes that proxy credentials.
 
@@ -305,10 +310,21 @@ into docs or tests.
 cd ~/.pi
 agent/bin/pi-extensions-ci
 
-# strict typecheck without committing node_modules (node_modules is ignored)
-# point PI_TYPECHECK_NODE_MODULES at a directory with pi types, e.g.
-# PI_TYPECHECK_NODE_MODULES=/path/to/node_modules agent/bin/pi-extensions-ci
+# strict typecheck without touching the repo: install pi's published types
+# (pinned to the running pi version) plus TypeScript into a scratch dir
+d=$(mktemp -d) && (cd "$d" && npm init -y >/dev/null && npm i --ignore-scripts \
+  typescript@5 @types/node @earendil-works/pi-coding-agent@1.10.0 \
+  @earendil-works/pi-ai@1.10.0 @earendil-works/pi-agent-core@1.10.0 \
+  @earendil-works/pi-tui@1.10.0 typebox)
+PI_TYPECHECK_NODE_MODULES="$d/node_modules" agent/bin/pi-extensions-ci
 ```
+
+The typecheck uses `--strict`. Some modules are also written to pass
+`--noUncheckedIndexedAccess --exactOptionalPropertyTypes` (hence `arr[0]!` and
+`...(x !== undefined ? { x } : {})`); keep those idioms rather than "fixing"
+them away, even though plain `--strict` reports the assertions as redundant.
+`StringEnum` (pi-schema) inside a typebox `Type.Object` widens to `unknown` in
+`Static<>`; narrow the param once at the top of `execute`.
 
 Smoke-test extension loading/commands without a model call:
 
