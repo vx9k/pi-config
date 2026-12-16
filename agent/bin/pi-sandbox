@@ -108,6 +108,7 @@ add_unique() {
 
 expand_tilde() {
   local p="$1"
+  # shellcheck disable=SC2088 # deliberately matching a literal "~" / "~/" prefix
   if [[ "$p" == "~" ]]; then
     p="$HOME_REAL"
   elif [[ "$p" == "~/"* ]]; then
@@ -129,7 +130,15 @@ add_rw() {
   raw="$(expand_tilde "$1")"
   [[ -n "$raw" ]] || return 0
   [[ -e "$raw" ]] || return 0
-  add_unique RW_BINDS "$(realpath -e "$raw")"
+  local real
+  real="$(realpath -e "$raw")"
+  # Same rule as the workspace: a writable / or $HOME would undo the private
+  # tmpfs home and expose every host credential.
+  if [[ "$real" == "/" || "$real" == "$HOME_REAL" ]]; then
+    echo "pi-sandbox: refusing to mount $real read-write (from '$1')." >&2
+    exit 2
+  fi
+  add_unique RW_BINDS "$real"
 }
 
 # Default read-only convenience paths, if present.

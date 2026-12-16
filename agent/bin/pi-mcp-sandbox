@@ -183,6 +183,7 @@ fi
 
 expand_tilde() {
   local p="$1"
+  # shellcheck disable=SC2088 # deliberately matching a literal "~" / "~/" prefix
   if [[ "$p" == "~" ]]; then
     p="$HOME_REAL"
   elif [[ "$p" == "~/"* ]]; then
@@ -225,7 +226,14 @@ for raw in "${RW_RAW[@]:-}"; do
   [[ -n "$raw" ]] || continue
   p="$(expand_tilde "$raw")"
   [[ -e "$p" ]] || continue
-  add_unique RW_BINDS "$(realpath -e "$p")"
+  real="$(realpath -e "$p")"
+  # Same rule as the workspace: a writable / or $HOME would undo the private
+  # tmpfs home and expose every host credential.
+  if [[ "$real" == "/" || "$real" == "$HOME_REAL" ]]; then
+    echo "pi-mcp-sandbox: refusing to mount $real read-write (from '$raw')." >&2
+    exit 2
+  fi
+  add_unique RW_BINDS "$real"
 done
 if (( ${#RO_BINDS[@]} > 0 && ${#RW_BINDS[@]} > 0 )); then
   declare -a FILTERED_RO=()
