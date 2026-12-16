@@ -1,0 +1,19 @@
+{
+  "name": "pi-extensions-ci-toolchain",
+  "private": true,
+  "description": "Pinned typecheck/lint toolchain for agent/bin/pi-extensions-ci. Installed by the CI into agent/.cache/pi-extensions-ci (gitignored); never installed into the repo. Keep @earendil-works/* at the running pi version.",
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "typebox": "1.4.9",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

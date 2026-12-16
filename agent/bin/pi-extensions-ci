@@ -7,22 +7,32 @@
 #   • checks plain .mjs/.js extension modules with node --check
 #   • validates every tracked JSON file (configs and extension manifests)
 #   • loads all extensions through `pi --mode rpc` and asserts no load errors
-#   • optionally typechecks when PI_TYPECHECK_NODE_MODULES points at a directory
-#     containing typescript, @types/node, @earendil-works/pi-coding-agent,
-#     pi-ai, pi-agent-core, pi-tui, and typebox (all at pi's version)
+#   • typechecks with the repo tsconfig.json (maximal strictness) and lints with
+#     eslint.config.mjs (typescript-eslint strictTypeChecked + stylistic), using
+#     the toolchain pinned in agent/ci/package.json. It is installed on demand
+#     (npm ci) into agent/.cache/pi-extensions-ci and reinstalled whenever the
+#     lockfile changes; the pinned @earendil-works/* version must equal
+#     `pi --version`.
 #
-# Usage: agent/bin/pi-extensions-ci [--no-rpc]
+# Usage: agent/bin/pi-extensions-ci [--no-rpc] [--offline] [--no-static]
+#   --no-rpc     skip the pi RPC load check
+#   --offline    never run npm; use the cached toolchain or fail
+#   --no-static  skip typecheck + lint (reported as SKIPPED; not for commits)
 
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 EXT_DIR="$REPO_DIR/agent/extensions"
 RUN_RPC=1
+RUN_STATIC=1
+OFFLINE=0
 for arg in "$@"; do
   case "$arg" in
     --no-rpc) RUN_RPC=0 ;;
+    --no-static) RUN_STATIC=0 ;;
+    --offline) OFFLINE=1 ;;
     -h|--help)
-      sed -n '2,14p' "$0"
+      sed -n '2,21p' "$0"
       exit 0
       ;;
     *)
@@ -142,39 +152,92 @@ else
   echo "  skipped (--no-rpc)"
 fi
 
-section "typecheck (optional)"
-if [[ -n "${PI_TYPECHECK_NODE_MODULES:-}" && -x "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" ]]; then
-  checks=$((checks + 1))
-  # tsc resolves bare imports (`@earendil-works/*`, `typebox`) from each
-  # file's ancestor node_modules, which this repo deliberately lacks. Compile
-  # through a scratch root holding a node_modules symlink plus a symlink to
-  # agent/, and keep the symlinked paths (--preserveSymlinks) so resolution
-  # walks up into the scratch root rather than the real repo.
-  ts_root="$WORK_DIR/tsroot"
-  mkdir -p "$ts_root"
-  ln -s "$(cd "$PI_TYPECHECK_NODE_MODULES" && pwd)" "$ts_root/node_modules"
-  ln -s "$REPO_DIR/agent" "$ts_root/agent"
-  files=()
-  # All extension sources, tests, shared modules, and root-level files (e.g. guard.ts).
-  for f in "$EXT_DIR"/*.ts "$EXT_DIR"/*/*.ts "$EXT_DIR"/*/test/*.ts; do
-    [[ -f "$f" ]] && files+=("${f#"$REPO_DIR"/}")
-  done
-  if (( ${#files[@]} > 0 )); then
-    mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
+# --- static analysis: pinned toolchain, repo tsconfig + eslint config --------
+CI_PKG_DIR="$REPO_DIR/agent/ci"
+TOOLCHAIN_DIR="$REPO_DIR/agent/.cache/pi-extensions-ci"
+TOOLCHAIN_BIN="$TOOLCHAIN_DIR/node_modules/.bin"
+
+# Install (or reuse) the pinned toolchain. Prints the reason on failure.
+ensure_toolchain() {
+  local stamp want
+  want="$(cat "$CI_PKG_DIR/package.json" "$CI_PKG_DIR/package-lock.json" | sha256sum | cut -d' ' -f1)"
+  stamp="$TOOLCHAIN_DIR/.lock-sha256"
+  if [[ -x "$TOOLCHAIN_BIN/tsc" && -x "$TOOLCHAIN_BIN/eslint" && -f "$stamp" && "$(cat "$stamp")" == "$want" ]]; then
+    return 0
   fi
-  types_opt=()
-  [[ -d "$PI_TYPECHECK_NODE_MODULES/@types/node" ]] && types_opt=(--types node)
-  # tsc prints diagnostics on stdout, so capture both streams.
-  if (cd "$ts_root" && "${PI_TYPECHECK_NODE_MODULES}/.bin/tsc" --noEmit --strict --skipLibCheck \
-      --target ES2022 --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions \
-      --erasableSyntaxOnly --preserveSymlinks "${types_opt[@]}" "${files[@]}") >"$WORK_DIR/tsc.out" 2>&1; then
-    ok "tsc passed for ${#files[@]} file(s)"
+  if (( OFFLINE )); then
+    echo "toolchain missing or stale and --offline was given; run once without --offline"
+    return 1
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "npm not found on PATH (needed once to install agent/ci/package.json)"
+    return 1
+  fi
+  mkdir -p "$TOOLCHAIN_DIR" || return 1
+  cp "$CI_PKG_DIR/package.json" "$CI_PKG_DIR/package-lock.json" "$TOOLCHAIN_DIR/" || return 1
+  # --ignore-scripts: never run install hooks from the toolchain's dependencies.
+  if ! (cd "$TOOLCHAIN_DIR" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error) >"$WORK_DIR/npm.out" 2>&1; then
+    echo "npm ci failed:"
+    tail -20 "$WORK_DIR/npm.out"
+    return 1
+  fi
+  printf '%s\n' "$want" >"$stamp"
+}
+
+# Scratch root: tsc/eslint resolve bare imports from ancestor node_modules,
+# which this repo deliberately lacks. Symlink node_modules and agent/ side by
+# side and copy the configs in; preserveSymlinks (tsconfig) keeps resolution
+# inside the scratch root.
+make_static_root() {
+  local root="$WORK_DIR/static-root"
+  mkdir -p "$root"
+  ln -s "$TOOLCHAIN_DIR/node_modules" "$root/node_modules"
+  ln -s "$REPO_DIR/agent" "$root/agent"
+  cp "$REPO_DIR/tsconfig.json" "$REPO_DIR/eslint.config.mjs" "$root/"
+  printf '%s\n' "$root"
+}
+
+section "static analysis (typecheck + lint)"
+if (( RUN_STATIC )); then
+  checks=$((checks + 1))
+  if toolchain_err="$(ensure_toolchain)"; then
+    ok "toolchain: agent/ci/package.json ($("$TOOLCHAIN_BIN/tsc" --version), eslint $("$TOOLCHAIN_BIN/eslint" --version))"
+
+    # The types must describe the pi that actually runs the extensions.
+    checks=$((checks + 1))
+    pinned="$(node -e 'const p=require(process.argv[1]);process.stdout.write(p.devDependencies["@earendil-works/pi-coding-agent"]??"")' "$CI_PKG_DIR/package.json")"
+    running="$(pi --version 2>/dev/null | tr -d '[:space:]' || true)"
+    if [[ -z "$running" ]]; then
+      fail "pi --version failed; cannot confirm the pinned types match the running pi ($pinned)"
+    elif [[ "$running" != "$pinned" ]]; then
+      fail "pi is $running but agent/ci/package.json pins @earendil-works/* at $pinned: bump the four pins, run 'npm install --package-lock-only --ignore-scripts' in agent/ci, then fix any new type errors"
+    else
+      ok "pinned pi types match running pi ($running)"
+    fi
+
+    static_root="$(make_static_root)"
+    checks=$((checks + 1))
+    # tsc prints diagnostics on stdout, so capture both streams.
+    if (cd "$static_root" && "$TOOLCHAIN_BIN/tsc" -p tsconfig.json) >"$WORK_DIR/tsc.out" 2>&1; then
+      count="$(cd "$static_root" && "$TOOLCHAIN_BIN/tsc" -p tsconfig.json --listFilesOnly 2>/dev/null | grep -c '/agent/extensions/' || true)"
+      ok "tsc (tsconfig.json, maximal strictness): ${count:-?} file(s), 0 errors"
+    else
+      fail "tsc: $(grep -c 'error TS' "$WORK_DIR/tsc.out") error(s)"
+      head -60 "$WORK_DIR/tsc.out" | sed 's/^/       /'
+    fi
+
+    checks=$((checks + 1))
+    if (cd "$static_root" && "$TOOLCHAIN_BIN/eslint" --max-warnings 0 'agent/extensions/**/*.ts' 'agent/extensions/**/*.mjs') >"$WORK_DIR/eslint.out" 2>&1; then
+      ok "eslint (eslint.config.mjs): 0 problems"
+    else
+      fail "eslint: $(grep -Eo '[0-9]+ problems?' "$WORK_DIR/eslint.out" | tail -1)"
+      head -80 "$WORK_DIR/eslint.out" | sed "s|$static_root/||; s/^/       /"
+    fi
   else
-    fail "tsc failed"
-    tail -40 "$WORK_DIR/tsc.out" | sed 's/^/       /'
+    fail "toolchain unavailable: $toolchain_err"
   fi
 else
-  echo "  skipped (set PI_TYPECHECK_NODE_MODULES=/path/to/node_modules)"
+  echo "  SKIPPED (--no-static): typecheck and lint did not run"
 fi
 
 printf '\n== summary ==\n%d check(s), %d failure(s)\n' "$checks" "$failures"

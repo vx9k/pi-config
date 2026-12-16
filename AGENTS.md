@@ -96,9 +96,10 @@ Layout:
 - `agent/bin/pi-extensions-ci` — auto-discovers and validates **all** current
   and future extensions: runs test/*.test.ts, checks bin scripts (`bash -n`,
   plus shellcheck when on PATH), `node --check`s `.mjs` modules, validates
-  every tracked JSON file, loads all extensions via RPC, optional strict
-  typecheck when `PI_TYPECHECK_NODE_MODULES` is set (compiled through a
-  scratch root with a `node_modules` symlink, since the repo has none).
+  every tracked JSON file, loads all extensions via RPC, then typechecks
+  (`tsconfig.json`) and lints (`eslint.config.mjs`) with the pinned
+  toolchain from `agent/ci/`, auto-installed into ignored
+  `agent/.cache/pi-extensions-ci/`. See "Validation workflow".
 - `agent/bin/pi-sandbox` — bubblewrap wrapper that runs all of pi (tools and
   extensions) inside a filesystem sandbox. Root is read-only, `$HOME` is a
   private tmpfs, workspace + `~/.pi` are rw. Keep its bind paths in sync if
@@ -308,23 +309,72 @@ into docs or tests.
 ```bash
 # validate every current and future extension automatically
 cd ~/.pi
-agent/bin/pi-extensions-ci
-
-# strict typecheck without touching the repo: install pi's published types
-# (pinned to the running pi version) plus TypeScript into a scratch dir
-d=$(mktemp -d) && (cd "$d" && npm init -y >/dev/null && npm i --ignore-scripts \
-  typescript@5 @types/node @earendil-works/pi-coding-agent@1.10.0 \
-  @earendil-works/pi-ai@1.10.0 @earendil-works/pi-agent-core@1.10.0 \
-  @earendil-works/pi-tui@1.10.0 typebox)
-PI_TYPECHECK_NODE_MODULES="$d/node_modules" agent/bin/pi-extensions-ci
+agent/bin/pi-extensions-ci            # tests, scripts, JSON, RPC load, tsc, eslint
+agent/bin/pi-extensions-ci --offline  # same, but never runs npm (cached toolchain)
 ```
 
-The typecheck uses `--strict`. Some modules are also written to pass
-`--noUncheckedIndexedAccess --exactOptionalPropertyTypes` (hence `arr[0]!` and
-`...(x !== undefined ? { x } : {})`); keep those idioms rather than "fixing"
-them away, even though plain `--strict` reports the assertions as redundant.
-`StringEnum` (pi-schema) inside a typebox `Type.Object` widens to `unknown` in
-`Static<>`; narrow the param once at the top of `execute`.
+The CI must end with `0 failure(s)` before any commit. `--no-static` exists for
+quick test-only loops and prints `SKIPPED`; never commit on a skipped run.
+
+### Static analysis: maximal on purpose
+
+This repo is maintained by coding agents, so the compiler and linter are the
+cheapest feedback loop available: a precise error at the exact line beats a
+runtime surprise or a long fix/retry loop. Both are therefore set to their
+strictest form. **Fix the code, never relax a flag or rule** to make an error go
+away.
+
+- `tsconfig.json` (repo root) is the single source of truth: `strict` plus
+  `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
+  `noPropertyAccessFromIndexSignature`, `noImplicitOverride`,
+  `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnused*`,
+  `verbatimModuleSyntax`, `erasableSyntaxOnly`, … (`skipLibCheck` only because
+  pi's own published `.d.ts` fail lib checking).
+- `eslint.config.mjs` (repo root): `eslint:recommended` +
+  typescript-eslint `strictTypeChecked` + `stylisticTypeChecked` + eslint-comments.
+  Unused or undescribed disables are errors. The only allowed escape is
+  `// eslint-disable-next-line <rule> -- <reason>` for a genuinely intentional
+  pattern (e.g. the ANSI `\x1b` regex in `devtools/parsers.ts`).
+- Toolchain: `agent/ci/package.json` + lockfile pin TypeScript, ESLint,
+  `@types/node`, typebox and `@earendil-works/*` **at the running pi version**.
+  The CI installs it with `npm ci --ignore-scripts` into ignored
+  `agent/.cache/pi-extensions-ci/` (reinstalled when the lockfile hash
+  changes) and fails if `pi --version` differs from the pin. After a pi
+  upgrade: bump the four `@earendil-works/*` pins, run
+  `npm install --package-lock-only --ignore-scripts` in `agent/ci`, re-run CI,
+  fix new errors.
+- The repo has no `node_modules`; tsc/eslint run from a scratch root that
+  symlinks `node_modules` and `agent/` side by side (hence `preserveSymlinks`).
+  `agent/extensions/package.json` (`"type": "module"`, no `pi` field) makes
+  top-level files like `guard.ts` ES modules for `verbatimModuleSyntax`.
+
+Idioms these settings require (keep them; don't "simplify" them away):
+
+- Index access is `T | undefined`: use `arr.at(-1)`, `for (const [i, x] of
+  arr.entries())`, `const [first] = arr; if (first) …`, `str.charAt(i)`, or
+  `?? fallback`. Non-null assertions (`!`) are lint errors. Regex groups:
+  `/re/.exec(s)?.[1]`, or a small `group(match, i)` helper returning `""`
+  (see `devtools/parsers.ts`).
+- Index-signature records (`Record<string, unknown>`, `process.env`) use
+  bracket access: `env["HOME"]`, `args["path"]`.
+- Optional properties: an *input* bag whose consumers handle `undefined`
+  declares `x?: T | undefined`; an object spread over defaults gets a
+  conditional spread `...(x !== undefined ? { x } : {})`.
+- `StringEnum` (pi-schema) inside a typebox `Type.Object` widens to `unknown` in
+  `Static<>`; narrow the param once at the top of `execute`
+  (`const action = params.action as string;`).
+- Untrusted runtime data (LSP servers, session files, model args) gets its
+  nullability in the cast (`as Foo | null`) or a runtime guard
+  (`isLspTextEdit`, `usageCostTotal`, `scalarText`) so checks stay meaningful.
+- `a || b` on strings/booleans intentionally treats `""`/`false` as missing;
+  use `??` for nullable objects and numbers.
+- Async: no `async` without `await`. Return `Promise.resolve(x)` /
+  `Promise.reject(new Error(…))` from functions that must return a promise;
+  pi event handlers (`pi.on`) may be synchronous. Ignore a rejection with
+  `.catch(() => undefined)` and a comment.
+- Tests: `assert.equal(x?.y, v)` narrows `x` for the following lines
+  (`asserts actual is T`), and `assert.ok(x)` narrows explicitly; prefer those
+  to `!`.
 
 Smoke-test extension loading/commands without a model call:
 

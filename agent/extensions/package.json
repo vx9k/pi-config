@@ -1,0 +1,6 @@
+{
+  "name": "pi-extensions",
+  "private": true,
+  "type": "module",
+  "description": "Marks top-level extension files (e.g. guard.ts) as ES modules for TypeScript and Node. No \"pi\" field: pi discovers extensions one level below this directory."
+}

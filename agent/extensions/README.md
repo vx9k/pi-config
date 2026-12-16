@@ -8,6 +8,7 @@ All pi extensions live here as small, self-contained directories. Pi auto-discov
 
 ```text
 agent/extensions/
+  package.json          # "type": "module" for top-level files like guard.ts; no "pi" field
   guard.ts              # bash network guard (blocks direct curl/wget/etc.)
   context-manager/      # persistent memory + stale tool-result pruning
     index.ts            # extension entry point
@@ -65,6 +66,11 @@ Node 22+ (native TypeScript stripping):
 ```bash
 cd agent/extensions/context-manager && node --test test/*.test.ts
 ```
+
+The whole repo is also typechecked (`tsconfig.json`, maximal strictness) and
+linted (`eslint.config.mjs`, typescript-eslint strict + stylistic) by
+`agent/bin/pi-extensions-ci`, which installs its own pinned toolchain; see
+"Validation workflow" in `AGENTS.md` for the required idioms.
 
 ## Runtime state
 
