@@ -15,7 +15,7 @@
   "theme": "system/system",
   "outputPad": 1,
   "transport": "auto",
-  "cacheWarming": "off",
+  "cacheWarming": "idle",
   "modelThinkingLevels": {
     "openrouter/deepseek/deepseek-v4.1-flash-1214": "high",
     "openrouter/~z-ai/glm-latest": "high"

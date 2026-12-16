@@ -6,11 +6,11 @@
   "hideWorkingRow": true,
   "lockedIn": false,
   "showRoute": true,
+  "phaseColors": true,
   "sidePanel": {
     "enabled": true,
-    "width": 39,
+    "width": 64,
     "minTerminalWidth": 100,
     "compactWriteEdit": true
-  },
-  "phaseColors": true
+  }
 }
