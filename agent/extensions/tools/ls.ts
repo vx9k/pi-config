@@ -63,7 +63,7 @@ export interface LsFormatOptions {
 export function formatLs(stdout: string, opts: LsFormatOptions): string {
   const lines = stdout.replace(/\r\n?/g, "\n").split("\n");
   // eza ends long listings with a trailing empty line.
-  while (lines.length > 0 && lines[lines.length - 1]!.trim() === "") lines.pop();
+  while (lines.at(-1)?.trim() === "") lines.pop();
   const cap = Math.max(1, opts.maxEntries);
   const shown = lines.slice(0, cap);
   const hidden = lines.length - shown.length;

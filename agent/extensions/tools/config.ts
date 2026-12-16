@@ -111,36 +111,36 @@ function fuzzyEngine(value: unknown, fallback: FindToolConfig["fuzzyEngine"]): F
 
 export function parseToolsConfig(value: unknown): ToolsConfig {
   const raw = asRecord(value);
-  const grep = asRecord(raw.grep);
-  const find = asRecord(raw.find);
-  const ls = asRecord(raw.ls);
+  const grep = asRecord(raw["grep"]);
+  const find = asRecord(raw["find"]);
+  const ls = asRecord(raw["ls"]);
   const d = DEFAULT_TOOLS_CONFIG;
   return {
-    enabled: bool(raw.enabled, d.enabled),
+    enabled: bool(raw["enabled"], d.enabled),
     grep: {
-      enabled: bool(grep.enabled, d.grep.enabled),
-      implementation: implementation(grep.implementation, d.grep.implementation),
-      maxResults: int(grep.maxResults, d.grep.maxResults, 1, 10_000),
-      maxOutputKb: int(grep.maxOutputKb, d.grep.maxOutputKb, 4, 1024),
-      contextLines: int(grep.contextLines, d.grep.contextLines, 0, 10),
-      respectGitignore: bool(grep.respectGitignore, d.grep.respectGitignore),
-      timeoutSec: int(grep.timeoutSec, d.grep.timeoutSec, 5, 600),
+      enabled: bool(grep["enabled"], d.grep.enabled),
+      implementation: implementation(grep["implementation"], d.grep.implementation),
+      maxResults: int(grep["maxResults"], d.grep.maxResults, 1, 10_000),
+      maxOutputKb: int(grep["maxOutputKb"], d.grep.maxOutputKb, 4, 1024),
+      contextLines: int(grep["contextLines"], d.grep.contextLines, 0, 10),
+      respectGitignore: bool(grep["respectGitignore"], d.grep.respectGitignore),
+      timeoutSec: int(grep["timeoutSec"], d.grep.timeoutSec, 5, 600),
     },
     ls: {
-      enabled: bool(ls.enabled, d.ls.enabled),
-      implementation: implementation(ls.implementation, d.ls.implementation),
-      maxEntries: int(ls.maxEntries, d.ls.maxEntries, 1, 10_000),
-      treeLevel: int(ls.treeLevel, d.ls.treeLevel, 1, 10),
-      respectGitignore: bool(ls.respectGitignore, d.ls.respectGitignore),
-      timeoutSec: int(ls.timeoutSec, d.ls.timeoutSec, 5, 600),
+      enabled: bool(ls["enabled"], d.ls.enabled),
+      implementation: implementation(ls["implementation"], d.ls.implementation),
+      maxEntries: int(ls["maxEntries"], d.ls.maxEntries, 1, 10_000),
+      treeLevel: int(ls["treeLevel"], d.ls.treeLevel, 1, 10),
+      respectGitignore: bool(ls["respectGitignore"], d.ls.respectGitignore),
+      timeoutSec: int(ls["timeoutSec"], d.ls.timeoutSec, 5, 600),
     },
     find: {
-      enabled: bool(find.enabled, d.find.enabled),
-      implementation: implementation(find.implementation, d.find.implementation),
-      maxResults: int(find.maxResults, d.find.maxResults, 1, 10_000),
-      fuzzyEngine: fuzzyEngine(find.fuzzyEngine, d.find.fuzzyEngine),
-      respectGitignore: bool(find.respectGitignore, d.find.respectGitignore),
-      timeoutSec: int(find.timeoutSec, d.find.timeoutSec, 5, 600),
+      enabled: bool(find["enabled"], d.find.enabled),
+      implementation: implementation(find["implementation"], d.find.implementation),
+      maxResults: int(find["maxResults"], d.find.maxResults, 1, 10_000),
+      fuzzyEngine: fuzzyEngine(find["fuzzyEngine"], d.find.fuzzyEngine),
+      respectGitignore: bool(find["respectGitignore"], d.find.respectGitignore),
+      timeoutSec: int(find["timeoutSec"], d.find.timeoutSec, 5, 600),
     },
   };
 }

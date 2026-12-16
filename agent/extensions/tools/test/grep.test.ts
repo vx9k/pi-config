@@ -133,10 +133,10 @@ test("parseGrepJson: matches, context, multiline text, files and counts", () => 
     text: "const foo = 1;",
     context: false,
   });
-  assert.equal(parsed.hits[1]!.context, true);
-  assert.equal(parsed.hits[1]!.column, 0);
+  assert.equal(parsed.hits[1]?.context, true);
+  assert.equal(parsed.hits[1].column, 0);
   // Trailing newline stripped, inner newlines kept.
-  assert.equal(parsed.hits[2]!.text, "  multiline(\n  foo\n);");
+  assert.equal(parsed.hits[2]?.text, "  multiline(\n  foo\n);");
 });
 
 test("parseGrepJson: non-UTF8 bytes, malformed lines and empty input", () => {
@@ -152,9 +152,9 @@ test("parseGrepJson: non-UTF8 bytes, malformed lines and empty input", () => {
     }),
   ].join("\n");
   const parsed = parseGrepJson(withBytes);
-  assert.equal(parsed.hits[0]!.path, "/work/repo/bin.txt");
-  assert.equal(parsed.hits[0]!.text, "café");
-  assert.equal(parsed.hits[0]!.column, 0);
+  assert.equal(parsed.hits[0]?.path, "/work/repo/bin.txt");
+  assert.equal(parsed.hits[0].text, "café");
+  assert.equal(parsed.hits[0].column, 0);
 
   // Garbage and unknown event types are skipped without losing the rest.
   const mixed = `not json\n${JSON.stringify({ type: "match", data: {} })}\n{"type":"match"}\n`;

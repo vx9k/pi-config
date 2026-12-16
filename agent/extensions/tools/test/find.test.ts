@@ -31,14 +31,13 @@ test("buildFindArgs: glob, type, extension, depth, size, mtime, excludes", () =>
     },
     opts,
   );
-  for (const pair of [
+  for (const [flag, value] of [
     ["--type", "file"],
     ["--max-depth", "4"],
     ["--size", "+1M"],
     ["--changed-within", "2d"],
-  ]) {
-    const [flag, value] = pair;
-    const index = args.indexOf(flag!);
+  ] as const) {
+    const index = args.indexOf(flag);
     assert.ok(index >= 0, flag);
     assert.equal(args[index + 1], value, `${flag} ${value}`);
   }

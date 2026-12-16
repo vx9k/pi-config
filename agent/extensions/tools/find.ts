@@ -90,7 +90,7 @@ export function fuzzyScore(query: string, item: string): number {
   for (let i = 0; i < haystack.length && queryIndex < needle.length; i++) {
     if (haystack[i] !== needle[queryIndex]) continue;
     let bonus = 1;
-    const previous = i === 0 ? "" : haystack[i - 1]!;
+    const previous = haystack.charAt(i - 1); // "" when i === 0
     if (isBoundary(previous)) bonus += 8;
     if (item[i] === query[queryIndex]) bonus += 1;
     if (previousIndex >= 0 && i === previousIndex + 1) bonus += 4;
@@ -106,7 +106,7 @@ export function fuzzyScore(query: string, item: string): number {
 /** Rank candidates by fuzzy score, filtering out non-matches. */
 export function fuzzyRank(items: string[], query: string, limit: number): string[] {
   if (query.trim().length === 0) return items.slice(0, limit);
-  const scored: Array<{ item: string; score: number }> = [];
+  const scored: { item: string; score: number }[] = [];
   for (const item of items) {
     const score = fuzzyScore(query, item);
     if (score >= 0) scored.push({ item, score });

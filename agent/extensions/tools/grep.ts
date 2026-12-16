@@ -7,7 +7,7 @@ export type GrepCaseMode = "smart" | "sensitive" | "insensitive";
 export interface GrepParams {
   pattern: string;
   /** Search root; relative to the tool cwd or absolute. */
-  path?: string;
+  path?: string | undefined;
   /** Single glob filter (built-in compatible). */
   glob?: string;
   /** Several glob filters. */
@@ -110,17 +110,17 @@ export interface GrepParseResult {
   /** Unique paths with at least one match, in first-seen order. */
   files: string[];
   /** Match counts per path, in first-seen order. */
-  counts: Array<{ path: string; count: number }>;
+  counts: { path: string; count: number }[];
   matchCount: number;
 }
 
 function decodeField(field: unknown): string {
   if (field === null || typeof field !== "object") return "";
   const record = field as Record<string, unknown>;
-  if (typeof record.text === "string") return record.text;
-  if (typeof record.bytes === "string") {
+  if (typeof record["text"] === "string") return record["text"];
+  if (typeof record["bytes"] === "string") {
     try {
-      return Buffer.from(record.bytes, "base64").toString("utf8");
+      return Buffer.from(record["bytes"], "base64").toString("utf8");
     } catch {
       return "";
     }
@@ -144,23 +144,23 @@ export function parseGrepJson(stdout: string): GrepParseResult {
 
   for (const raw of stdout.split("\n")) {
     const line = raw.trim();
-    if (line.length === 0 || line[0] !== "{") continue;
+    if (line.length === 0 || !line.startsWith("{")) continue;
     let event: Record<string, unknown>;
     try {
       event = JSON.parse(line) as Record<string, unknown>;
     } catch {
       continue;
     }
-    const type = event.type;
+    const type = event["type"];
     if (type !== "match" && type !== "context") continue;
-    const data = (event.data ?? {}) as Record<string, unknown>;
-    const path = decodeField(data.path);
+    const data = (event["data"] ?? {}) as Record<string, unknown>;
+    const path = decodeField(data["path"]);
     if (!path) continue;
-    const text = stripTrailingNewline(decodeField(data.lines));
-    const lineNumber = typeof data.line_number === "number" ? data.line_number : 0;
-    const submatches = Array.isArray(data.submatches) ? data.submatches : [];
+    const text = stripTrailingNewline(decodeField(data["lines"]));
+    const lineNumber = typeof data["line_number"] === "number" ? data["line_number"] : 0;
+    const submatches = Array.isArray(data["submatches"]) ? data["submatches"] : [];
     const first = (submatches[0] ?? {}) as Record<string, unknown>;
-    const column = type === "match" && typeof first.start === "number" ? first.start + 1 : 0;
+    const column = type === "match" && typeof first["start"] === "number" ? first["start"] + 1 : 0;
 
     hits.push({ path, line: lineNumber, column, text, context: type === "context" });
     if (type === "match") {
@@ -193,7 +193,7 @@ export function parseGrepPlain(stdout: string, mode: GrepOutputMode): GrepParseR
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
   if (mode === "count") {
-    const counts: Array<{ path: string; count: number }> = [];
+    const counts: { path: string; count: number }[] = [];
     for (const line of lines) {
       const separator = line.lastIndexOf(":");
       if (separator <= 0) continue;
@@ -260,8 +260,8 @@ export function formatGrep(result: GrepParseResult, opts: GrepFormatOptions): st
   // Keep whole file groups: cut on a match boundary, never mid-group.
   let matchedShown = 0;
   let lastHitIndex = -1;
-  for (let i = 0; i < result.hits.length; i++) {
-    if (!result.hits[i]!.context) {
+  for (const [i, hit] of result.hits.entries()) {
+    if (!hit.context) {
       if (matchedShown >= cap) break;
       matchedShown++;
       lastHitIndex = i;

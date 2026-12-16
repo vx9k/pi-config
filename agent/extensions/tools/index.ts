@@ -16,10 +16,10 @@ export default function toolsExtension(pi: ExtensionAPI): void {
     description: "Toolchain status: whether grep/find use rg/fd/fzf or pi's built-ins",
     getArgumentCompletions: (prefix: string) =>
       ["status", "help"].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
-    handler: async (args, ctx) => {
+    handler: (args, ctx) => {
       const config = loadToolsConfig(agentDir());
       const binaries = detectBinaries(findExecutable);
-      const sub = (args ?? "").trim().toLowerCase();
+      const sub = args.trim().toLowerCase();
       if (sub === "help") {
         ctx.ui.notify(
           [
@@ -33,7 +33,7 @@ export default function toolsExtension(pi: ExtensionAPI): void {
           ].join("\n"),
           "info",
         );
-        return;
+        return Promise.resolve();
       }
       const grepActive =
         config.enabled && config.grep.enabled
@@ -56,6 +56,7 @@ export default function toolsExtension(pi: ExtensionAPI): void {
         `config: ${toolsConfigPath(agentDir())}`,
       ];
       ctx.ui.notify(lines.join("\n"), "info");
+      return Promise.resolve();
     },
   });
 }

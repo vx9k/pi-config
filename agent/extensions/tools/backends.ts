@@ -27,7 +27,7 @@ export interface RunRequest {
   shellCommand?: string;
   timeoutSec: number;
   maxBytes: number;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface BackendDeps {
