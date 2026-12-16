@@ -89,7 +89,7 @@ test("systemctl kill and probe args", () => {
     "pi-tool-1-1.scope",
   ]);
   assert.throws(() => buildSystemdKillArgs("bad unit", "SIGKILL"));
-  assert.throws(() => buildSystemdKillArgs("pi-tool-1-1.scope", "TERM"));
+  assert.throws(() => buildSystemdKillArgs("pi-tool-1-1.scope", "TERM" as NodeJS.Signals));
   assert.deepEqual(buildSystemdProbeArgs("/bin/true"), [
     "--user",
     "--scope",

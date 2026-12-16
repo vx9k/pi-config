@@ -77,7 +77,6 @@ import {
   formatRouteCompact,
   formatThinking,
   routeSegments,
-  type RouteTone,
 } from "./format.ts";
 import { displayPhase, phaseColor, phaseLabel, type DisplayPhase } from "./phases.ts";
 import { getRoute, onRouteChange } from "../shared/openrouter-route.ts";
@@ -667,7 +666,7 @@ export default function (pi: ExtensionAPI) {
     const cwd = activeCtx?.cwd ?? process.cwd();
 
     let headerInfo = "";
-    let body: string[] = [];
+    let body: string[];
     if (preview) {
       const probe = previewDisplayLines(preview, bodyRows, sidebarScrollStart);
       const needsHint = bodyRows > 1 && (probe.total > bodyRows || probe.start > 0);

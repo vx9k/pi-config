@@ -1,12 +1,11 @@
 // index.ts — pi LSP extension: sandboxed language servers with a compact tool.
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { StringEnum } from "@earendil-works/pi-ai";
 import {
   getAgentDir,
   withFileMutationQueue,
   type ExtensionAPI,
-  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createSandboxRuntime, findExecutable } from "../shared/sandbox.ts";
@@ -21,7 +20,6 @@ import {
   formatLocations,
   formatSymbols,
   type CompletionItemLike,
-  type DiagnosticLike,
   type HoverLike,
   type LocationLike,
   type SymbolLike,
@@ -33,7 +31,7 @@ import {
   serverInstallHint,
   type LspConfig,
 } from "./config.ts";
-import { LspManager, type ActiveClient } from "./manager.ts";
+import { LspManager } from "./manager.ts";
 
 function stripAt(text: string): string {
   return text.startsWith("@") ? text.slice(1) : text;
@@ -101,7 +99,7 @@ async function applyWorkspaceEdit(
     try {
       path = uriToPath(uri);
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : String(err));
+      throw new Error(err instanceof Error ? err.message : String(err), { cause: err });
     }
     const abs = resolve(cwd, path);
     const safe = await resolveWritePath(abs, runtime.policy);

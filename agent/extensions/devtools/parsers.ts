@@ -88,7 +88,7 @@ export function parseDiagnostics(
   const lines = stripAnsi(output).split(/\r?\n/);
 
   for (const rawLine of lines) {
-    let line = rawLine;
+    const line = rawLine;
     // Rust cargo: "error[E0308]: mismatched types" followed by " --> src/main.rs:3:5"
     const rustHead = line.match(/^\s*(error|warning)(?:\[([A-Z]\d+)\])?:\s*(.+)$/);
     if (rustHead && !/^\s*\d/.test(line)) {

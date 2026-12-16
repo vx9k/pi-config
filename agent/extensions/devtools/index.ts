@@ -481,6 +481,9 @@ export default function (pi: ExtensionAPI) {
       const agentDir = getAgentDir();
       const config = loadDevtoolsConfig(agentDir);
       if (!config.enabled || !config.gh.enabled) throw new Error("gh tool is disabled in agent/devtools.json.");
+      // StringEnum yields a pi-schema Schema inside a typebox Object, which
+      // Static<> widens to unknown; the schema already restricts the values.
+      const action = params.action as string;
       const workspace = resolve(ctx.cwd);
       const runtime = await createSandboxRuntime(agentDir, workspace);
       const ghCtx: GhContext = {
@@ -491,7 +494,7 @@ export default function (pi: ExtensionAPI) {
         signal,
       };
       const ghParams: GhCommandParams = {
-        action: params.action,
+        action,
         ...(params.host !== undefined ? { host: params.host } : {}),
         ...(params.repo !== undefined ? { repo: params.repo } : {}),
         ...(params.target !== undefined ? { target: params.target } : {}),
@@ -520,18 +523,18 @@ export default function (pi: ExtensionAPI) {
       const result = await runGh(ghCtx, args, { timeoutSec: params.timeoutSec });
       if (!isGhOk(result)) {
         const failingChecks =
-          params.action === "pr_checks" &&
+          action === "pr_checks" &&
           result.exitCode === 1 &&
           !result.error &&
           !result.timedOut &&
           !result.aborted &&
           result.stdout.trim() !== "";
-        if (!failingChecks) throw ghFailure(result, params.action);
+        if (!failingChecks) throw ghFailure(result, action);
       }
       const text = result.stdout.trim() || result.combined.trim() || "(no output)";
       return {
         content: [{ type: "text" as const, text }],
-        details: { action: params.action, args, exitCode: result.exitCode, truncated: result.truncated },
+        details: { action, args, exitCode: result.exitCode, truncated: result.truncated },
       };
     },
   });

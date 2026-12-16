@@ -57,8 +57,11 @@ export function displayPhase(input: PhaseInput): DisplayPhase {
   }
 }
 
-/** Theme colour per phase (theme colour names). */
-export const PHASE_COLORS: Record<DisplayPhase, string> = {
+/** Theme foreground tokens used for stages; a subset of pi's `ThemeColor`. */
+export type PhaseColor = "success" | "dim" | "warning" | "accent" | "muted";
+
+/** Theme colour per phase. */
+export const PHASE_COLORS: Record<DisplayPhase, PhaseColor> = {
   idle: "success",
   waiting: "dim",
   thinking: "warning",
@@ -81,7 +84,7 @@ export function phaseLabel(phase: DisplayPhase): string {
   return PHASE_LABELS[phase];
 }
 
-export function phaseColor(phase: DisplayPhase, enabled = true): string {
+export function phaseColor(phase: DisplayPhase, enabled = true): PhaseColor {
   return enabled ? PHASE_COLORS[phase] : "accent";
 }
 

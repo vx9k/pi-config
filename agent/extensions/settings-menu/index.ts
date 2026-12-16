@@ -7,8 +7,9 @@ import {
   getSettingsListTheme,
   withFileMutationQueue,
   type ExtensionAPI,
+  type ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
-import { SettingsList, Text, type SettingItem } from "@earendil-works/pi-tui";
+import { SettingsList, Text, type SettingItem, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import {
   buildCategories,
   configFileName,
@@ -46,7 +47,7 @@ function readJsonObjectSync(path: string): Record<string, unknown> {
 }
 
 export default function (pi: ExtensionAPI) {
-  const openSettingsMenu = async (ctx: any) => {
+  const openSettingsMenu = async (ctx: ExtensionCommandContext) => {
     if (ctx.mode !== "tui") {
       ctx.ui.notify("Settings menu requires interactive TUI mode.", "error");
       return;
@@ -75,7 +76,7 @@ export default function (pi: ExtensionAPI) {
     const categories = buildCategories(mcpNames);
     const pendingWrites: Promise<void>[] = [];
 
-    await ctx.ui.custom((tui: any, theme: any, _keybindings: any, done: (value?: unknown) => void) => {
+    await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
       let statusMessage = "";
       let headerRows = 0;
 
@@ -156,7 +157,7 @@ export default function (pi: ExtensionAPI) {
             list.handleInput?.(data);
             tui.requestRender();
           },
-          handleMouse(event: any) {
+          handleMouse(event: TuiMouseEvent) {
             if (event.y < subHeaderRows) return undefined;
             const shifted = { ...event, y: event.y - subHeaderRows };
             const result = list.handleMouse?.(shifted);
@@ -202,7 +203,7 @@ export default function (pi: ExtensionAPI) {
           rootList.handleInput?.(data);
           tui.requestRender();
         },
-        handleMouse(event: any) {
+        handleMouse(event: TuiMouseEvent) {
           if (event.y < headerRows) return undefined;
           const shifted = { ...event, y: event.y - headerRows };
           const result = rootList.handleMouse?.(shifted);
@@ -217,11 +218,11 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerCommand("config", {
     description: "Immersive settings menu (categories, explanations, mouse + keyboard)",
-    handler: async (_args: string, ctx: any) => openSettingsMenu(ctx),
+    handler: async (_args, ctx) => openSettingsMenu(ctx),
   });
 
   pi.registerCommand("preferences", {
     description: "Alias for /config immersive settings menu",
-    handler: async (_args: string, ctx: any) => openSettingsMenu(ctx),
+    handler: async (_args, ctx) => openSettingsMenu(ctx),
   });
 }

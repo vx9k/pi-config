@@ -624,8 +624,8 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
         },
       });
     }
-    let stdoutBuf = Buffer.alloc(0);
-    let stderrBuf = Buffer.alloc(0);
+    let stdoutBuf: Buffer = Buffer.alloc(0);
+    let stderrBuf: Buffer = Buffer.alloc(0);
     let totalBytes = 0;
     const hardCap = maxOutputBytes * 2 + 4096;
     let timedOut = false;

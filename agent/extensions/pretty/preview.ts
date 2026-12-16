@@ -145,7 +145,7 @@ export function summarizeToolCall(
         const escaped = cwd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         command = command
           .replace(new RegExp(`${escaped}/`, "g"), "./")
-          .replace(new RegExp(`${escaped}(?=$|[\\s'\";|&])`, "g"), ".");
+          .replace(new RegExp(`${escaped}(?=$|[\\s'";|&])`, "g"), ".");
       }
       if (home) command = command.replaceAll(`${home}/`, "~/").replaceAll(home, "~");
       text = command;

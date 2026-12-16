@@ -1,6 +1,6 @@
 // config.ts — LSP server presets and config loading (pure Node).
 import { readFileSync } from "node:fs";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 
 export interface LspServerConfig {
   id: string;

@@ -8,7 +8,7 @@ export interface TextContent {
 export interface BackendResult {
   content: TextContent[];
   isError?: boolean;
-  details?: Record<string, unknown>;
+  details: Record<string, unknown>;
 }
 
 /** Present a path relative to the session cwd when it lives inside it. */

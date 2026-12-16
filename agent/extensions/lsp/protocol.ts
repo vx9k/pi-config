@@ -10,7 +10,7 @@ export function encodeLspMessage(message: unknown): Buffer {
 }
 
 export class LspMessageParser {
-  private buffer = Buffer.alloc(0);
+  private buffer: Buffer = Buffer.alloc(0);
   private readonly maxBytes: number;
 
   constructor(maxBytes = MAX_MESSAGE_BYTES) {
@@ -59,7 +59,9 @@ export class LspMessageParser {
       try {
         messages.push(JSON.parse(body));
       } catch (err) {
-        throw new Error(`LSP protocol error: invalid JSON body: ${err instanceof Error ? err.message : String(err)}`);
+        throw new Error(`LSP protocol error: invalid JSON body: ${err instanceof Error ? err.message : String(err)}`, {
+          cause: err,
+        });
       }
       if (this.buffer.length > MAX_MESSAGE_BYTES + MAX_HEADER_BYTES) {
         throw new Error(`LSP protocol error: buffered data exceeds limit (${this.buffer.length} bytes)`);

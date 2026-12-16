@@ -26,11 +26,14 @@ export function expandTilde(path: string, home: string): string {
 /** Expand `~` and `$VAR` / `${VAR}` references from the provided environment. */
 export function expandHomeAndEnv(path: string, home: string, env: Record<string, string | undefined>): string {
   const withHome = expandTilde(path, home);
-  return withHome.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (match, braced, bare) => {
-    const name = braced ?? bare;
-    const value = env[name];
-    return value !== undefined && value !== "" ? value : match;
-  });
+  return withHome.replace(
+    /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g,
+    (match: string, braced: string | undefined, bare: string | undefined) => {
+      const name = braced ?? bare;
+      const value = name === undefined ? undefined : env[name];
+      return value !== undefined && value !== "" ? value : match;
+    },
+  );
 }
 
 export function isInside(candidate: string, root: string): boolean {

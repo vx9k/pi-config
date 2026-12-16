@@ -41,7 +41,6 @@ import {
   createWriteToolDefinition,
   getAgentDir,
   type ExtensionAPI,
-  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { runSandboxed, systemdUserScopeAvailable, findExecutable } from "../shared/sandbox.ts";
 import { shutdownNetworkProxy } from "../shared/net.ts";
