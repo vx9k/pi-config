@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { NetworkConfig } from "../../sandbox/config.ts";
 import {
   buildAllowlistHosts,
+  ensureNetworkProxy,
   evaluateProxyTarget,
+  shutdownNetworkProxy,
   type LookupFn,
 } from "../net.ts";
 
@@ -64,4 +71,48 @@ test("allowlist hosts generation resolves exact domains only and skips blocked/d
   assert.doesNotMatch(hosts, /api\.github\.com/);
   assert.doesNotMatch(hosts, /bad\.internal/);
   assert.doesNotMatch(hosts, /10\.0\.0\./);
+});
+
+const bridgeSource = fileURLToPath(new URL("../../sandbox/net-bridge.mjs", import.meta.url));
+
+function canConnect(socketPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(socketPath);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+}
+
+test("a proxy whose listen failed is never reused; the next call retries", async () => {
+  const savedTmp = process.env.TMPDIR;
+  const restoreTmp = () => {
+    if (savedTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmp;
+  };
+  // A socket path longer than sun_path (108 bytes) makes listen() fail.
+  const longTmp = join(tmpdir(), `pi-net-test-${"x".repeat(120)}`);
+  mkdirSync(longTmp, { recursive: true });
+  try {
+    process.env.TMPDIR = longTmp;
+    await assert.rejects(ensureNetworkProxy(config(), bridgeSource));
+    restoreTmp();
+    const state = await ensureNetworkProxy(config(), bridgeSource);
+    assert.equal(state.dir.startsWith(longTmp), false, "must not reuse the failed state");
+    assert.equal(await canConnect(state.socketPath), true);
+  } finally {
+    restoreTmp();
+    await shutdownNetworkProxy();
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test("shutdownNetworkProxy during startup does not leak the proxy", async () => {
+  const starting = ensureNetworkProxy(config(), bridgeSource);
+  await shutdownNetworkProxy();
+  const state = await starting;
+  assert.equal(existsSync(state.dir), false, "proxy dir should be removed");
+  assert.equal(state.server.listening, false, "proxy server should be closed");
 });

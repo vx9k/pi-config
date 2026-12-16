@@ -86,7 +86,9 @@ export async function evaluateProxyTarget(
   try {
     addresses = await lookup(host);
   } catch (err) {
-    throw new Error(`DNS resolution failed for ${host}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`DNS resolution failed for ${host}: ${err instanceof Error ? err.message : String(err)}`, {
+      cause: err,
+    });
   }
   if (addresses.length === 0) throw new Error(`DNS returned no addresses for ${host}`);
   for (const entry of addresses) {
@@ -249,7 +251,7 @@ function pinnedLookup(addresses: ResolvedAddress[]) {
 
 function parseAuthority(authority: string): { host: string; port: number } {
   const value = authority.trim();
-  let host = "";
+  let host: string;
   let portText = "";
   if (value.startsWith("[")) {
     const end = value.indexOf("]");
@@ -358,10 +360,7 @@ async function handleConnect(
   }
 }
 
-function createProxyState(dir: string, socketPath: string, bridgeSource: string, policy: NetworkConfig): {
-  state: Omit<ProxyState, "server">;
-  server: http.Server;
-} {
+function createProxyState(dir: string, socketPath: string, bridgeSource: string, policy: NetworkConfig): ProxyState {
   const sockets = new Set<net.Socket>();
   let stateRef: ProxyState | undefined;
   const server = http.createServer((req, res) => {
@@ -383,23 +382,22 @@ function createProxyState(dir: string, socketPath: string, bridgeSource: string,
       // ignore
     }
   });
-  const base = {
+  const state: ProxyState = {
     dir,
     socketPath,
     hostsPath: join(dir, "hosts"),
     resolvPath: join(dir, "resolv.conf"),
     nsswitchPath: join(dir, "nsswitch.conf"),
     bridgePath: join(dir, "net-bridge.mjs"),
+    server,
     sockets,
     policy: clonePolicy(policy),
     fileCounter: 0,
   };
-  copyFileSync(bridgeSource, base.bridgePath);
-  chmodSync(base.bridgePath, 0o644);
-  const state = base as ProxyState;
-  state.server = server;
+  copyFileSync(bridgeSource, state.bridgePath);
+  chmodSync(state.bridgePath, 0o644);
   stateRef = state;
-  return { state: base, server };
+  return state;
 }
 
 export async function ensureNetworkProxy(config: NetworkConfig, bridgeSourcePath: string): Promise<ProxyState> {
@@ -420,22 +418,32 @@ export async function ensureNetworkProxy(config: NetworkConfig, bridgeSourcePath
       chmodSync(dir, 0o700);
       const socketPath = join(dir, "proxy.sock");
       const created = createProxyState(dir, socketPath, bridgeSourcePath, config);
-      proxyState = created.state;
-      await new Promise<void>((resolve, reject) => {
-        const onError = (err: Error) => reject(err);
-        created.server.once("error", onError);
-        created.server.listen(socketPath, () => {
-          created.server.off("error", onError);
-          resolve();
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const onError = (err: Error) => reject(err);
+          created.server.once("error", onError);
+          created.server.listen(socketPath, () => {
+            created.server.off("error", onError);
+            resolve();
+          });
         });
-      });
+      } catch (err) {
+        // Never publish a proxy that is not listening: clean up so the next
+        // call retries instead of reusing a dead state for the whole session.
+        created.server.close();
+        rmSync(dir, { recursive: true, force: true });
+        throw err;
+      }
       try {
         chmodSync(socketPath, 0o600);
       } catch {
         // best effort
       }
+      // Publish only once the socket accepts connections, so a concurrent
+      // caller never receives a proxy that is still starting.
+      proxyState = created;
       installExitCleanup();
-      return proxyState;
+      return created;
     })().finally(() => {
       proxyStarting = undefined;
     });
@@ -446,6 +454,9 @@ export async function ensureNetworkProxy(config: NetworkConfig, bridgeSourcePath
 }
 
 export async function shutdownNetworkProxy(): Promise<void> {
+  // A proxy still starting would otherwise be published after this shutdown
+  // and leak its server and socket directory.
+  if (proxyStarting) await proxyStarting.catch(() => undefined);
   const state = proxyState;
   proxyState = undefined;
   if (!state) return;
@@ -542,10 +553,10 @@ export async function prepareAllowlistNetwork(
     "#!/run/current-system/sw/bin/bash",
     "for arg in \"$@\"; do",
     "  case \"$arg\" in",
-    `    *ProxyCommand=*) exec ${shellQuote(sshPath)} \"$@\" ;;`,
+    `    *ProxyCommand=*) exec ${shellQuote(sshPath)} "$@" ;;`,
     "  esac",
     "done",
-    `exec ${shellQuote(sshPath)} -o ${proxyOption} \"$@\"`,
+    `exec ${shellQuote(sshPath)} -o ${proxyOption} "$@"`,
     "",
   ].join("\n");
   const sshWrapperPath = join(binDir, "ssh");
