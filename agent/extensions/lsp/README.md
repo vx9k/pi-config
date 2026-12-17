@@ -99,6 +99,16 @@ Each language server runs inside `bwrap` via the shared sandbox runtime unless e
 
 Entries under `servers` override preset fields by id or add new servers. Path fields (`extraReadOnly`, `extraWritable`) support `~`, `$VAR`, and `${VAR}` expansion. Set `enabled: false` to disable the extension or an individual server; `sandbox: true` is the default and recommended.
 
+## Platforms
+
+- Server commands are resolved with `PATH` + `PATHEXT`, so Windows finds
+  `typescript-language-server.cmd`, `pyright-langserver.cmd`, and friends; the
+  `.cmd` shim is launched through `cmd.exe`.
+- Install hints are platform-aware: Nix on Linux, Homebrew/rustup/npm on macOS,
+  winget/scoop/rustup/npm on Windows.
+- Servers still run through the shared sandbox backend (bubblewrap/Seatbelt/
+  Windows policy or WSL), and shutdown kills the process tree per platform.
+
 ## Tests
 
 ```bash

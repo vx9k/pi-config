@@ -1,7 +1,7 @@
 // menu.ts — category/setting definitions for the immersive TUI settings menu (pure Node).
 import { DEFAULT_LSP_SERVERS } from "../lsp/config.ts";
 
-export type ConfigKey = "settings" | "sandbox" | "context-manager" | "pretty" | "lsp" | "devtools" | "mcp";
+export type ConfigKey = "settings" | "sandbox" | "platform" | "context-manager" | "pretty" | "lsp" | "devtools" | "mcp";
 export type SettingKind = "bool" | "number" | "string";
 
 export interface SettingDef {
@@ -374,11 +374,83 @@ const STATIC_CATEGORIES: CategoryDef[] = [
     ],
   },
   {
+    id: "platform",
+    label: "Platform & desktop",
+    description:
+      "OS detection plus platform-exclusive actions (clipboard, open/reveal, drives, WSL). Everything is detected at runtime: Windows uses clip.exe/PowerShell/explorer, macOS pbcopy/open, Linux wl-copy/xdg-open.",
+    settings: [
+      bool("platform.enabled", "Platform tool", "Register the platform tool and /platform command.", "platform", ["enabled"], true),
+      bool(
+        "platform.clipboard",
+        "Clipboard access",
+        "Allow reading and writing the system clipboard (clip.exe/Get-Clipboard, pbcopy/pbpaste, wl-copy/xclip/xsel).",
+        "platform",
+        ["clipboard"],
+        true,
+      ),
+      bool("platform.open", "Open targets", "Allow opening URLs and paths with the platform handler.", "platform", ["open"], true),
+      bool(
+        "platform.reveal",
+        "Reveal in file manager",
+        "Allow revealing a path (Explorer /select, Finder open -R, xdg-open).",
+        "platform",
+        ["reveal"],
+        true,
+      ),
+      bool("platform.drives", "List drives", "Allow listing filesystems/drives (Get-PSDrive or df).", "platform", ["drives"], true),
+      bool("platform.wsl", "WSL listing", "Allow listing WSL distributions (Windows only).", "platform", ["wsl"], true),
+      numberSetting(
+        "platform.timeoutMs",
+        "Command timeout (ms)",
+        "Timeout for one platform command before its process tree is killed.",
+        "platform",
+        ["timeoutMs"],
+        ["5000", "15000", "30000", "60000"],
+        "15000",
+      ),
+    ],
+  },
+  {
     id: "sandbox",
     label: "Sandbox & security",
-    description: "Per-tool bash sandbox + file path guards. Changes to sandbox.json apply on the next bash command or /sandbox reload.",
+    description:
+      "Deny-by-default permissions (folder trust + per-path prompts) and the platform process sandbox. Changes to sandbox.json apply on the next bash command or /sandbox reload.",
     settings: [
       bool("sandbox.enabled", "Sandbox enabled", "Master switch for the tool sandbox extension.", "sandbox", ["enabled"], true),
+      bool(
+        "sandbox.permissions.enabled",
+        "Permission prompts",
+        "Ask for path access when nothing covers a request. Off means deny without prompting.",
+        "sandbox",
+        ["permissions", "enabled"],
+        true,
+      ),
+      enumSetting(
+        "sandbox.permissions.trustPrompt",
+        "Folder trust prompt",
+        "ask: prompt for untrusted folders. always: trust every folder for the session. never: never trust automatically.",
+        "sandbox",
+        ["permissions", "trustPrompt"],
+        ["ask", "always", "never"],
+        "ask",
+      ),
+      bool(
+        "sandbox.permissions.persist",
+        "Remember grants",
+        "Persist \"always allow\" grants to agent/permissions-state.json (git-ignored).",
+        "sandbox",
+        ["permissions", "persist"],
+        true,
+      ),
+      enumSetting(
+        "sandbox.windows.backend",
+        "Windows backend",
+        "policy: cleared env + trust gate (advisory for child filesystem access). wsl: delegate commands into a Linux VM.",
+        "sandbox",
+        ["windows", "backend"],
+        ["policy", "wsl"],
+        "policy",
+      ),
       bool(
         "sandbox.bash.enabled",
         "Bash sandbox",

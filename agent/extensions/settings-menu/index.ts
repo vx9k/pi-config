@@ -24,6 +24,7 @@ import {
 const CONFIG_KEYS: ConfigKey[] = [
   "settings",
   "sandbox",
+  "platform",
   "context-manager",
   "pretty",
   "lsp",

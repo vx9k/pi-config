@@ -1,0 +1,10 @@
+{
+  "$schema": "https://pi.dev/schemas/extension-config.json",
+  "enabled": true,
+  "clipboard": true,
+  "open": true,
+  "reveal": true,
+  "drives": true,
+  "wsl": true,
+  "timeoutMs": 15000
+}

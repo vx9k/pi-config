@@ -35,7 +35,9 @@ test("memory file paths are project-scoped and deterministic", () => {
   assert.notEqual(a.projectFile, c.projectFile);
   assert.equal(a.globalFile, c.globalFile);
   assert.match(a.projectFile, /project-home-vx-project-a-[0-9a-f]{8}\.json$/);
-  assert.equal(a.dir, "/agent/memory");
+  // Platform-safe: join() produces `\agent\memory` on Windows.
+  assert.equal(a.dir, join("/agent", "memory"));
+  assert.equal(a.globalFile, join("/agent", "memory", "global.json"));
 });
 
 test("add, list, replace, and remove notes", async () => {

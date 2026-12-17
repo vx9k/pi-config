@@ -65,9 +65,44 @@ test("sandbox config network policy settings", () => {
   assert.deepEqual(bad.network.allowDomains, DEFAULT_SANDBOX_CONFIG.network.allowDomains);
 });
 
-test("sandbox config bwrapPath validation", () => {
+test("sandbox config bwrapPath and shellPath validation", () => {
   assert.equal(parseSandboxConfig({ bwrapPath: " /usr/bin/bwrap " }).bwrapPath, "/usr/bin/bwrap");
   assert.equal(parseSandboxConfig({ bwrapPath: "" }).bwrapPath, undefined);
+  assert.equal(parseSandboxConfig({ shellPath: "/bin/zsh" }).shellPath, "/bin/zsh");
+  assert.equal(parseSandboxConfig({ shellPath: "  " }).shellPath, undefined);
+});
+
+test("permissions default to deny-by-default with prompts enabled", () => {
+  const d = DEFAULT_SANDBOX_CONFIG.permissions;
+  assert.equal(d.enabled, true);
+  assert.equal(d.trustPrompt, "ask");
+  assert.equal(d.persist, true);
+  assert.equal(d.maxGrants, 200);
+  assert.deepEqual(DEFAULT_SANDBOX_CONFIG.files.extraReadable, []);
+  assert.deepEqual(DEFAULT_SANDBOX_CONFIG.files.extraWritable, []);
+
+  const cfg = parseSandboxConfig({
+    permissions: { enabled: false, trustPrompt: "never", persist: false, promptTimeoutMs: 5000, maxGrants: 7 },
+  });
+  assert.deepEqual(cfg.permissions, {
+    enabled: false,
+    trustPrompt: "never",
+    persist: false,
+    promptTimeoutMs: 5000,
+    maxGrants: 7,
+  });
+  const bad = parseSandboxConfig({ permissions: { trustPrompt: "sometimes", promptTimeoutMs: -5, maxGrants: 0 } });
+  assert.equal(bad.permissions.trustPrompt, "ask");
+  assert.equal(bad.permissions.promptTimeoutMs, 120_000);
+  assert.equal(bad.permissions.maxGrants, 1);
+});
+
+test("windows backend settings", () => {
+  assert.deepEqual(DEFAULT_SANDBOX_CONFIG.windows, { backend: "policy" });
+  const cfg = parseSandboxConfig({ windows: { backend: "wsl", distro: " Ubuntu ", mountRoot: "/mnt/" } });
+  assert.deepEqual(cfg.windows, { backend: "wsl", distro: "Ubuntu", mountRoot: "/mnt" });
+  const bad = parseSandboxConfig({ windows: { backend: "docker", mountRoot: "relative" } });
+  assert.deepEqual(bad.windows, { backend: "policy" });
 });
 
 test("sandbox config process supervision settings", () => {

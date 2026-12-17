@@ -1,0 +1,13 @@
+{
+  "name": "pi-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OS detection plus platform-exclusive actions: clipboard, open/reveal, drives, WSL (Windows), pbcopy/open (macOS), wl-copy/xdg-open (Linux).",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

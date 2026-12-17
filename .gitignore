@@ -24,3 +24,6 @@ agent/memory/
 agent/mcp-auth.json
 agent/mcp.log
 agent/mcp.log.*
+# Runtime permission grants and folder trust (deny-by-default state)
+agent/permissions-state.json
+agent/tmp/

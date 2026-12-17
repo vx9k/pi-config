@@ -109,7 +109,9 @@ export async function validateGitPaths(
     }
     const rel = relative(ctx.workspace, candidate) || ".";
     if (rel.startsWith(".." + sep) || rel === "..") throw new Error(`Git path escapes workspace: ${raw}`);
-    out.push(rel);
+    // Git accepts both separators; normalize so tool output is identical on
+    // Windows and POSIX and matches git's own status paths.
+    out.push(rel.split(sep).join("/"));
   }
   return out;
 }

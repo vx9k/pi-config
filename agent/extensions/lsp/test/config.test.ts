@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { detectPlatform } from "../../shared/platform.ts";
 import {
   DEFAULT_LSP_SERVERS,
   findRoot,
@@ -65,14 +67,22 @@ test("autoDiscover false uses only explicitly configured servers", () => {
 });
 
 test("missing preset servers expose install hints", () => {
+  const linux = detectPlatform({ platform: "linux", env: { HOME: "/home/tester" } });
+  const mac = detectPlatform({ platform: "darwin", env: { HOME: "/Users/tester" } });
+  const win = detectPlatform({ platform: "win32", env: { USERPROFILE: "C:\\Users\\tester" } });
   const config = parseLspConfig(undefined);
   const rust = config.servers.find((s) => s.id === "rust-analyzer");
   assert.ok(rust);
-  assert.match(serverInstallHint(rust) ?? "", /nix profile install nixpkgs#rust-analyzer/);
+  assert.match(serverInstallHint(rust, linux) ?? "", /nix profile install nixpkgs#rust-analyzer/);
+  assert.match(serverInstallHint(rust, mac) ?? "", /rustup component add rust-analyzer/);
+  assert.match(serverInstallHint(rust, win) ?? "", /rustup component add rust-analyzer/);
   const nix = config.servers.find((s) => s.id === "nix");
   assert.ok(nix);
-  assert.match(serverInstallHint(nix) ?? "", /nixd/);
-  assert.equal(serverInstallHint({ id: "custom" }), undefined);
+  assert.match(serverInstallHint(nix, linux) ?? "", /nixd/);
+  const typescript = config.servers.find((s) => s.id === "typescript");
+  assert.ok(typescript);
+  assert.match(serverInstallHint(typescript, win) ?? "", /npm install -g/);
+  assert.equal(serverInstallHint({ id: "custom" }, linux), undefined);
 });
 
 test("language ids, workspace check and root detection", () => {
@@ -80,14 +90,14 @@ test("language ids, workspace check and root detection", () => {
   assert.equal(languageIdForPath("/p/a.cpp"), "cpp");
   assert.equal(languageIdForPath("/p/a.tsx"), "typescriptreact");
   assert.equal(languageIdForPath("/p/a.nix"), "nix");
-  assert.equal(isWithinWorkspace("/p/src/a.ts", "/p"), true);
-  assert.equal(isWithinWorkspace("/p-evil/a.ts", "/p"), false);
-  assert.equal(isWithinWorkspace("/p", "/p"), true);
-  const existing = new Set(["/p/crate/Cargo.toml"]);
-  assert.equal(
-    findRoot("/p/crate/src/main.rs", "/p", ["Cargo.toml"], (p) => existing.has(p)),
-    "/p/crate",
-  );
-  assert.equal(findRoot("/p/other/main.rs", "/p", ["Cargo.toml"], (p) => existing.has(p)), "/p");
-  assert.equal(findRoot("/outside/a.rs", "/p", ["Cargo.toml"], () => true), "/p");
+  // Use native paths so the test is meaningful on every platform.
+  const ws = resolve("/p");
+  const crate = join(ws, "crate");
+  assert.equal(isWithinWorkspace(join(ws, "src", "a.ts"), ws), true);
+  assert.equal(isWithinWorkspace(resolve("/p-evil/a.ts"), ws), false);
+  assert.equal(isWithinWorkspace(ws, ws), true);
+  const existing = new Set([join(crate, "Cargo.toml")]);
+  assert.equal(findRoot(join(crate, "src", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)), crate);
+  assert.equal(findRoot(join(ws, "other", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)), ws);
+  assert.equal(findRoot(resolve("/outside/a.rs"), ws, ["Cargo.toml"], () => true), ws);
 });

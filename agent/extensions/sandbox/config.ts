@@ -1,5 +1,6 @@
 // config.ts — config loader for the sandbox extension.
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_PROCESS_CONFIG,
@@ -54,10 +55,42 @@ export interface SshSandboxConfig {
   bypassSystemConfig: boolean;
 }
 
+export type TrustPromptMode = "ask" | "always" | "never";
+
+export interface PermissionsConfig {
+  /** Ask for path access when nothing covers a request. */
+  enabled: boolean;
+  /** Folder trust prompt: ask (interactive), always trust, never trust. */
+  trustPrompt: TrustPromptMode;
+  /** Persist "always" grants to permissions-state.json. */
+  persist: boolean;
+  /** Deny a permission prompt that is not answered within this window (0 = wait forever). */
+  promptTimeoutMs: number;
+  /** Upper bound on remembered grants. */
+  maxGrants: number;
+}
+
+export type WindowsSandboxBackend = "policy" | "wsl";
+
+export interface WindowsSandboxConfig {
+  /** "policy" runs natively with cleared env + trust gate; "wsl" delegates into a distro. */
+  backend: WindowsSandboxBackend;
+  /** WSL distribution for the wsl backend (undefined = default distro). */
+  distro?: string;
+  /** Mount root used when mapping `C:\\x` to a distro path. */
+  mountRoot?: string;
+}
+
 export interface SandboxConfig {
   enabled: boolean;
   /** Optional explicit bubblewrap binary path; otherwise PATH / Nix store fallback. */
   bwrapPath?: string;
+  /** Optional shell for `shellCommand` execution (pi's `shellPath` equivalent). */
+  shellPath?: string;
+  /** Deny-by-default filesystem permissions and folder trust. */
+  permissions: PermissionsConfig;
+  /** Windows-only backend selection. */
+  windows: WindowsSandboxConfig;
   bash: BashSandboxConfig;
   files: FileGuardConfig;
   ssh: SshSandboxConfig;
@@ -65,8 +98,18 @@ export interface SandboxConfig {
   process: ProcessConfig;
 }
 
+export const DEFAULT_PERMISSIONS_CONFIG: PermissionsConfig = {
+  enabled: true,
+  trustPrompt: "ask",
+  persist: true,
+  promptTimeoutMs: 120_000,
+  maxGrants: 200,
+};
+
 export const DEFAULT_SANDBOX_CONFIG: SandboxConfig = {
   enabled: true,
+  permissions: { ...DEFAULT_PERMISSIONS_CONFIG },
+  windows: { backend: "policy" },
   bash: {
     enabled: true,
     network: false,
@@ -75,7 +118,9 @@ export const DEFAULT_SANDBOX_CONFIG: SandboxConfig = {
   },
   files: {
     enabled: true,
-    extraReadable: ["/nix/store"],
+    // Empty by default: paths are granted at runtime through folder trust and
+    // permission prompts, never pre-allowed by configuration.
+    extraReadable: [],
     extraWritable: [],
     denyPaths: [
       "~/.pi/agent/auth.json",
@@ -98,6 +143,13 @@ export const DEFAULT_SANDBOX_CONFIG: SandboxConfig = {
   },
   process: { ...DEFAULT_PROCESS_CONFIG },
 };
+
+export const TRUST_PROMPT_MODES: readonly TrustPromptMode[] = ["ask", "always", "never"];
+
+function expandConfigPath(value: string): string {
+  if (!value.startsWith("~")) return value;
+  return join(homedir(), value.slice(1).replace(/^[\\/]+/, ""));
+}
 
 export function sandboxConfigPath(agentDir: string): string {
   return join(agentDir, "sandbox.json");
@@ -132,8 +184,32 @@ export function parseSandboxConfig(raw: unknown): SandboxConfig {
   const files = asRecord(root["files"]);
   const ssh = asRecord(root["ssh"]);
   const network = asRecord(root["network"]);
+  const permissions = asRecord(root["permissions"]);
+  const windows = asRecord(root["windows"]);
   const d = DEFAULT_SANDBOX_CONFIG;
   const bwrapPath = typeof root["bwrapPath"] === "string" && root["bwrapPath"].trim() !== "" ? root["bwrapPath"].trim() : undefined;
+  const shellPathRaw = typeof root["shellPath"] === "string" && root["shellPath"].trim() !== "" ? root["shellPath"].trim() : undefined;
+  const shellPath = shellPathRaw !== undefined ? expandConfigPath(shellPathRaw) : undefined;
+  const trustPrompt =
+    typeof permissions["trustPrompt"] === "string" && (TRUST_PROMPT_MODES as readonly string[]).includes(permissions["trustPrompt"])
+      ? (permissions["trustPrompt"] as TrustPromptMode)
+      : d.permissions.trustPrompt;
+  const promptTimeoutMsRaw = permissions["promptTimeoutMs"];
+  const promptTimeoutMs =
+    typeof promptTimeoutMsRaw === "number" && Number.isFinite(promptTimeoutMsRaw) && promptTimeoutMsRaw >= 0
+      ? Math.min(3_600_000, Math.round(promptTimeoutMsRaw))
+      : d.permissions.promptTimeoutMs;
+  const maxGrants =
+    typeof permissions["maxGrants"] === "number" && Number.isFinite(permissions["maxGrants"])
+      ? Math.max(1, Math.min(10_000, Math.round(permissions["maxGrants"])))
+      : d.permissions.maxGrants;
+  const windowsBackend =
+    windows["backend"] === "policy" || windows["backend"] === "wsl" ? windows["backend"] : d.windows.backend;
+  const windowsDistro = typeof windows["distro"] === "string" && windows["distro"].trim() !== "" ? windows["distro"].trim() : undefined;
+  const windowsMountRoot =
+    typeof windows["mountRoot"] === "string" && /^\/[A-Za-z0-9_./-]*$/.test(windows["mountRoot"])
+      ? windows["mountRoot"].replace(/\/+$/, "")
+      : undefined;
   const sshKeyDir =
     typeof ssh["keyDir"] === "string" && ssh["keyDir"].trim() !== "" ? ssh["keyDir"].trim() : d.ssh.keyDir;
   const sshAgentSocket =
@@ -152,6 +228,19 @@ export function parseSandboxConfig(raw: unknown): SandboxConfig {
   return {
     enabled: bool(root["enabled"], d.enabled),
     ...(bwrapPath ? { bwrapPath } : {}),
+    ...(shellPath !== undefined ? { shellPath } : {}),
+    permissions: {
+      enabled: bool(permissions["enabled"], d.permissions.enabled),
+      trustPrompt,
+      persist: bool(permissions["persist"], d.permissions.persist),
+      promptTimeoutMs,
+      maxGrants,
+    },
+    windows: {
+      backend: windowsBackend,
+      ...(windowsDistro !== undefined ? { distro: windowsDistro } : {}),
+      ...(windowsMountRoot !== undefined ? { mountRoot: windowsMountRoot } : {}),
+    },
     bash: {
       enabled: bool(bash["enabled"], d.bash.enabled),
       network: bool(bash["network"], d.bash.network),

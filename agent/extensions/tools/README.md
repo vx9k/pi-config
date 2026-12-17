@@ -105,6 +105,16 @@ internally, so odd filenames survive.
 eza's long format (`perms size user date name`) with directories first and
 gitignored entries hidden; `tree: true` gives a depth-limited tree.
 
+## Platforms
+
+Binary detection goes through `shared/platform.ts` + `shared/runtime.ts`, so the
+same config works everywhere:
+
+- **Windows**: `PATH` is split on `;`, `PATHEXT` is expanded (`rg.exe`, `fd.exe`,
+  `eza.exe`), and the bundled `agent/bin/rg.exe` / `fd.exe` are searched before
+  `PATH`. External backends run through the sandbox's Windows backend.
+- **macOS/Linux**: plain `PATH` lookup, same bundled-bin fallback.
+
 ## Tests
 
 ```bash

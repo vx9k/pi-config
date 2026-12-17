@@ -89,7 +89,11 @@ function canConnect(socketPath: string): Promise<boolean> {
   });
 }
 
-test("a proxy whose listen failed is never reused; the next call retries", async () => {
+test("a proxy whose listen failed is never reused; the next call retries", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("the allowlist proxy uses a unix socket and is Linux-only");
+    return;
+  }
   const savedTmp = process.env["TMPDIR"];
   const restoreTmp = () => {
     if (savedTmp === undefined) delete process.env["TMPDIR"];
@@ -112,7 +116,11 @@ test("a proxy whose listen failed is never reused; the next call retries", async
   }
 });
 
-test("shutdownNetworkProxy during startup does not leak the proxy", async () => {
+test("shutdownNetworkProxy during startup does not leak the proxy", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("the allowlist proxy uses a unix socket and is Linux-only");
+    return;
+  }
   const starting = ensureNetworkProxy(config(), bridgeSource);
   await shutdownNetworkProxy();
   const state = await starting;

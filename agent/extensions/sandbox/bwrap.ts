@@ -1,79 +1,9 @@
-// bwrap.ts — pure helpers for building bubblewrap tool-sandbox arguments.
-import { resolve } from "node:path";
-
-export const SAFE_ENV_KEYS = [
-  "TERM",
-  "COLORTERM",
-  "COLORFGBG",
-  "TERM_PROGRAM",
-  "TERM_PROGRAM_VERSION",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "TZ",
-  "NO_COLOR",
-  "FORCE_COLOR",
-  "TMUX",
-  "TMUX_PANE",
-  "STY",
-  "ZELLIJ",
-  "AI_AGENT",
-  "PI_CODING_AGENT",
-  "PI_SESSION_ID",
-  "PI_SESSION_FILE",
-  "PI_PROVIDER",
-  "PI_MODEL",
-  "PI_REASONING_LEVEL",
-  "PI_PACKAGE_DIR",
-] as const;
-
-const SAFE_PATH_PREFIXES = [
-  "/nix/store/",
-  "/run/current-system/",
-  "/run/wrappers/",
-  "/etc/profiles/per-user/",
-  "/nix/var/nix/profiles/",
-];
-
-export function safePath(hostPath: string, user: string): string {
-  const entries = (hostPath || "")
-    .split(":")
-    .filter((entry) => entry !== "")
-    .filter((entry) => SAFE_PATH_PREFIXES.some((prefix) => entry.startsWith(prefix)));
-  const required = [
-    "/run/current-system/sw/bin",
-    "/run/wrappers/bin",
-    `/etc/profiles/per-user/${user}/bin`,
-    "/nix/var/nix/profiles/default/bin",
-  ];
-  return [...new Set([...entries, ...required])].join(":");
-}
-
-export interface SafeEnvOptions {
-  home: string;
-  user: string;
-  sourceEnv: NodeJS.ProcessEnv;
-}
-
-/** Return only non-secret environment values for the bash sandbox. */
-export function buildSafeEnv(options: SafeEnvOptions): [string, string][] {
-  const { home, user, sourceEnv } = options;
-  const env = new Map<string, string>();
-  for (const key of SAFE_ENV_KEYS) {
-    const value = sourceEnv[key];
-    if (typeof value === "string" && value !== "") env.set(key, value);
-  }
-  env.set("HOME", home);
-  env.set("USER", user);
-  env.set("LOGNAME", user);
-  env.set("SHELL", "/run/current-system/sw/bin/bash");
-  env.set("PATH", safePath(sourceEnv["PATH"] ?? "", user));
-  env.set("TMPDIR", "/tmp");
-  env.set("XDG_RUNTIME_DIR", "/tmp/pi-runtime");
-  if (!env.has("TERM")) env.set("TERM", "xterm-256color");
-  if (!env.has("LANG")) env.set("LANG", "C.UTF-8");
-  return [...env.entries()].sort(([a], [b]) => a.localeCompare(b));
-}
+// bwrap.ts — pure helpers for building bubblewrap (Linux) sandbox arguments.
+//
+// Paths here are Linux paths inside the sandbox. User data mounts come from the
+// permission policy: only trusted/granted roots are bound, and the workspace is
+// bound read-write only when the folder was trusted for write access.
+import { posix } from "node:path";
 
 export interface MaskEntry {
   path: string;
@@ -85,26 +15,32 @@ export interface FileMountEntry {
   destination: string;
 }
 
-export interface SandboxCommandArgsOptions {
+export interface BwrapArgsOptions {
+  /** Workspace root (already canonical). */
   workspace: string;
+  /** Working directory; must be inside the workspace. */
   cwd: string;
+  /** Private tmpfs home inside the sandbox. */
   home: string;
-  user: string;
-  network: boolean;
-  extraReadOnly: readonly string[];
-  extraWritable: readonly string[];
+  /** Read-only runtime roots (interpreters, system libraries). */
+  systemRoots: readonly string[];
+  /** Granted read-only user roots. */
+  readableRoots: readonly string[];
+  /** Granted read-write user roots. */
+  writableRoots: readonly string[];
   fileMounts?: readonly FileMountEntry[] | undefined;
   masks: readonly MaskEntry[];
   env: readonly (readonly [string, string])[];
   argv: readonly string[];
-  hostname?: string;
+  network: boolean;
+  hostname?: string | undefined;
 }
 
-export interface BashSandboxArgsOptions extends Omit<SandboxCommandArgsOptions, "argv" | "hostname"> {
-  command: string;
-}
+/** Roots that need special handling and must not be plain read-only binds. */
+const SPECIAL_ROOTS = new Set(["/proc", "/sys", "/dev", "/tmp", "/var/tmp", "/dev/shm"]);
 
-export function buildSandboxCommandArgs(options: SandboxCommandArgsOptions): string[] {
+/** Bubblewrap argv for a sandboxed command (binary not included). */
+export function buildBwrapArgs(options: BwrapArgsOptions): string[] {
   const args: string[] = [
     "--die-with-parent",
     "--new-session",
@@ -113,25 +49,19 @@ export function buildSandboxCommandArgs(options: SandboxCommandArgsOptions): str
     "--unshare-all",
   ];
   if (options.network) args.push("--share-net");
-  args.push(
-    "--disable-userns",
-    "--cap-drop",
-    "ALL",
-    "--hostname",
-    options.hostname ?? "pi-tool",
-    "--ro-bind",
-    "/nix",
-    "/nix",
-    "--ro-bind",
-    "/etc",
-    "/etc",
-  );
-  for (const p of ["/bin", "/usr", "/lib64", "/sys", "/run/current-system", "/run/wrappers"]) {
-    args.push("--ro-bind-try", p, p);
+  args.push("--disable-userns", "--cap-drop", "ALL", "--hostname", options.hostname ?? "pi-tool");
+
+  for (const root of options.systemRoots) {
+    const normalized = posix.normalize(root);
+    if (SPECIAL_ROOTS.has(normalized)) continue;
+    args.push("--ro-bind-try", normalized, normalized);
   }
   if (options.network) {
-    for (const p of ["/run/systemd/resolve", "/run/nscd"]) args.push("--ro-bind-try", p, p);
+    for (const dir of ["/run/systemd/resolve", "/run/nscd"]) {
+      if (options.systemRoots.includes(dir)) args.push("--ro-bind-try", dir, dir);
+    }
   }
+
   args.push(
     "--dev",
     "/dev",
@@ -151,27 +81,36 @@ export function buildSandboxCommandArgs(options: SandboxCommandArgsOptions): str
     "/var/tmp",
     "--tmpfs",
     options.home,
-    "--bind",
-    resolve(options.workspace),
-    resolve(options.workspace),
   );
-  for (const p of options.extraReadOnly) args.push("--ro-bind-try", resolve(p), resolve(p));
-  for (const p of options.extraWritable) args.push("--bind-try", resolve(p), resolve(p));
+
+  const workspace = posix.normalize(options.workspace);
+  if (options.writableRoots.includes(workspace)) {
+    args.push("--bind", workspace, workspace);
+  } else if (options.readableRoots.includes(workspace)) {
+    args.push("--ro-bind", workspace, workspace);
+  }
+  const workspaceBound = options.writableRoots.includes(workspace) || options.readableRoots.includes(workspace);
+  const mountRoots = (roots: readonly string[], flag: "--ro-bind-try" | "--bind-try") => {
+    for (const root of roots) {
+      const normalized = posix.normalize(root);
+      if (normalized === workspace) continue;
+      if (SPECIAL_ROOTS.has(normalized)) continue;
+      args.push(flag, normalized, normalized);
+    }
+  };
+  mountRoots(
+    options.readableRoots.filter((root) => !options.writableRoots.includes(root)),
+    "--ro-bind-try",
+  );
+  mountRoots(options.writableRoots, "--bind-try");
   for (const mount of options.fileMounts ?? []) {
-    args.push("--ro-bind", resolve(mount.source), resolve(mount.destination));
+    args.push("--ro-bind", posix.normalize(mount.source), posix.normalize(mount.destination));
   }
   for (const mask of options.masks) {
     if (mask.kind === "dir") args.push("--tmpfs", mask.path);
     else args.push("--ro-bind", "/dev/null", mask.path);
   }
   for (const [name, value] of options.env) args.push("--setenv", name, value);
-  args.push("--chdir", resolve(options.cwd), "--", ...options.argv);
+  args.push("--chdir", workspaceBound ? posix.normalize(options.cwd) : workspace, "--", ...options.argv);
   return args;
-}
-
-export function buildBashSandboxArgs(options: BashSandboxArgsOptions): string[] {
-  return buildSandboxCommandArgs({
-    ...options,
-    argv: ["/run/current-system/sw/bin/bash", "-c", options.command],
-  });
 }

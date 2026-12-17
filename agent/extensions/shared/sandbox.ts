@@ -1,26 +1,54 @@
-// shared/sandbox.ts — shared sandboxed process/path helpers for LSP, devtools.
-// Pure Node (no pi imports) so node --test can import it directly.
+// shared/sandbox.ts — shared sandboxed process/path runtime for every
+// process-spawning extension (bash, git/gh/checks, LSP, search backends).
+//
+// The backend is chosen from the host platform:
+//   • Linux   → bubblewrap (`bwrap`), optionally in a systemd user scope
+//   • macOS   → Seatbelt (`sandbox-exec -p <profile>`)
+//   • Windows → policy mode (cleared env, private temp, trust gate) or WSL
+//
+// User paths come from the permission policy, not from a static allowlist: a
+// fresh config grants nothing and the workspace is only mounted after its
+// folder is trusted. Pure Node (no pi imports) so node --test can import it.
 import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
   constants as fsConstants,
   existsSync,
   lstatSync,
+  mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
 } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { constants as osConstants, homedir, userInfo } from "node:os";
+import { constants as osConstants, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildSafeEnv, buildSandboxCommandArgs, type MaskEntry } from "../sandbox/bwrap.ts";
+import { buildBwrapArgs, type MaskEntry } from "../sandbox/bwrap.ts";
+import { SEATBELT_RUNTIME_ROOTS, buildSeatbeltArgs, buildSeatbeltProfile } from "../sandbox/seatbelt.ts";
+import { buildWslLaunch } from "../sandbox/wsl.ts";
 import { loadSandboxConfig, type SandboxConfig } from "../sandbox/config.ts";
 import {
   createPathPolicy,
-  expandHomeAndEnv,
-  isInside,
+  type RequestAccess,
   type SandboxPathPolicy,
 } from "../sandbox/guard.ts";
+import { PermissionStore, parsePermissionState, parsePermissionStateText } from "./permissions.ts";
+import {
+  buildSandboxEnv,
+  detectCapabilities,
+  isInsidePath,
+  planProcessLaunch,
+  protectedSecretPaths,
+  samePath,
+  shellInvocation,
+  systemReadRoots,
+  toAbsolutePath,
+  type PlatformCapabilities,
+  type PlatformInfo,
+  type ShellChoice,
+} from "./platform.ts";
+import { bundledBinDirs, currentUser, fsLookup, hostPlatform, hostShell, resolveHostExecutable } from "./runtime.ts";
 import {
   buildSystemdKillArgs,
   buildSystemdProbeArgs,
@@ -33,71 +61,146 @@ import {
 import { buildSshForwardingPlan, resolveSystemSshConfigMask } from "./ssh.ts";
 import { prepareAllowlistNetwork } from "./net.ts";
 
+export { currentUser, hostPlatform };
+
+export type SandboxBackend = "bwrap" | "seatbelt" | "windows" | "wsl" | "none";
+
 export interface SandboxRuntime {
   config: SandboxConfig;
   policy: SandboxPathPolicy;
   workspace: string;
   home: string;
   user: string;
+  platform: PlatformInfo;
+  capabilities: PlatformCapabilities;
 }
 
-export function currentUser(): string {
-  return process.env["USER"] || userInfo().username;
+export interface SandboxRuntimeOptions {
+  permissions?: PermissionStore | undefined;
+  requestAccess?: RequestAccess | undefined;
+  platform?: PlatformInfo | undefined;
 }
 
-export function expandConfiguredPath(raw: string, home = homedir()): string {
-  return resolve(expandHomeAndEnv(raw, home, process.env));
+const permissionsStateFile = "permissions-state.json";
+
+// The sandbox extension owns the live runtime (session grants + permission
+// prompts). Other extensions ask for a runtime and get this one when it covers
+// their workspace, so a session-only trust decision applies everywhere.
+let activeRuntime: SandboxRuntime | undefined;
+
+/** Register the live runtime owned by the sandbox extension. */
+export function setActiveSandboxRuntime(runtime: SandboxRuntime | undefined): void {
+  activeRuntime = runtime;
 }
 
-export async function createSandboxRuntime(agentDir: string, workspace: string): Promise<SandboxRuntime> {
+/** The live runtime for a workspace, when one has been registered. */
+export function activeSandboxRuntime(workspace?: string): SandboxRuntime | undefined {
+  if (activeRuntime === undefined) return undefined;
+  if (workspace === undefined) return activeRuntime;
+  return samePath(activeRuntime.workspace, workspace, activeRuntime.platform) ? activeRuntime : undefined;
+}
+
+/** Read the persisted grants for previews by tools that have no UI. */
+export function loadPermissionStore(
+  agentDir: string,
+  platform: PlatformInfo,
+  config: SandboxConfig,
+): PermissionStore {
+  const protectedPaths = [
+    ...protectedSecretPaths(platform, { agentDir, home: platform.home }),
+    ...config.files.denyPaths.map((path) => expandConfiguredPath(path, platform.home, platform)),
+  ];
+  let state = parsePermissionState(undefined);
+  try {
+    state = parsePermissionStateText(readFileSync(join(agentDir, permissionsStateFile), "utf8"));
+  } catch {
+    // No saved grants yet: deny-by-default.
+  }
+  return new PermissionStore(
+    {
+      platform: {
+        isWindows: platform.isWindows,
+        caseInsensitive: platform.caseInsensitive,
+        pathSeparator: platform.pathSeparator,
+      },
+      home: platform.home,
+      protectedPaths,
+      forbiddenRoots: [toAbsolutePath("/", platform, "/")],
+      maxGrants: config.permissions.maxGrants,
+    },
+    state,
+  );
+}
+
+/** Expand `~`, `$VAR`, and `%VAR%` and resolve to an absolute host path. */
+export function expandConfiguredPath(raw: string, home = homedir(), platform: PlatformInfo = hostPlatform()): string {
+  const withHome = raw.startsWith("~") ? `${home}${raw.slice(1)}` : raw;
+  const expanded = withHome.replace(/%([A-Za-z_][A-Za-z0-9_()]*?)%/g, (match, name: string) => {
+    const value = platform.env[name] ?? platform.env[name.toUpperCase()];
+    return value ? value : match;
+  });
+  return toAbsolutePath(expanded, platform, home);
+}
+
+/** Create (or reuse) the sandbox runtime for a workspace. */
+export async function createSandboxRuntime(
+  agentDir: string,
+  workspace: string,
+  options: SandboxRuntimeOptions = {},
+): Promise<SandboxRuntime> {
+  const reusable = options.permissions === undefined ? activeSandboxRuntime(workspace) : undefined;
+  if (reusable !== undefined) return reusable;
+  const platform = options.platform ?? hostPlatform();
   const config = loadSandboxConfig(agentDir);
-  const home = homedir();
-  const workspaceReal = await realpath(resolve(workspace)).catch(() => resolve(workspace));
+  const home = platform.home;
+  const capabilities = detectCapabilities(platform, fsLookup, {
+    extraDirs: bundledBinDirs(agentDir),
+    ...(config.shellPath !== undefined ? { shellPath: config.shellPath } : {}),
+  });
+  const permissions = options.permissions ?? loadPermissionStore(agentDir, platform, config);
+  const workspaceReal = await realpath(toAbsolutePath(workspace, platform, process.cwd())).catch(() =>
+    toAbsolutePath(workspace, platform, process.cwd()),
+  );
+  // A disabled sandbox extension means "no guard" (documented), so tools that
+  // still route through this runtime must be able to reach the workspace.
+  if (!config.enabled && options.permissions === undefined) {
+    permissions.trustFolder(workspaceReal, "write", "session", "config");
+  }
   const policy = await createPathPolicy({
     workspace: workspaceReal,
     home,
-    extraReadable: config.files.extraReadable.map((p) => expandConfiguredPath(p, home)),
-    extraWritable: config.files.extraWritable.map((p) => expandConfiguredPath(p, home)),
-    denyPaths: config.files.denyPaths.map((p) => expandConfiguredPath(p, home)),
+    extraReadable: config.files.extraReadable.map((path) => expandConfiguredPath(path, home, platform)),
+    extraWritable: config.files.extraWritable.map((path) => expandConfiguredPath(path, home, platform)),
+    denyPaths: [
+      ...config.files.denyPaths.map((path) => expandConfiguredPath(path, home, platform)),
+      ...protectedSecretPaths(platform, { agentDir, home }),
+    ],
+    platform,
+    permissions,
+    ...(options.requestAccess !== undefined ? { requestAccess: options.requestAccess } : {}),
   });
-  return { config, policy, workspace: workspaceReal, home, user: currentUser() };
+  return { config, policy, workspace: workspaceReal, home, user: currentUser(), platform, capabilities };
 }
 
-export function findExecutable(name: string, user = currentUser()): string | undefined {
-  if (name.startsWith("~") || name.startsWith("$")) {
-    name = expandConfiguredPath(name);
-  }
-  if (name.includes("/")) {
-    const abs = name.startsWith("/") ? name : resolve(name);
-    try {
-      accessSync(abs, fsConstants.X_OK);
-      return abs;
-    } catch {
-      return undefined;
-    }
-  }
-  const dirs = [
-    ...(process.env["PATH"] ?? "").split(":"),
-    "/run/current-system/sw/bin",
-    "/run/wrappers/bin",
-    `/etc/profiles/per-user/${user}/bin`,
-    "/nix/var/nix/profiles/default/bin",
-  ];
-  for (const dir of dirs) {
-    if (!dir) continue;
-    const candidate = join(dir, name);
-    try {
-      accessSync(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch {
-      // keep searching
-    }
-  }
-  return undefined;
+/** Resolve a command on the host PATH (plus the bundled `agent/bin`). */
+export function findExecutable(name: string, _user?: string, agentDir?: string): string | undefined {
+  const resolved = resolveHostExecutable(name, {
+    ...(agentDir !== undefined ? { agentDir } : {}),
+    extraDirs: agentDir !== undefined ? [] : bundledBinDirs(defaultAgentDir()),
+  });
+  return resolved?.path;
 }
 
+function defaultAgentDir(): string {
+  const fromEnv = process.env["PI_CODING_AGENT_DIR"];
+  if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
+  return join(homedir(), ".pi", "agent");
+}
+
+/** Locate bubblewrap (Linux only). */
 export function resolveBwrapPath(config: SandboxConfig, user = currentUser()): string | undefined {
-  if (config.bwrapPath) {
+  if (!hostPlatform().isLinux) return undefined;
+  if (config.bwrapPath !== undefined) {
     try {
       accessSync(config.bwrapPath, fsConstants.X_OK);
       return config.bwrapPath;
@@ -106,8 +209,7 @@ export function resolveBwrapPath(config: SandboxConfig, user = currentUser()): s
     }
   }
   const found = findExecutable("bwrap", user);
-  if (found) return found;
-  // Fallback: newest bubblewrap in /nix/store (e.g. when sandbox PATH omits it).
+  if (found !== undefined) return found;
   try {
     const names = readdirSync("/nix/store")
       .filter((name) => /-bubblewrap-[^/]+$/.test(name))
@@ -131,31 +233,33 @@ export function resolveBwrapPath(config: SandboxConfig, user = currentUser()): s
 let processCounter = 0;
 let systemdProbePromise: Promise<boolean> | undefined;
 
-/** Probe (once) whether `systemd-run --user --scope` works on the host. */
+/** Probe (once) whether `systemd-run --user --scope` works on this host. */
 function probeSystemdUserScope(): Promise<boolean> {
   systemdProbePromise ??= (async () => {
+    if (!hostPlatform().isLinux) return false;
     if (
       !canUseSystemdUserScope(process.env, {
-        executableExists: (name) => Boolean(findExecutable(name)),
-        pathExists: (p) => existsSync(p),
+        executableExists: (name) => findExecutable(name) !== undefined,
+        pathExists: (path) => existsSync(path),
       })
     ) {
       return false;
     }
     const exe = findExecutable("systemd-run");
-    if (!exe) return false;
-    const trueBinary = findExecutable("true") ?? "/bin/true";
-    return await new Promise<boolean>((resolve) => {
+    if (exe === undefined) return false;
+    const trueBinary = findExecutable("true") ?? findExecutable("echo") ?? "/bin/true";
+    return await new Promise<boolean>((resolvePromise) => {
       let settled = false;
       const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve(ok);
+        resolvePromise(ok);
       };
       const child = spawn(exe, buildSystemdProbeArgs(trueBinary), {
         stdio: "ignore",
         env: process.env,
+        windowsHide: true,
       });
       const timer = setTimeout(() => {
         try {
@@ -166,8 +270,12 @@ function probeSystemdUserScope(): Promise<boolean> {
         done(false);
       }, 3000);
       timer.unref();
-      child.once("error", () => { done(false); });
-      child.once("exit", (code) => { done(code === 0); });
+      child.once("error", () => {
+        done(false);
+      });
+      child.once("exit", (code) => {
+        done(code === 0);
+      });
     });
   })();
   return systemdProbePromise;
@@ -179,11 +287,26 @@ export async function systemdUserScopeAvailable(): Promise<boolean> {
 
 export async function resolveProcessBackend(config: ProcessConfig | undefined): Promise<"direct" | "systemd"> {
   if (!config || config.backend === "direct") return "direct";
+  if (!hostPlatform().isLinux) return "direct";
   return (await probeSystemdUserScope()) ? "systemd" : "direct";
 }
 
-function killProcessGroup(pid: number | undefined, signal: NodeJS.Signals): void {
-  if (!pid || pid <= 0) return;
+/** Terminate a process tree: process group on POSIX, `taskkill /T` on Windows. */
+export function killProcessTree(
+  pid: number | undefined,
+  platform: PlatformInfo,
+  signal: NodeJS.Signals,
+): void {
+  if (pid === undefined || pid <= 0) return;
+  if (platform.isWindows) {
+    const args = ["/PID", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])];
+    try {
+      spawnSync("taskkill.exe", args, { stdio: "ignore", timeout: 2000, windowsHide: true });
+    } catch {
+      // taskkill missing or already gone
+    }
+    return;
+  }
   try {
     process.kill(-pid, signal);
   } catch {
@@ -196,7 +319,7 @@ function killProcessGroup(pid: number | undefined, signal: NodeJS.Signals): void
 }
 
 function signalSystemdUnit(unit: string | undefined, signal: NodeJS.Signals): void {
-  if (!unit) return;
+  if (unit === undefined) return;
   try {
     spawnSync("systemctl", buildSystemdKillArgs(unit, signal), {
       stdio: "ignore",
@@ -233,17 +356,17 @@ function registerActiveProcess(pid: number, entry: ActiveProcessEntry): void {
 }
 
 function unregisterActiveProcess(pid: number | undefined): void {
-  if (pid) activeProcesses.delete(pid);
+  if (pid !== undefined) activeProcesses.delete(pid);
 }
 
 export function activeProcessCount(): number {
   return activeProcesses.size;
 }
 
-function resolveExistingPaths(raw: readonly string[], home: string): string[] {
+function resolveExistingPaths(raw: readonly string[], home: string, platform: PlatformInfo): string[] {
   const out: string[] = [];
   for (const item of raw) {
-    const expanded = expandConfiguredPath(item, home);
+    const expanded = expandConfiguredPath(item, home, platform);
     if (!existsSync(expanded)) continue;
     try {
       out.push(realpathSync(expanded));
@@ -254,6 +377,7 @@ function resolveExistingPaths(raw: readonly string[], home: string): string[] {
   return [...new Set(out)];
 }
 
+/** Deny paths that live under a mounted root, as bwrap/Seatbelt mask entries. */
 export function collectSandboxMasks(
   runtime: SandboxRuntime,
   mountedRoots: readonly string[],
@@ -261,7 +385,7 @@ export function collectSandboxMasks(
   const masks: MaskEntry[] = [];
   const seen = new Set<string>();
   for (const raw of runtime.config.files.denyPaths) {
-    const expanded = expandConfiguredPath(raw, runtime.home);
+    const expanded = expandConfiguredPath(raw, runtime.home, runtime.platform);
     let real = expanded;
     try {
       real = realpathSync(expanded);
@@ -269,8 +393,8 @@ export function collectSandboxMasks(
       // non-existent path
     }
     const candidate = existsSync(real) ? real : existsSync(expanded) ? expanded : undefined;
-    if (!candidate || seen.has(candidate)) continue;
-    if (!mountedRoots.some((root) => isInside(candidate, root))) continue;
+    if (candidate === undefined || seen.has(candidate)) continue;
+    if (!mountedRoots.some((root) => isInsidePath(candidate, root, runtime.platform))) continue;
     try {
       const st = lstatSync(candidate);
       masks.push({ path: candidate, kind: st.isDirectory() ? "dir" : "file" });
@@ -290,22 +414,26 @@ export interface SandboxLaunchOptions {
   extraReadOnly?: readonly string[] | undefined;
   extraWritable?: readonly string[] | undefined;
   env?: Record<string, string> | undefined;
-  argv: readonly string[];
-  hostname?: string;
+  argv?: readonly string[] | undefined;
+  shellCommand?: string | undefined;
+  hostname?: string | undefined;
   kind?: string | undefined;
   runtime?: SandboxRuntime | undefined;
 }
 
 export interface SandboxLaunch {
-  /** Executable to spawn (bwrap directly, or systemd-run wrapping bwrap). */
   executable: string;
-  /** Resolved bubblewrap binary path. */
-  bwrap: string;
   args: string[];
   spawnEnv: NodeJS.ProcessEnv;
-  backend: "direct" | "systemd";
-  unit?: string;
+  backend: SandboxBackend;
+  bwrap?: string | undefined;
+  unit?: string | undefined;
   runtime: SandboxRuntime;
+  /** Pass `windowsVerbatimArguments` (cmd.exe shim wrapping). */
+  verbatim: boolean;
+  /** True when the backend cannot enforce filesystem isolation (Windows policy/WSL). */
+  advisory: boolean;
+  description: string;
 }
 
 function shellQuote(value: string): string {
@@ -313,191 +441,357 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
+function linuxSandboxPath(runtime: SandboxRuntime): string {
+  const entries = [
+    "/run/current-system/sw/bin",
+    "/run/wrappers/bin",
+    `/etc/profiles/per-user/${runtime.user}/bin`,
+    "/nix/var/nix/profiles/default/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+  ];
+  for (const root of [...runtime.policy.writableRoots, ...runtime.policy.readableRoots]) {
+    entries.unshift(`${root}/bin`);
+    entries.unshift(`${root}/node_modules/.bin`);
+  }
+  return [...new Set(entries)].join(":");
+}
+
+function hostSandboxPath(runtime: SandboxRuntime): string {
+  const source = runtime.platform.env["PATH"] ?? runtime.platform.env["Path"] ?? "";
+  const allowedRoots = [
+    ...systemReadRoots(runtime.platform, {
+      nodeDir: resolve(process.execPath, ".."),
+      extra: bundledBinDirs(defaultAgentDir()),
+    }),
+    ...runtime.policy.writableRoots,
+    ...runtime.policy.readableRoots,
+  ];
+  const entries = (source === "" ? [] : source.split(runtime.platform.pathDelimiter))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .filter((entry) => allowedRoots.some((root) => isInsidePath(entry, root, runtime.platform)));
+  if (entries.length === 0) {
+    for (const root of allowedRoots) entries.push(root);
+  }
+  return [...new Set(entries)].join(runtime.platform.pathDelimiter);
+}
+
+let privateTempDirCache: string | undefined;
+
+/**
+ * One private temp directory per pi process (created lazily, 0700). Per-call
+ * directories would leak an empty directory on every bash command.
+ */
+function privateTempDir(agentDir: string): string {
+  if (privateTempDirCache === undefined) {
+    const dir = join(agentDir, "tmp", `sandbox-${process.pid}`);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    privateTempDirCache = dir;
+  }
+  return privateTempDirCache;
+}
+
+function resolveShell(runtime: SandboxRuntime): ShellChoice | undefined {
+  return hostShell(runtime.config.shellPath);
+}
+
+/** Build all backend-specific launch parameters for one sandboxed command. */
 export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promise<SandboxLaunch> {
-  const runtime = options.runtime ?? (await createSandboxRuntime(options.agentDir, options.workspace));
-  const bwrap = resolveBwrapPath(runtime.config, runtime.user);
-  if (!bwrap) {
+  const runtime =
+    options.runtime ??
+    activeSandboxRuntime(options.workspace) ??
+    (await createSandboxRuntime(options.agentDir, options.workspace));
+  const platform = runtime.platform;
+  const config = runtime.config;
+
+  if (options.argv === undefined && options.shellCommand === undefined) {
+    throw new Error("Sandbox: prepareSandboxLaunch requires argv or shellCommand");
+  }
+  const cwdRaw = options.cwd ?? runtime.workspace;
+  const cwd = await realpath(toAbsolutePath(cwdRaw, platform, runtime.workspace)).catch(() => {
+    throw new Error(`Sandbox: working directory does not exist: ${cwdRaw}`);
+  });
+  if (!isInsidePath(cwd, runtime.workspace, platform)) {
+    throw new Error(`Sandbox: cwd blocked outside workspace: ${cwdRaw}`);
+  }
+  if (runtime.policy.permissions.check(runtime.workspace, "read") !== "allowed") {
     throw new Error(
-      "Sandbox: bubblewrap (bwrap) not found. Install bubblewrap or set bwrapPath in agent/sandbox.json.",
+      `Sandbox: folder is not trusted: ${runtime.workspace}\n` +
+        "Answer the folder trust prompt, or run /permissions trust to grant access.",
     );
   }
-  const cwd = await realpath(resolve(options.cwd ?? runtime.workspace)).catch(() => {
-    throw new Error(`Sandbox: working directory does not exist: ${options.cwd ?? runtime.workspace}`);
-  });
-  if (!isInside(cwd, runtime.workspace)) {
-    throw new Error(`Sandbox: cwd blocked outside workspace: ${options.cwd ?? runtime.workspace}`);
-  }
 
-  const sourceEnv = { ...process.env, ...(options.env ?? {}) };
-  const requestedNetwork = options.network ?? runtime.config.bash.network;
-  const networkMode = runtime.config.network.mode;
-  const useAllowlistNetwork = requestedNetwork && networkMode === "allowlist";
+  const requestedNetwork = options.network ?? config.bash.network;
+  const networkMode = platform.isLinux
+    ? config.network.mode
+    : config.network.mode === "allowlist"
+      ? "host"
+      : config.network.mode;
+  const useAllowlistNetwork = requestedNetwork && networkMode === "allowlist" && platform.isLinux;
   const useHostNetwork = requestedNetwork && networkMode === "host";
+  const networkAllowed = requestedNetwork && networkMode !== "isolated";
+
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const sourceEnv = { ...platform.env, ...(options.env ?? {}) };
   const sshPlan = buildSshForwardingPlan({
-    config: runtime.config.ssh,
+    config: config.ssh,
     home: runtime.home,
     sourceEnv,
     uid,
-    pathExists: (p) => existsSync(p),
-    isSocket: (p) => {
+    pathExists: (path) => existsSync(path),
+    isSocket: (path) => {
       try {
-        return lstatSync(p).isSocket();
+        return lstatSync(path).isSocket();
       } catch {
         return false;
       }
     },
-    realpath: (p) => {
+    realpath: (path) => {
       try {
-        return realpathSync(p);
+        return realpathSync(path);
       } catch {
-        return p;
+        return path;
       }
     },
   });
 
   const bridgeSourcePath = fileURLToPath(new URL("../sandbox/net-bridge.mjs", import.meta.url));
-  const nodePath = findExecutable("node", runtime.user) ?? "/run/current-system/sw/bin/node";
-  const sshPath = findExecutable("ssh", runtime.user) ?? "/run/current-system/sw/bin/ssh";
+  const nodePath = findExecutable("node") ?? "/run/current-system/sw/bin/node";
+  const sshBinary = findExecutable("ssh") ?? "/run/current-system/sw/bin/ssh";
   const netPlan = useAllowlistNetwork
-    ? await prepareAllowlistNetwork(runtime.config.network, bridgeSourcePath, { nodePath, sshPath })
+    ? await prepareAllowlistNetwork(config.network, bridgeSourcePath, { nodePath, sshPath: sshBinary })
     : undefined;
-  const extraReadOnly = resolveExistingPaths(
+
+  const grantedReadOnly = resolveExistingPaths(
     [
-      ...runtime.config.bash.extraReadOnly,
+      ...runtime.policy.readableRoots,
       ...sshPlan.extraReadOnly,
       ...(netPlan?.extraReadOnly ?? []),
       ...(options.extraReadOnly ?? []),
     ],
     runtime.home,
+    platform,
   );
-  const extraWritable = resolveExistingPaths(
-    [...runtime.config.bash.extraWritable, ...(options.extraWritable ?? [])],
+  const grantedWritable = resolveExistingPaths(
+    [...runtime.policy.writableRoots, ...(options.extraWritable ?? [])],
     runtime.home,
+    platform,
   );
-  const writableSet = new Set(extraWritable);
-  const readOnly = extraReadOnly.filter((p) => !writableSet.has(p));
-  const network = useHostNetwork;
+  const writableSet = new Set(grantedWritable.map((path) => toAbsolutePath(path, platform)));
+  const readOnly = grantedReadOnly.filter((path) => !writableSet.has(toAbsolutePath(path, platform)));
 
+  const tempDir = platform.isWindows ? privateTempDir(options.agentDir) : platform.tempDir;
   const envMap = new Map(
-    buildSafeEnv({
-      home: runtime.home,
+    buildSandboxEnv({
+      info: platform,
       user: runtime.user,
+      home: runtime.home,
+      tempDir,
       sourceEnv,
+      overrides: {
+        [platform.isWindows ? "Path" : "PATH"]: platform.isLinux ? linuxSandboxPath(runtime) : hostSandboxPath(runtime),
+        ...(platform.isWindows
+          ? {}
+          : { SHELL: resolveShell(runtime)?.path ?? "/bin/sh" }),
+      },
     }),
   );
   for (const [key, value] of Object.entries(netPlan?.env ?? {})) envMap.set(key, value);
-  if (netPlan) {
-    const currentPath = envMap.get("PATH") ?? "/run/current-system/sw/bin:/run/wrappers/bin";
+  if (netPlan !== undefined) {
+    const currentPath = envMap.get("PATH") ?? "/run/current-system/sw/bin";
     envMap.set("PATH", `${netPlan.stateDir}/bin:${currentPath}`);
   }
   for (const [key, value] of Object.entries(sshPlan.env)) envMap.set(key, value);
   for (const [key, value] of Object.entries(options.env ?? {})) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    if (key === "SSH_AUTH_SOCK" && sshPlan.agentSocket) {
+    if (key === "SSH_AUTH_SOCK" && sshPlan.agentSocket !== undefined) {
       envMap.set(key, sshPlan.agentSocket);
     } else {
       envMap.set(key, value);
     }
   }
-  const finalArgv = netPlan
-    ? (() => {
-        const proxyCommand = `${shellQuote(nodePath)} ${shellQuote(netPlan.bridgePath)} ssh-proxy ${shellQuote(netPlan.socketPath)} %h %p`;
-        const proxyOption = shellQuote(`ProxyCommand=${proxyCommand}`);
-        const current = envMap.get("GIT_SSH_COMMAND") ?? "ssh -F /dev/null -o BatchMode=yes";
-        if (!/ProxyCommand/i.test(current)) {
-          envMap.set("GIT_SSH_COMMAND", `${current} -o ${proxyOption}`);
-        }
-        return [
-          nodePath,
-          netPlan.bridgePath,
-          "proxy",
-          netPlan.socketPath,
-          String(netPlan.proxyPort),
-          "--",
-          ...options.argv,
-        ];
-      })()
-    : options.argv;
-  const env = [...envMap.entries()].sort(([a], [b]) => a.localeCompare(b));
 
-  const masks = collectSandboxMasks(runtime, [runtime.workspace, ...readOnly, ...extraWritable]);
-  if (sshPlan.maskSystemSshConfig) {
-    const sshConfigTarget = resolveSystemSshConfigMask(
-      (p) => existsSync(p),
-      (p) => realpathSync(p),
-    );
-    if (sshConfigTarget && !masks.some((mask) => mask.path === sshConfigTarget)) {
-      masks.push({ path: sshConfigTarget, kind: "file" });
-    }
+  const shell = resolveShell(runtime);
+  const requestedArgv: readonly string[] =
+    options.shellCommand !== undefined
+      ? shell !== undefined
+        ? shellInvocation(shell, options.shellCommand, platform)
+        : platform.isWindows
+          ? [platform.env["COMSPEC"] ?? "cmd.exe", "/d", "/s", "/c", options.shellCommand]
+          : ["/bin/sh", "-c", options.shellCommand]
+      : options.argv ?? [];
+
+  const masks = collectSandboxMasks(runtime, [runtime.workspace, ...readOnly, ...grantedWritable]);
+  const sshConfigTarget = sshPlan.maskSystemSshConfig
+    ? resolveSystemSshConfigMask(
+        (path) => existsSync(path),
+        (path) => realpathSync(path),
+      )
+    : undefined;
+  if (sshConfigTarget !== undefined && !masks.some((mask) => mask.path === sshConfigTarget)) {
+    masks.push({ path: sshConfigTarget, kind: "file" });
   }
 
-  const args = buildSandboxCommandArgs({
-    workspace: runtime.workspace,
-    cwd,
-    home: runtime.home,
-    user: runtime.user,
-    network,
-    extraReadOnly: readOnly,
-    extraWritable,
-    fileMounts: netPlan?.fileMounts,
-    masks,
-    env,
-    argv: finalArgv,
-    hostname: options.hostname ?? "pi-tool",
+  const systemRoots = systemReadRoots(platform, {
+    nodeDir: resolve(process.execPath, ".."),
+    extra: platform.isLinux ? [...(netPlan?.extraReadOnly ?? [])] : bundledBinDirs(defaultAgentDir()),
   });
 
-  const spawnEnv: NodeJS.ProcessEnv = {
-    PATH: "/run/current-system/sw/bin:/run/wrappers/bin",
-  };
-  let executable = bwrap;
-  let finalArgs = args;
-  let unit: string | undefined;
-  let backend: "direct" | "systemd" = "direct";
-  if ((await resolveProcessBackend(runtime.config.process)) === "systemd") {
-    const systemdRun = findExecutable("systemd-run", runtime.user);
-    if (systemdRun) {
-      backend = "systemd";
-      unit = makeScopeUnit(options.kind ?? "tool", process.pid, ++processCounter);
-      executable = systemdRun;
-      finalArgs = buildSystemdScopeArgs({
-        unit,
-        description: `pi ${options.kind ?? "tool"} sandbox`,
-        config: runtime.config.process,
-        argv: [bwrap, ...args],
-      });
-      for (const key of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HOME", "USER", "LOGNAME"]) {
-        const value = process.env[key];
-        if (typeof value === "string" && value !== "") spawnEnv[key] = value;
+  if (platform.isLinux) {
+    const bwrap = resolveBwrapPath(config, runtime.user);
+    if (bwrap === undefined) {
+      throw new Error(
+        "Sandbox: bubblewrap (bwrap) not found. Install bubblewrap (e.g. `nix profile install nixpkgs#bubblewrap`) or set bwrapPath in agent/sandbox.json.",
+      );
+    }
+    let argv = [...requestedArgv];
+    if (netPlan !== undefined) {
+      const proxyCommand = `${shellQuote(nodePath)} ${shellQuote(netPlan.bridgePath)} ssh-proxy ${shellQuote(netPlan.socketPath)} %h %p`;
+      const proxyOption = shellQuote(`ProxyCommand=${proxyCommand}`);
+      const current = envMap.get("GIT_SSH_COMMAND") ?? "ssh -F /dev/null -o BatchMode=yes";
+      if (!/ProxyCommand/i.test(current)) envMap.set("GIT_SSH_COMMAND", `${current} -o ${proxyOption}`);
+      argv = [nodePath, netPlan.bridgePath, "proxy", netPlan.socketPath, String(netPlan.proxyPort), "--", ...argv];
+    }
+    const env = [...envMap.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const args = buildBwrapArgs({
+      workspace: runtime.workspace,
+      cwd,
+      home: runtime.home,
+      systemRoots,
+      readableRoots: readOnly,
+      writableRoots: grantedWritable,
+      fileMounts: netPlan?.fileMounts ?? [],
+      masks,
+      env,
+      argv,
+      network: useHostNetwork,
+      hostname: options.hostname ?? "pi-tool",
+    });
+    const spawnEnv: NodeJS.ProcessEnv = { PATH: "/run/current-system/sw/bin:/run/wrappers/bin" };
+    let executable = bwrap;
+    let finalArgs = args;
+    let unit: string | undefined;
+    let backend: SandboxBackend = "bwrap";
+    if ((await resolveProcessBackend(config.process)) === "systemd") {
+      const systemdRun = findExecutable("systemd-run");
+      if (systemdRun !== undefined) {
+        backend = "bwrap";
+        unit = makeScopeUnit(options.kind ?? "tool", process.pid, ++processCounter);
+        executable = systemdRun;
+        finalArgs = buildSystemdScopeArgs({
+          unit,
+          description: `pi ${options.kind ?? "tool"} sandbox`,
+          config: config.process,
+          argv: [bwrap, ...args],
+        });
+        for (const key of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HOME", "USER", "LOGNAME"]) {
+          const value = process.env[key];
+          if (value !== undefined && value !== "") spawnEnv[key] = value;
+        }
       }
     }
+    return {
+      executable,
+      args: finalArgs,
+      spawnEnv,
+      backend,
+      bwrap,
+      ...(unit !== undefined ? { unit } : {}),
+      runtime,
+      verbatim: false,
+      advisory: false,
+      description: unit !== undefined ? "bubblewrap + systemd user scope" : "bubblewrap",
+    };
   }
+
+  if (platform.isMacOS) {
+    const sandboxExec = runtime.capabilities.sandboxExec;
+    if (sandboxExec === undefined) {
+      throw new Error(
+        "Sandbox: sandbox-exec not found. macOS ships it in /usr/bin; check that the system volume is intact.",
+      );
+    }
+    const profile = buildSeatbeltProfile({
+      workspace: runtime.workspace,
+      systemRoots: [...SEATBELT_RUNTIME_ROOTS, ...systemRoots],
+      readableRoots: readOnly,
+      writableRoots: grantedWritable,
+      denyPaths: [...masks.map((mask) => mask.path), ...protectedSecretPaths(platform, { agentDir: options.agentDir, home: runtime.home })],
+      tempDir,
+      network: networkAllowed,
+    });
+    return {
+      executable: sandboxExec,
+      args: buildSeatbeltArgs(profile, requestedArgv, sandboxExec),
+      spawnEnv: Object.fromEntries(envMap),
+      backend: "seatbelt",
+      runtime,
+      verbatim: false,
+      advisory: false,
+      description: "seatbelt (sandbox-exec)",
+    };
+  }
+
+  if (!platform.isWindows) {
+    throw new Error(`Sandbox: no process-sandbox backend for ${platform.os}.`);
+  }
+
+  // Windows: either delegate into WSL (real VM boundary, no bwrap dependency)
+  // or run with a hardened policy: cleared env, private temp, trust gate.
+  if (config.windows.backend === "wsl" && runtime.capabilities.wsl !== undefined) {
+    const wsl = buildWslLaunch({
+      wslExe: runtime.capabilities.wsl,
+      ...(config.windows.distro !== undefined ? { distro: config.windows.distro } : {}),
+      workspace: runtime.workspace,
+      cwd,
+      argv: requestedArgv,
+      env: [...envMap.entries()].filter(([key]) => key !== "Path" && key !== "PATH"),
+      ...(config.windows.mountRoot !== undefined ? { mountRoot: config.windows.mountRoot } : {}),
+    });
+    return {
+      executable: wsl.file,
+      args: wsl.args,
+      spawnEnv: Object.fromEntries(envMap),
+      backend: "wsl",
+      runtime,
+      verbatim: false,
+      advisory: true,
+      description: "WSL delegation (process isolation; Windows drives stay visible)",
+    };
+  }
+
+  const launch = planProcessLaunch(requestedArgv, platform, fsLookup, {
+    extraDirs: bundledBinDirs(options.agentDir),
+  });
   return {
-    executable,
-    bwrap,
-    args: finalArgs,
-    spawnEnv,
-    backend,
-    ...(unit ? { unit } : {}),
+    executable: launch.file,
+    args: launch.args,
+    spawnEnv: Object.fromEntries(envMap),
+    backend: "windows",
     runtime,
+    verbatim: launch.verbatim,
+    advisory: true,
+    description: "Windows policy (cleared env, private temp, trust gate; no filesystem sandbox)",
   };
 }
 
 export interface RunSandboxOptions {
   agentDir: string;
   workspace: string;
-  cwd?: string;
-  network?: boolean;
-  extraReadOnly?: readonly string[];
-  extraWritable?: readonly string[];
-  env?: Record<string, string>;
+  cwd?: string | undefined;
+  network?: boolean | undefined;
+  extraReadOnly?: readonly string[] | undefined;
+  extraWritable?: readonly string[] | undefined;
+  env?: Record<string, string> | undefined;
   argv?: readonly string[] | undefined;
   shellCommand?: string | undefined;
-  timeoutSec?: number;
-  maxOutputBytes?: number;
+  timeoutSec?: number | undefined;
+  maxOutputBytes?: number | undefined;
   signal?: AbortSignal | undefined;
-  runtime?: SandboxRuntime;
-  kind?: string;
+  runtime?: SandboxRuntime | undefined;
+  kind?: string | undefined;
   onData?: ((chunk: Buffer, stream: "stdout" | "stderr") => void) | undefined;
 }
 
@@ -514,6 +808,10 @@ export interface RunResult {
   truncated: boolean;
   command: string;
   error?: string | undefined;
+  /** Backend used for the run (absent when preparation failed). */
+  backend?: SandboxBackend | undefined;
+  /** True when the backend could not enforce filesystem isolation. */
+  advisory?: boolean | undefined;
 }
 
 function truncateMiddle(text: string, maxBytes: number): { text: string; truncated: boolean } {
@@ -529,51 +827,38 @@ function truncateMiddle(text: string, maxBytes: number): { text: string; truncat
   return { text: `${head}${marker}${tail}`, truncated: true };
 }
 
+function displayCommand(options: RunSandboxOptions): string {
+  if (options.shellCommand !== undefined) return options.shellCommand;
+  return (options.argv ?? []).join(" ");
+}
+
 export async function runSandboxed(options: RunSandboxOptions): Promise<RunResult> {
   const timeoutSec = options.timeoutSec ?? 120;
   const maxOutputBytes = Math.max(1024, options.maxOutputBytes ?? 64 * 1024);
   const started = Date.now();
-  const argv =
-    options.argv ??
-    (options.shellCommand !== undefined
-      ? ["/run/current-system/sw/bin/bash", "-c", options.shellCommand]
-      : undefined);
-  if (!argv || argv.length === 0) {
+  const command = displayCommand(options);
+  const fail = (error: string, extra: Partial<RunResult> = {}): RunResult => ({
+    ok: false,
+    exitCode: null,
+    signal: null,
+    timedOut: false,
+    aborted: false,
+    durationMs: Date.now() - started,
+    stdout: "",
+    stderr: "",
+    combined: "",
+    truncated: false,
+    command,
+    error,
+    ...extra,
+  });
+
+  if (options.argv === undefined && options.shellCommand === undefined) {
     throw new Error("runSandboxed requires argv or shellCommand");
   }
-  const command = options.shellCommand ?? argv.join(" ");
-
-  if (options.signal?.aborted) {
-    return {
-      ok: false,
-      exitCode: null,
-      signal: null,
-      timedOut: false,
-      aborted: true,
-      durationMs: 0,
-      stdout: "",
-      stderr: "",
-      combined: "",
-      truncated: false,
-      command,
-      error: "aborted",
-    };
-  }
+  if (options.signal?.aborted) return fail("aborted", { aborted: true, durationMs: 0 });
   if (!Number.isFinite(timeoutSec) || timeoutSec < 0) {
-    return {
-      ok: false,
-      exitCode: null,
-      signal: null,
-      timedOut: false,
-      aborted: false,
-      durationMs: 0,
-      stdout: "",
-      stderr: "",
-      combined: "",
-      truncated: false,
-      command,
-      error: "Invalid timeout; use a positive number of seconds or 0 for no timeout.",
-    };
+    return fail("Invalid timeout; use a positive number of seconds or 0 for no timeout.", { durationMs: 0 });
   }
 
   let launch: SandboxLaunch;
@@ -581,47 +866,36 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
     launch = await prepareSandboxLaunch({
       agentDir: options.agentDir,
       workspace: options.workspace,
-      cwd: options.cwd,
-      network: options.network,
-      extraReadOnly: options.extraReadOnly,
-      extraWritable: options.extraWritable,
-      env: options.env,
-      argv,
-      kind: options.kind,
-      runtime: options.runtime,
+      ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+      ...(options.network !== undefined ? { network: options.network } : {}),
+      ...(options.extraReadOnly !== undefined ? { extraReadOnly: options.extraReadOnly } : {}),
+      ...(options.extraWritable !== undefined ? { extraWritable: options.extraWritable } : {}),
+      ...(options.env !== undefined ? { env: options.env } : {}),
+      ...(options.argv !== undefined ? { argv: options.argv } : {}),
+      ...(options.shellCommand !== undefined ? { shellCommand: options.shellCommand } : {}),
+      ...(options.kind !== undefined ? { kind: options.kind } : {}),
+      ...(options.runtime !== undefined ? { runtime: options.runtime } : {}),
     });
   } catch (err) {
-    return {
-      ok: false,
-      exitCode: null,
-      signal: null,
-      timedOut: false,
-      aborted: false,
-      durationMs: Date.now() - started,
-      stdout: "",
-      stderr: "",
-      combined: "",
-      truncated: false,
-      command,
-      error: err instanceof Error ? err.message : String(err),
-    };
+    return fail(err instanceof Error ? err.message : String(err));
   }
 
+  const platform = launch.runtime.platform;
   return await new Promise<RunResult>((resolvePromise) => {
     const child = spawn(launch.executable, launch.args, {
       stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
+      detached: !platform.isWindows,
       env: launch.spawnEnv,
+      cwd: platform.isWindows ? options.cwd ?? launch.runtime.workspace : undefined,
+      windowsHide: platform.isWindows,
+      windowsVerbatimArguments: launch.verbatim,
     });
     const graceMs = launch.runtime.config.process.graceMs;
-    if (child.pid) {
-      registerActiveProcess(child.pid, {
-        kill: (sig) => {
-          killProcessGroup(child.pid, sig);
-          signalSystemdUnit(launch.unit, sig);
-        },
-      });
-    }
+    const killTree = (sig: NodeJS.Signals) => {
+      killProcessTree(child.pid, platform, sig);
+      signalSystemdUnit(launch.unit, sig);
+    };
+    if (child.pid !== undefined) registerActiveProcess(child.pid, { kill: killTree });
     let stdoutBuf: Buffer = Buffer.alloc(0);
     let stderrBuf: Buffer = Buffer.alloc(0);
     let totalBytes = 0;
@@ -647,7 +921,9 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
           exitWaiters.delete(waiter);
           resolveWait(value);
         };
-        const timer = setTimeout(() => { waiter(false); }, Math.max(0, ms));
+        const timer = setTimeout(() => {
+          waiter(false);
+        }, Math.max(0, ms));
         exitWaiters.add(waiter);
       });
     };
@@ -655,14 +931,12 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
     const append = (current: Buffer, chunk: Buffer): Buffer => {
       const next = current.length === 0 ? chunk : Buffer.concat([current, chunk]);
       totalBytes += chunk.length;
-      if (next.length > hardCap) {
-        return next.subarray(next.length - hardCap);
-      }
+      if (next.length > hardCap) return next.subarray(next.length - hardCap);
       return next;
     };
     const cleanup = () => {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-      if (options.signal) options.signal.removeEventListener("abort", onAbort);
+      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+      if (options.signal !== undefined) options.signal.removeEventListener("abort", onAbort);
     };
     const finish = (result: Omit<RunResult, "durationMs" | "command">) => {
       if (settled) return;
@@ -675,6 +949,8 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       const combined = truncateMiddle(combinedRaw, maxOutputBytes);
       resolvePromise({
         ...result,
+        backend: launch.backend,
+        advisory: launch.advisory,
         stdout: stdout.text,
         stderr: stderr.text,
         combined: combined.text,
@@ -690,38 +966,45 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       else timedOut = true;
       void terminateWithGrace({
         graceMs,
-        signalProcess: (sig) => { killProcessGroup(child.pid, sig); },
-        signalUnit: (sig) => { signalSystemdUnit(launch.unit, sig); },
+        signalProcess: (sig) => {
+          killTree(sig);
+        },
+        signalUnit: (sig) => {
+          signalSystemdUnit(launch.unit, sig);
+        },
         waitExited,
       }).then(() => {
         if (settled) return;
-        // Final fallback if the exit event never arrives after SIGKILL.
         const fallback = setTimeout(() => {
           if (settled) return;
           finish({
             ok: false,
             exitCode: null,
-            signal: "SIGKILL",
+            signal: platform.isWindows ? null : "SIGKILL",
             timedOut,
             aborted,
             stdout: stdoutBuf.toString("utf8"),
             stderr: stderrBuf.toString("utf8"),
             combined: "",
             truncated: totalBytes > maxOutputBytes,
-            error: aborted ? "aborted" : `timeout after ${timeoutSec}s`,
+            error: aborted ? "aborted" : `timeout after ${String(timeoutSec)}s`,
           });
         }, 500);
         fallback.unref();
       });
     };
-    const onAbort = () => { terminate("abort"); };
+    const onAbort = () => {
+      terminate("abort");
+    };
 
-    if (options.signal) {
+    if (options.signal !== undefined) {
       options.signal.addEventListener("abort", onAbort, { once: true });
       if (options.signal.aborted) onAbort();
     }
     if (timeoutSec > 0) {
-      timeoutHandle = setTimeout(() => { terminate("timeout"); }, timeoutSec * 1000);
+      timeoutHandle = setTimeout(() => {
+        terminate("timeout");
+      }, timeoutSec * 1000);
     }
 
     child.stdout.on("data", (chunk: Buffer) => {
@@ -749,12 +1032,9 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
     });
     child.once("exit", (code, signal) => {
       markExited();
-      const exitCode = code ?? (signal ? 128 + osConstants.signals[signal] : null);
-      const error = aborted
-        ? "aborted"
-        : timedOut
-          ? `timeout after ${timeoutSec}s`
-          : undefined;
+      const signalNumber = signal === null ? undefined : osConstants.signals[signal];
+      const exitCode = code ?? (signalNumber !== undefined ? 128 + signalNumber : null);
+      const error = aborted ? "aborted" : timedOut ? `timeout after ${String(timeoutSec)}s` : undefined;
       finish({
         ok: !aborted && !timedOut && exitCode === 0,
         exitCode,
@@ -777,13 +1057,17 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
   kill: (graceMs?: number) => void;
   forceKill: () => void;
   unit?: string;
-  backend: "direct" | "systemd";
+  backend: SandboxBackend;
 }> {
   const launch = await prepareSandboxLaunch(options);
+  const platform = launch.runtime.platform;
   const child = spawn(launch.executable, launch.args, {
     stdio: ["pipe", "pipe", "pipe"],
-    detached: true,
+    detached: !platform.isWindows,
     env: launch.spawnEnv,
+    windowsHide: platform.isWindows,
+    cwd: platform.isWindows ? options.cwd ?? launch.runtime.workspace : undefined,
+    windowsVerbatimArguments: launch.verbatim,
   });
   const graceMs = launch.runtime.config.process.graceMs;
   let exited = false;
@@ -802,22 +1086,20 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
         exitWaiters.delete(waiter);
         resolveWait(value);
       };
-      const timer = setTimeout(() => { waiter(false); }, Math.max(0, ms));
+      const timer = setTimeout(() => {
+        waiter(false);
+      }, Math.max(0, ms));
       exitWaiters.add(waiter);
     });
   };
-  const forceKill = () => {
-    killProcessGroup(child.pid, "SIGKILL");
-    signalSystemdUnit(launch.unit, "SIGKILL");
+  const killTree = (sig: NodeJS.Signals) => {
+    killProcessTree(child.pid, platform, sig);
+    signalSystemdUnit(launch.unit, sig);
   };
-  if (child.pid) {
-    registerActiveProcess(child.pid, {
-      kill: (sig) => {
-        killProcessGroup(child.pid, sig);
-        signalSystemdUnit(launch.unit, sig);
-      },
-    });
-  }
+  const forceKill = () => {
+    killTree("SIGKILL");
+  };
+  if (child.pid !== undefined) registerActiveProcess(child.pid, { kill: killTree });
   child.once("exit", () => {
     markExited();
     unregisterActiveProcess(child.pid);
@@ -831,8 +1113,12 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
     killing = true;
     void terminateWithGrace({
       graceMs: grace ?? graceMs,
-      signalProcess: (sig) => { killProcessGroup(child.pid, sig); },
-      signalUnit: (sig) => { signalSystemdUnit(launch.unit, sig); },
+      signalProcess: (sig) => {
+        killTree(sig);
+      },
+      signalUnit: (sig) => {
+        signalSystemdUnit(launch.unit, sig);
+      },
       waitExited,
     });
   };
@@ -840,7 +1126,7 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
     child,
     kill,
     forceKill,
-    ...(launch.unit ? { unit: launch.unit } : {}),
+    ...(launch.unit !== undefined ? { unit: launch.unit } : {}),
     backend: launch.backend,
   };
 }

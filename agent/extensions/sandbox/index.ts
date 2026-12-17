@@ -1,22 +1,20 @@
-// index.ts — defense-in-depth sandbox for pi's built-in tools.
+// index.ts — deny-by-default sandbox for pi's built-in tools.
 //
-// Two layers:
-//   1. Bash (tool + `!` user commands) runs inside a bubblewrap sandbox:
-//      no network by default, minimal read-only root, private home/tmp,
-//      cleared env, no capabilities, nested userns disabled, workspace rw only,
-//      and sensitive paths masked.
-//   2. File tools (read/write/edit/grep/find/ls) are path-guarded to the
-//      workspace (+ configured readable roots) and deny sensitive paths such as
-//      ~/.pi/agent/auth.json.
+// Three layers:
+//   1. Folder trust: nothing is readable until the folder is trusted (the same
+//      "Do you trust this folder?" decision pi asks for project resources).
+//   2. Permissions: any other path needs a runtime grant (interactive prompt,
+//      `/permissions allow`, or permissions-state.json). Credential paths are
+//      hard-denied.
+//   3. Process sandbox: bash/git/checks/LSP run through the platform backend —
+//      bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows.
 //
-// This extension works on normal host pi and (via nested user namespaces)
-// inside `pi-sandbox` as well. Config: <agentDir>/sandbox.json.
+// Config: <agentDir>/sandbox.json. Runtime grants: <agentDir>/permissions-state.json.
 import {
-  accessSync,
   constants as fsConstants,
   createReadStream as fsCreateReadStream,
   existsSync,
-  readdirSync,
+  readFileSync,
 } from "node:fs";
 import {
   access as fsAccess,
@@ -29,7 +27,6 @@ import {
   stat as fsStat,
   writeFile as fsWriteFile,
 } from "node:fs/promises";
-import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import {
   createBashToolDefinition,
@@ -40,77 +37,55 @@ import {
   createReadToolDefinition,
   createWriteToolDefinition,
   getAgentDir,
+  withFileMutationQueue,
   type ExtensionAPI,
+  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { runSandboxed, systemdUserScopeAvailable, findExecutable } from "../shared/sandbox.ts";
+import {
+  createSandboxRuntime,
+  findExecutable,
+  runSandboxed,
+  setActiveSandboxRuntime,
+  systemdUserScopeAvailable,
+  type SandboxBackend,
+  type SandboxRuntime,
+} from "../shared/sandbox.ts";
 import { shutdownNetworkProxy } from "../shared/net.ts";
 import { findBackend, grepBackend, lsBackend, type RunOutcome, type RunRequest } from "../tools/backends.ts";
 import { loadToolsConfig } from "../tools/config.ts";
 import { chooseImplementation, detectBinaries } from "../tools/registry.ts";
-import { loadSandboxConfig, parseSandboxConfig, sandboxConfigPath, type SandboxConfig } from "./config.ts";
 import {
-  createPathPolicy,
+  loadSandboxConfig,
+  parseSandboxConfig,
+  sandboxConfigPath,
+  type SandboxConfig,
+  type TrustPromptMode,
+} from "./config.ts";
+import {
   expandHomeAndEnv,
-  isInside,
   resolveReadPath,
   resolveWritableDir,
   resolveWritePath,
+  type RequestAccess,
   type SandboxPathPolicy,
 } from "./guard.ts";
+import {
+  PermissionStore,
+  describeGrant,
+  parsePermissionState,
+  parsePermissionStateText,
+  type AccessMode,
+  type GrantScope,
+  type PermissionStateFile,
+} from "../shared/permissions.ts";
+import { isInsidePath, protectedSecretPaths, samePath, toAbsolutePath } from "../shared/platform.ts";
+import { hostPlatform } from "../shared/runtime.ts";
 
 interface ExecOptions {
   onData: (data: Buffer) => void;
   signal?: AbortSignal;
   timeout?: number;
   env?: NodeJS.ProcessEnv;
-}
-
-function findInPath(name: string): string | undefined {
-  const dirs = (process.env["PATH"] ?? "").split(":");
-  for (const dir of dirs) {
-    if (!dir) continue;
-    const candidate = join(dir, name);
-    try {
-      accessSync(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch {
-      // keep looking
-    }
-  }
-  return undefined;
-}
-
-function findStoreBwrap(): string | undefined {
-  try {
-    const names = readdirSync("/nix/store")
-      .filter((name) => /-bubblewrap-[^/]+$/.test(name))
-      .sort()
-      .reverse();
-    for (const name of names) {
-      const candidate = join("/nix/store", name, "bin", "bwrap");
-      try {
-        accessSync(candidate, fsConstants.X_OK);
-        return candidate;
-      } catch {
-        // keep looking
-      }
-    }
-  } catch {
-    // no /nix/store
-  }
-  return undefined;
-}
-
-function resolveBwrap(config: SandboxConfig): string | undefined {
-  if (config.bwrapPath) {
-    try {
-      accessSync(config.bwrapPath, fsConstants.X_OK);
-      return config.bwrapPath;
-    } catch {
-      return undefined;
-    }
-  }
-  return findInPath("bwrap") ?? findStoreBwrap();
 }
 
 function detectImageMimeFromHead(head: Buffer): string | undefined {
@@ -136,84 +111,269 @@ function detectImageMimeFromHead(head: Buffer): string | undefined {
   return undefined;
 }
 
-function homeDir(): string {
-  return homedir();
+function currentUser(): string {
+  const platform = hostPlatform();
+  return platform.env["USERNAME"] ?? platform.env["USER"] ?? platform.env["LOGNAME"] ?? "user";
 }
 
-function currentUser(): string {
-  return process.env["USER"] || userInfo().username;
+/**
+ * Only the interactive TUI may block on a permission dialog. RPC clients can
+ * answer dialogs, but a headless run must never hang waiting for one; those
+ * runs grant access explicitly with /permissions allow or the state file.
+ */
+function canPrompt<T extends { mode: string; hasUI: boolean }>(ctx: T | undefined): ctx is T {
+  return ctx?.mode === "tui" && ctx.hasUI;
 }
 
 export default function (pi: ExtensionAPI) {
+  const agentDir = getAgentDir();
+  const platform = hostPlatform();
   let config: SandboxConfig = parseSandboxConfig(undefined);
   let workspaceRoot = resolve(process.cwd());
   let workspaceReal = workspaceRoot;
   let policy: SandboxPathPolicy | undefined;
-  let bwrapPath: string | undefined;
+  let runtime: SandboxRuntime | undefined;
+  let permissions: PermissionStore | undefined;
+  let liveCtx: ExtensionContext | undefined;
+  let trustResolvedFor: string | undefined;
+  let trustPromptInFlight: Promise<boolean> | undefined;
+  let advisoryNotified = false;
+  const pendingPrompts = new Map<string, Promise<boolean>>();
+  const statePath = join(agentDir, "permissions-state.json");
+
+  const permissionPlatform = {
+    isWindows: platform.isWindows,
+    caseInsensitive: platform.caseInsensitive,
+    pathSeparator: platform.pathSeparator,
+  };
 
   const requirePolicy = (): SandboxPathPolicy => {
-    if (!policy) {
-      throw new Error("Sandbox: path policy is not initialized yet.");
-    }
+    if (policy === undefined) throw new Error("Sandbox: path policy is not initialized yet.");
     return policy;
   };
 
-  const expandPath = (path: string): string => expandHomeAndEnv(path, homeDir(), process.env);
+  const expandPath = (path: string): string => expandHomeAndEnv(path, platform.home, platform.env, platform);
 
-  const rebuildPolicy = async (cwd: string) => {
-    workspaceRoot = resolve(cwd);
-    workspaceReal = await realpath(workspaceRoot).catch(() => workspaceRoot);
-    policy = await createPathPolicy({
-      workspace: workspaceReal,
-      home: homeDir(),
-      extraReadable: config.files.extraReadable.map(expandPath),
-      extraWritable: config.files.extraWritable.map(expandPath),
-      denyPaths: config.files.denyPaths.map(expandPath),
+  const persistState = async (): Promise<void> => {
+    const store = permissions;
+    if (store === undefined || !config.permissions.persist) return;
+    const body = `${JSON.stringify(store.toJSON(), null, 2)}\n`;
+    await withFileMutationQueue(statePath, async () => {
+      await fsWriteFile(statePath, body, "utf8");
     });
   };
 
-  const ensurePolicyFor = async (ctx?: { cwd?: string }) => {
-    const target = resolve(ctx?.cwd || process.cwd());
-    if (!policy || target !== workspaceRoot) {
+  const buildStore = (): PermissionStore => {
+    const protectedPaths = [
+      ...protectedSecretPaths(platform, { agentDir, home: platform.home }),
+      ...config.files.denyPaths.map(expandPath),
+    ];
+    let state: PermissionStateFile;
+    try {
+      state = parsePermissionStateText(readFileSync(statePath, "utf8"));
+    } catch {
+      state = parsePermissionState(undefined);
+    }
+    return new PermissionStore(
+      {
+        platform: permissionPlatform,
+        home: platform.home,
+        protectedPaths,
+        forbiddenRoots: [toAbsolutePath("/", platform, "/")],
+        maxGrants: config.permissions.maxGrants,
+      },
+      state,
+    );
+  };
+
+  const rebuildPolicy = async (cwd: string): Promise<void> => {
+    workspaceRoot = resolve(cwd);
+    workspaceReal = await realpath(workspaceRoot).catch(() => workspaceRoot);
+    permissions ??= buildStore();
+    runtime = await createSandboxRuntime(agentDir, workspaceReal, {
+      platform,
+      permissions,
+      requestAccess,
+    });
+    policy = runtime.policy;
+    setActiveSandboxRuntime(runtime);
+  };
+
+  // --- permission prompts ---------------------------------------------------
+
+  const askPermission = async (
+    ctx: ExtensionContext,
+    target: string,
+    mode: AccessMode,
+    kind: "file" | "dir",
+  ): Promise<boolean> => {
+    const options = ["Allow for this session", "Always allow", "Deny"];
+    const timeout = config.permissions.promptTimeoutMs;
+    const choice = await ctx.ui.select(
+      `Permission needed: ${mode === "write" ? "write" : "read"} this ${kind}?\n${target}`,
+      options,
+      { blockedKind: "permission", ...(timeout > 0 ? { timeout } : {}) },
+    );
+    const store = permissions;
+    if (store === undefined) return false;
+    if (choice === "Allow for this session") {
+      store.grant(target, mode, "session", "prompt");
+      return true;
+    }
+    if (choice === "Always allow") {
+      store.grant(target, mode, "always", "prompt");
+      await persistState();
+      return true;
+    }
+    return false;
+  };
+
+  const requestAccess: RequestAccess = async (target, mode, kind) => {
+    if (!config.enabled || !config.files.enabled || !config.permissions.enabled) return false;
+    const store = permissions;
+    if (store === undefined) return false;
+    const decision = store.check(target, mode);
+    if (decision === "allowed") return true;
+    if (decision === "protected") return false;
+    const ctx = liveCtx;
+    if (!canPrompt(ctx)) return false;
+    const key = store.key(target, mode);
+    const existing = pendingPrompts.get(key);
+    if (existing !== undefined) return await existing;
+    const pending = askPermission(ctx, target, mode, kind)
+      .catch(() => false)
+      .finally(() => {
+        pendingPrompts.delete(key);
+      });
+    pendingPrompts.set(key, pending);
+    return await pending;
+  };
+
+  // --- folder trust ---------------------------------------------------------
+
+  const trustFolder = async (
+    access: AccessMode,
+    scope: GrantScope,
+    source: "prompt" | "pi" | "config",
+  ): Promise<boolean> => {
+    const store = permissions;
+    if (store === undefined) return false;
+    const folder = store.trustFolder(workspaceReal, access, scope, source);
+    if (folder === undefined) return false;
+    trustResolvedFor = workspaceReal;
+    if (scope === "always") await persistState();
+    await rebuildPolicy(workspaceRoot);
+    return true;
+  };
+
+  const trustPromptText = (target: string): string => {
+    const homeWarning = samePath(target, platform.home, platform)
+      ? "\n\nThis is your home directory: the agent will be able to read and write all of your personal files."
+      : "";
+    return (
+      `Do you trust this folder?\n${target}\n\nTrusting it grants the sandbox access to this folder, allows ` +
+      `sandboxed commands to run there, and lets pi load project resources.${homeWarning}`
+    );
+  };
+
+  const resolveTrust = async (ctx: ExtensionContext | undefined): Promise<boolean> => {
+    const store = permissions;
+    if (store === undefined) return false;
+    if (store.isTrustedFolder(workspaceReal)) return true;
+    if (trustResolvedFor === workspaceReal) return store.isTrustedFolder(workspaceReal);
+    if (trustPromptInFlight !== undefined) return await trustPromptInFlight;
+    if (!config.enabled || !config.permissions.enabled) return false;
+
+    const promptMode: TrustPromptMode = config.permissions.trustPrompt;
+    if (ctx?.isProjectTrusted() === true || promptMode === "always") {
+      if (await trustFolder("write", "session", promptMode === "always" ? "config" : "pi")) return true;
+    }
+    if (promptMode === "never") {
+      trustResolvedFor = workspaceReal;
+      return false;
+    }
+    if (!canPrompt(ctx)) {
+      trustResolvedFor = workspaceReal;
+      return false;
+    }
+    const timeout = config.permissions.promptTimeoutMs;
+    const run = async (): Promise<boolean> => {
+      const choice = await ctx.ui.select(
+        trustPromptText(workspaceReal),
+        [
+          "Trust (read & write) for this session",
+          "Trust (read only) for this session",
+          "Trust and remember (read & write)",
+          "Do not trust",
+        ],
+        { blockedKind: "permission", ...(timeout > 0 ? { timeout } : {}) },
+      );
+      if (choice === "Trust (read & write) for this session") {
+        return await trustFolder("write", "session", "prompt");
+      }
+      if (choice === "Trust (read only) for this session") {
+        return await trustFolder("read", "session", "prompt");
+      }
+      if (choice === "Trust and remember (read & write)") {
+        return await trustFolder("write", "always", "prompt");
+      }
+      trustResolvedFor = workspaceReal;
+      return false;
+    };
+    trustPromptInFlight = run().finally(() => {
+      trustPromptInFlight = undefined;
+    });
+    return await trustPromptInFlight;
+  };
+
+  const ensurePolicyFor = async (ctx?: ExtensionContext): Promise<void> => {
+    if (ctx !== undefined) liveCtx = ctx;
+    const target = resolve(ctx?.cwd ?? process.cwd());
+    if (policy === undefined || target !== workspaceRoot) {
       await rebuildPolicy(target);
+    }
+    if (permissions !== undefined && !permissions.isTrustedFolder(workspaceReal)) {
+      await resolveTrust(ctx ?? liveCtx);
     }
   };
 
-  const refreshRuntime = async (cwd?: string) => {
-    config = loadSandboxConfig(getAgentDir());
-    bwrapPath = resolveBwrap(config);
-    await rebuildPolicy(cwd ?? workspaceRoot);
+  const refreshRuntime = async (ctx?: ExtensionContext): Promise<void> => {
+    if (ctx !== undefined) liveCtx = ctx;
+    config = loadSandboxConfig(agentDir);
+    const previous = permissions;
+    permissions = buildStore();
+    // Preserve session grants across a config reload.
+    if (previous !== undefined) {
+      for (const grant of previous.grants()) {
+        if (grant.scope === "session") permissions.grant(grant.path, grant.mode, "session", grant.source);
+      }
+      for (const folder of previous.folders()) {
+        if (folder.scope === "session") permissions.trustFolder(folder.path, folder.access, "session", folder.source);
+      }
+    }
+    await rebuildPolicy(ctx?.cwd ?? workspaceRoot);
   };
 
-  // --- bash sandbox execution ------------------------------------------
+  // --- bash sandbox execution ----------------------------------------------
 
   const execSandboxBash = async (command: string, cwd: string, options: ExecOptions) => {
-    // Re-read config on each bash call so edits to sandbox.json apply without
-    // requiring a full /reload (and restoring strict config takes effect on
-    // the next command).
-    await refreshRuntime();
+    // Re-read config on each bash call so sandbox.json edits apply without a
+    // full /reload.
+    await refreshRuntime(liveCtx);
     if (!config.enabled || !config.bash.enabled) {
       throw new Error("Sandbox: bash sandbox is disabled.");
     }
     if (options.signal?.aborted) throw new Error("aborted");
-    await ensurePolicyFor({ cwd: workspaceRoot });
-    const bwrap = bwrapPath ?? resolveBwrap(config);
-    if (!bwrap) {
-      throw new Error(
-        "Sandbox: bubblewrap (bwrap) not found. Install bubblewrap or set bwrapPath in agent/sandbox.json.",
-      );
+    if (platform.isWindows && runtime?.capabilities.backend === "windows" && config.windows.backend !== "wsl") {
+      if (!advisoryNotified) {
+        advisoryNotified = true;
+        liveCtx?.ui.notify(
+          "Sandbox: native Windows has no filesystem sandbox for child processes; commands run with a cleared " +
+            "environment under folder trust. Set windows.backend to \"wsl\" in agent/sandbox.json for a real boundary.",
+          "warning",
+        );
+      }
     }
-
-    let cwdReal: string;
-    try {
-      cwdReal = await realpath(resolve(cwd));
-    } catch {
-      throw new Error(`Working directory does not exist: ${cwd}\nCannot execute bash commands.`);
-    }
-    if (!isInside(cwdReal, workspaceReal)) {
-      throw new Error(`Sandbox: bash cwd blocked outside workspace: ${cwd}`);
-    }
-
     if (options.timeout !== undefined) {
       if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
         throw new Error("Invalid timeout: must be a finite number of seconds");
@@ -223,50 +383,51 @@ export default function (pi: ExtensionAPI) {
       }
     }
 
-    const runtime = {
-      config,
-      policy: requirePolicy(),
-      workspace: workspaceReal,
-      home: homeDir(),
-      user: currentUser(),
-    };
+    let cwdReal: string;
+    try {
+      cwdReal = await realpath(resolve(cwd));
+    } catch {
+      throw new Error(`Working directory does not exist: ${cwd}\nCannot execute bash commands.`);
+    }
+    if (!isInsidePath(cwdReal, workspaceReal, platform)) {
+      throw new Error(`Sandbox: bash cwd blocked outside workspace: ${cwd}`);
+    }
+
     const result = await runSandboxed({
-      agentDir: getAgentDir(),
+      agentDir,
       workspace: workspaceReal,
       cwd: cwdReal,
-      runtime,
+      runtime: runtime ?? undefined,
       shellCommand: command,
       timeoutSec: options.timeout ?? 0,
-      signal: options.signal,
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
       kind: "bash",
-      onData: (chunk) => { options.onData(chunk); },
+      onData: (chunk) => {
+        options.onData(chunk);
+      },
     });
-    if (options.signal?.aborted || result.aborted) {
-      throw new Error("aborted");
-    }
-    if (result.timedOut) {
-      // pi's bash tool parses "timeout:<seconds>" into its timed-out message.
-      throw new Error(`timeout:${options.timeout ?? 0}`);
-    }
-    if (result.error) {
-      throw new Error(result.error);
+    if (options.signal?.aborted || result.aborted) throw new Error("aborted");
+    if (result.timedOut) throw new Error(`timeout:${String(options.timeout ?? 0)}`);
+    if (result.error !== undefined) throw new Error(result.error);
+    if (result.advisory === true && !advisoryNotified) {
+      advisoryNotified = true;
+      liveCtx?.ui.notify(
+        "Sandbox: this platform has no filesystem sandbox for child processes. " +
+          "Folder trust and the file-tool permission guard still apply; use windows.backend: \"wsl\" for a real boundary.",
+        "warning",
+      );
     }
     return { exitCode: result.exitCode ?? 1 };
   };
 
-  // --- file tool overrides ---------------------------------------------
+  // --- file tool overrides --------------------------------------------------
 
   const initialCwd = process.cwd();
-  const filesGuarded = () => config.enabled && config.files.enabled;
+  const filesGuarded = (): boolean => config.enabled && config.files.enabled;
 
-  // --- efficient search backends (ripgrep / fd) -------------------------
-  //
-  // The tools extension ships the backend logic; this extension owns the
-  // `grep`/`find` tool names, so it runs the external binary inside the same
-  // bubblewrap sandbox and falls back to pi's built-in definition when the
-  // backend declines (missing binary, spawn error, policy denial).
-  const toolsConfig = loadToolsConfig(getAgentDir());
-  const searchBinaries = detectBinaries(findExecutable);
+  // --- efficient search backends (ripgrep / fd / eza) -----------------------
+  const toolsConfig = loadToolsConfig(agentDir);
+  const searchBinaries = detectBinaries((name) => findExecutable(name, currentUser(), agentDir));
   const externalGrep =
     toolsConfig.enabled &&
     toolsConfig.grep.enabled &&
@@ -281,25 +442,18 @@ export default function (pi: ExtensionAPI) {
     chooseImplementation(toolsConfig.ls.implementation, searchBinaries.eza) === "external";
 
   const runSearch = async (request: RunRequest): Promise<RunOutcome> => {
-    await ensurePolicyFor({ cwd: workspaceRoot });
-    const runtime = {
-      config,
-      policy: requirePolicy(),
-      workspace: workspaceReal,
-      home: homeDir(),
-      user: currentUser(),
-    };
+    await ensurePolicyFor(liveCtx);
     const result = await runSandboxed({
-      agentDir: getAgentDir(),
-      workspace: runtime.workspace,
-      cwd: runtime.workspace,
-      runtime,
-      argv: request.argv,
-      shellCommand: request.shellCommand,
+      agentDir,
+      workspace: workspaceReal,
+      cwd: workspaceReal,
+      runtime: runtime ?? undefined,
+      ...(request.argv !== undefined ? { argv: request.argv } : {}),
+      ...(request.shellCommand !== undefined ? { shellCommand: request.shellCommand } : {}),
       network: false,
       timeoutSec: request.timeoutSec,
       maxOutputBytes: request.maxBytes,
-      signal: request.signal,
+      ...(request.signal !== undefined ? { signal: request.signal } : {}),
       kind: "search",
     });
     return {
@@ -316,18 +470,17 @@ export default function (pi: ExtensionAPI) {
       operations: {
         readFile: async (absolutePath) => {
           if (!filesGuarded()) return await fsReadFile(absolutePath);
-          return await fsReadFile(await resolveReadPath(absolutePath, requirePolicy()));
+          return await fsReadFile(await resolveRead(absolutePath));
         },
         access: async (absolutePath) => {
           if (!filesGuarded()) {
             await fsAccess(absolutePath, fsConstants.R_OK);
             return;
           }
-          const safe = await resolveReadPath(absolutePath, requirePolicy());
-          await fsAccess(safe, fsConstants.R_OK);
+          await fsAccess(await resolveRead(absolutePath), fsConstants.R_OK);
         },
         detectImageMimeType: async (absolutePath) => {
-          const safe = filesGuarded() ? await resolveReadPath(absolutePath, requirePolicy()) : absolutePath;
+          const safe = filesGuarded() ? await resolveRead(absolutePath) : absolutePath;
           const handle = await fsOpen(safe, "r");
           try {
             const head = Buffer.alloc(16);
@@ -338,7 +491,7 @@ export default function (pi: ExtensionAPI) {
           }
         },
         createReadStream: async function* (absolutePath, { signal }) {
-          const safe = filesGuarded() ? await resolveReadPath(absolutePath, requirePolicy()) : absolutePath;
+          const safe = filesGuarded() ? await resolveRead(absolutePath) : absolutePath;
           const stream = fsCreateReadStream(safe);
           try {
             for await (const chunk of stream) {
@@ -351,6 +504,10 @@ export default function (pi: ExtensionAPI) {
         },
       },
     });
+
+  const resolveRead = async (absolutePath: string): Promise<string> =>
+    await resolveReadPath(absolutePath, requirePolicy());
+
   const readDef = makeReadDef(initialCwd);
   pi.registerTool({
     ...readDef,
@@ -395,15 +552,14 @@ export default function (pi: ExtensionAPI) {
       operations: {
         readFile: async (absolutePath) => {
           if (!filesGuarded()) return await fsReadFile(absolutePath);
-          return await fsReadFile(await resolveReadPath(absolutePath, requirePolicy()));
+          return await fsReadFile(await resolveRead(absolutePath));
         },
         access: async (absolutePath) => {
           if (!filesGuarded()) {
             await fsAccess(absolutePath, fsConstants.R_OK);
             return;
           }
-          const safe = await resolveReadPath(absolutePath, requirePolicy());
-          await fsAccess(safe, fsConstants.R_OK);
+          await fsAccess(await resolveRead(absolutePath), fsConstants.R_OK);
         },
         writeFile: async (absolutePath, content) => {
           if (!filesGuarded()) {
@@ -429,7 +585,7 @@ export default function (pi: ExtensionAPI) {
       operations: {
         exists: (absolutePath) => {
           if (!filesGuarded()) return existsSync(absolutePath);
-          return resolveReadPath(absolutePath, requirePolicy())
+          return resolveRead(absolutePath)
             .then(async (safe) => {
               await lstat(safe);
               return true;
@@ -437,9 +593,9 @@ export default function (pi: ExtensionAPI) {
             .catch(() => false);
         },
         stat: async (absolutePath) =>
-          await fsStat(filesGuarded() ? await resolveReadPath(absolutePath, requirePolicy()) : absolutePath),
+          await fsStat(filesGuarded() ? await resolveRead(absolutePath) : absolutePath),
         readdir: async (absolutePath) =>
-          await fsReaddir(filesGuarded() ? await resolveReadPath(absolutePath, requirePolicy()) : absolutePath),
+          await fsReaddir(filesGuarded() ? await resolveRead(absolutePath) : absolutePath),
       },
     });
   const lsDef = makeLsDef(initialCwd);
@@ -455,21 +611,19 @@ export default function (pi: ExtensionAPI) {
             binaries: searchBinaries,
             cwd: baseCwd,
             resolveRoot: async (path) =>
-              await resolveReadPath(path ? resolve(baseCwd, path) : resolve(baseCwd), requirePolicy()),
+              await resolveRead(path !== undefined && path !== "" ? resolve(baseCwd, path) : resolve(baseCwd)),
             run: runSearch,
           },
           params,
           signal,
         );
-        if (external) return external;
+        if (external !== null) return external;
       }
       if (!filesGuarded()) {
         return makeLsDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      const raw =
-        typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
-      const safe = await resolveReadPath(raw, requirePolicy());
-      return makeLsDef(baseCwd).execute(toolCallId, { ...params, path: safe }, signal, onUpdate, ctx);
+      const raw = typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
+      return makeLsDef(baseCwd).execute(toolCallId, { ...params, path: await resolveRead(raw) }, signal, onUpdate, ctx);
     },
   });
 
@@ -487,21 +641,19 @@ export default function (pi: ExtensionAPI) {
             binaries: searchBinaries,
             cwd: baseCwd,
             resolveRoot: async (path) =>
-              await resolveReadPath(path ? resolve(baseCwd, path) : resolve(baseCwd), requirePolicy()),
+              await resolveRead(path !== undefined && path !== "" ? resolve(baseCwd, path) : resolve(baseCwd)),
             run: runSearch,
           },
           params,
           signal,
         );
-        if (external) return external;
+        if (external !== null) return external;
       }
       if (!filesGuarded()) {
         return makeFindDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      const raw =
-        typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
-      const safe = await resolveReadPath(raw, requirePolicy());
-      return makeFindDef(baseCwd).execute(toolCallId, { ...params, path: safe }, signal, onUpdate, ctx);
+      const raw = typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
+      return makeFindDef(baseCwd).execute(toolCallId, { ...params, path: await resolveRead(raw) }, signal, onUpdate, ctx);
     },
   });
 
@@ -519,21 +671,19 @@ export default function (pi: ExtensionAPI) {
             binaries: searchBinaries,
             cwd: baseCwd,
             resolveRoot: async (path) =>
-              await resolveReadPath(path ? resolve(baseCwd, path) : resolve(baseCwd), requirePolicy()),
+              await resolveRead(path !== undefined && path !== "" ? resolve(baseCwd, path) : resolve(baseCwd)),
             run: runSearch,
           },
           params,
           signal,
         );
-        if (external) return external;
+        if (external !== null) return external;
       }
       if (!filesGuarded()) {
         return makeGrepDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      const raw =
-        typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
-      const safe = await resolveReadPath(raw, requirePolicy());
-      return makeGrepDef(baseCwd).execute(toolCallId, { ...params, path: safe }, signal, onUpdate, ctx);
+      const raw = typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
+      return makeGrepDef(baseCwd).execute(toolCallId, { ...params, path: await resolveRead(raw) }, signal, onUpdate, ctx);
     },
   });
 
@@ -569,24 +719,135 @@ export default function (pi: ExtensionAPI) {
     };
   });
 
+  // Folder trust runs through pi's project-trust prompt when pi has one, so the
+  // user answers a single "Do you trust this folder?" question.
+  pi.on("project_trust", async (event, ctx) => {
+    // project_trust fires before session_start, so load the real config first.
+    config = loadSandboxConfig(agentDir);
+    if (!config.enabled || !config.permissions.enabled) return { trusted: "undecided" as const };
+    if (config.permissions.trustPrompt === "never") return { trusted: "undecided" as const };
+    if (ctx.mode !== "tui" || !ctx.hasUI) return { trusted: "undecided" as const };
+    permissions ??= buildStore();
+    const targetReal = await realpath(resolve(event.cwd)).catch(() => resolve(event.cwd));
+    if (permissions.isTrustedFolder(targetReal)) return { trusted: "undecided" as const };
+    const timeout = config.permissions.promptTimeoutMs;
+    const homeWarning = samePath(targetReal, platform.home, platform)
+      ? "\n\nThis is your home directory: the agent will be able to read and write all of your personal files."
+      : "";
+    const choice = await ctx.ui.select(
+      `Do you trust this folder?\n${targetReal}\n\nTrusting it grants the sandbox access to this folder and lets pi load project resources.${homeWarning}`,
+      [
+        "Trust (read & write) for this session",
+        "Trust and remember (read & write)",
+        "Trust (read only) for this session",
+        "Do not trust",
+      ],
+      { blockedKind: "permission", ...(timeout > 0 ? { timeout } : {}) },
+    );
+    if (choice === "Trust (read & write) for this session" || choice === "Trust (read only) for this session") {
+      const granted = permissions.trustFolder(
+        targetReal,
+        choice.includes("read only") ? "read" : "write",
+        "session",
+        "prompt",
+      );
+      trustResolvedFor = targetReal;
+      return { trusted: granted !== undefined ? ("yes" as const) : ("no" as const) };
+    }
+    if (choice === "Trust and remember (read & write)") {
+      const granted = permissions.trustFolder(targetReal, "write", "always", "prompt");
+      trustResolvedFor = targetReal;
+      if (granted === undefined) return { trusted: "no" as const };
+      await persistState();
+      return { trusted: "yes" as const, remember: true };
+    }
+    // The user answered the trust question; do not ask again through pi's own
+    // prompt. Project resources stay unloaded for this session.
+    trustResolvedFor = targetReal;
+    return { trusted: "no" as const };
+  });
+
   pi.on("session_start", async (_event, ctx) => {
-    await refreshRuntime(ctx.cwd);
+    await refreshRuntime(ctx);
+    await ensurePolicyFor(ctx);
   });
 
   pi.on("session_tree", async (_event, ctx) => {
-    await refreshRuntime(ctx.cwd);
+    await refreshRuntime(ctx);
+    await ensurePolicyFor(ctx);
   });
 
   pi.on("session_shutdown", async () => {
+    setActiveSandboxRuntime(undefined);
     await shutdownNetworkProxy();
   });
 
+  const parseModeAndPath = (args: string): { mode: AccessMode; scope: GrantScope; rest: string } => {
+    let rest = args.trim();
+    let mode: AccessMode = "read";
+    let scope: GrantScope = "session";
+    if (rest.startsWith("--write")) {
+      mode = "write";
+      rest = rest.slice("--write".length).trim();
+    }
+    if (rest.startsWith("--always")) {
+      scope = "always";
+      rest = rest.slice("--always".length).trim();
+    }
+    return { mode, scope, rest };
+  };
+
+  const canonicalTarget = async (raw: string): Promise<string> => {
+    const absolute = toAbsolutePath(raw, platform, workspaceReal);
+    return await realpath(absolute).catch(() => absolute);
+  };
+
+  const formatStatus = async (): Promise<string> => {
+    const store = permissions;
+    const systemdOk = await systemdUserScopeAvailable();
+    const backend: SandboxBackend = platform.isLinux
+      ? "bwrap"
+      : platform.isMacOS
+        ? "seatbelt"
+        : config.windows.backend === "wsl"
+          ? "wsl"
+          : "windows";
+    const backendName =
+      backend === "bwrap"
+        ? `bubblewrap${systemdOk && config.process.backend !== "direct" ? " + systemd user scope" : ""}`
+        : backend === "seatbelt"
+          ? "seatbelt (sandbox-exec)"
+          : backend === "wsl"
+            ? "WSL delegation"
+            : "Windows policy (advisory)";
+    const lines = [
+      `Sandbox: ${config.enabled ? "enabled" : "disabled"} on ${platform.os} (${platform.arch})`,
+      `backend: ${backendName}`,
+      `shell: ${runtime?.capabilities.shell !== undefined ? `${runtime.capabilities.shell.family} (${runtime.capabilities.shell.path})` : "(not found)"}`,
+      `bash: ${config.bash.enabled ? `enabled, network=${config.network.mode}` : "disabled"}`,
+      `workspace: ${workspaceReal}`,
+      `trusted: ${store?.isTrustedFolder(workspaceReal) === true ? "yes" : "no"}`,
+      `permissions: ${config.permissions.enabled ? `${String(store?.grants().length ?? 0)} grant(s), prompt=${config.permissions.trustPrompt}` : "disabled"}`,
+      `files: ${config.files.enabled ? "deny-by-default" : "disabled"}`,
+      `config: ${sandboxConfigPath(agentDir)}`,
+    ];
+    if (platform.isWindows) {
+      lines.push(
+        `windows: ${runtime?.capabilities.wsl !== undefined ? "wsl.exe found" : "no wsl.exe"}`,
+        "note: native Windows has no filesystem sandbox; use windows.backend \"wsl\" for a real boundary",
+      );
+    }
+    if (platform.isMacOS) lines.push(`sandbox-exec: ${runtime?.capabilities.sandboxExec ?? "(not found)"}`);
+    if (platform.isLinux) lines.push(`bwrap: ${runtime?.capabilities.bwrap ?? "(not found)"}`);
+    return lines.join("\n");
+  };
+
   pi.registerCommand("sandbox", {
-    description: "Show tool sandbox status/config: /sandbox [status|reload]",
+    description: "Show tool sandbox status: /sandbox [status|reload]",
     handler: async (args, ctx) => {
       const action = args.trim().toLowerCase();
       if (action === "reload") {
-        await refreshRuntime(ctx.cwd);
+        await refreshRuntime(ctx);
         ctx.ui.notify("Sandbox config reloaded.", "info");
         return;
       }
@@ -594,30 +855,109 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Usage: /sandbox [status|reload]", "warning");
         return;
       }
-      const systemdOk = await systemdUserScopeAvailable();
-      const proc = config.process;
-      const effectiveBackend =
-        proc.backend === "direct" || !systemdOk ? "direct" : "systemd";
-      const limitText = [
-        `memory=${proc.memoryMaxMb > 0 ? `${proc.memoryMaxMb}MB` : "unlimited"}`,
-        `cpu=${proc.cpuQuotaPercent > 0 ? `${proc.cpuQuotaPercent}%` : "unlimited"}`,
-        `tasks=${proc.tasksMax > 0 ? proc.tasksMax : "unlimited"}`,
-        `grace=${proc.graceMs}ms`,
-      ].join(" ");
-      const lines = [
-        `Sandbox: ${config.enabled ? "enabled" : "disabled"}`,
-        `bash: ${config.bash.enabled ? `bubblewrap, network=${config.bash.network ? config.network.mode === "allowlist" ? `allowlist(${config.network.allowDomains.length} domains)` : config.network.mode === "host" ? "shared" : "isolated" : "isolated"}` : "disabled"}`,
-        `process: ${effectiveBackend} (configured ${proc.backend}; systemd user scope ${systemdOk ? "available" : "unavailable"}) · ${limitText}`,
-        `bwrap: ${bwrapPath ?? "(not found)"}`,
-        `workspace: ${workspaceReal}`,
-        `files: ${config.files.enabled ? "path-guarded" : "disabled"}`,
-        `ssh: ${config.ssh.enabled ? `keyDir=${config.ssh.keyDir}, agent=${config.ssh.forwardAgent ? "forwarded" : "off"}, bypassSystemConfig=${config.ssh.bypassSystemConfig ? "on" : "off"}` : "disabled"}`,
-        `readable: ${(policy?.readableRoots ?? [workspaceReal]).join(", ")}`,
-        `writable: ${(policy?.writableRoots ?? [workspaceReal]).join(", ")}`,
-        `denied: ${(policy?.denyLexical ?? []).join(", ")}`,
-        `config: ${sandboxConfigPath(getAgentDir())}`,
-      ];
-      ctx.ui.notify(lines.join("\n"), "info");
+      ctx.ui.notify(await formatStatus(), "info");
+    },
+  });
+
+  pi.registerCommand("permissions", {
+    description: "Manage path permissions: /permissions [list|allow|revoke|remember|trust|reset]",
+    handler: async (args, ctx) => {
+      await ensurePolicyFor(ctx);
+      const store = permissions;
+      if (store === undefined) {
+        ctx.ui.notify("Permissions are not initialized yet.", "warning");
+        return;
+      }
+      const [command = "list", ...rest] = args.trim().split(/\s+/);
+      const remainder = args.trim().slice(command.length).trim();
+      switch (command) {
+        case "":
+        case "list":
+        case "status": {
+          const folders = store.folders().map((folder) => `folder ${folder.access.padEnd(5)} ${folder.path} (${folder.source})`);
+          const grants = store.grants().map(describeGrant);
+          ctx.ui.notify(
+            [
+              `trusted folders: ${String(store.folders().length)}`,
+              ...folders,
+              `grants: ${String(grants.length)}`,
+              ...grants,
+              `protected: ${platform.isWindows ? "credentials, SSH keys, cloud config" : "credentials, SSH keys"}`,
+              "usage: /permissions allow [--write] [--always] <path> | revoke <path> | remember <path> | trust [--always] [--read] | reset",
+            ].join("\n"),
+            "info",
+          );
+          return;
+        }
+        case "trust": {
+          const readOnly = rest.includes("--read");
+          const always = rest.includes("--always");
+          await trustFolder(readOnly ? "read" : "write", always ? "always" : "session", "config");
+          ctx.ui.notify(
+            `Trusted ${workspaceReal} (${readOnly ? "read" : "read & write"}, ${always ? "remembered" : "this session"}).`,
+            "info",
+          );
+          return;
+        }
+        case "allow": {
+          const { mode, scope, rest: target } = parseModeAndPath(remainder);
+          if (target === "") {
+            ctx.ui.notify("Usage: /permissions allow [--write] [--always] <path>", "warning");
+            return;
+          }
+          const absolute = await canonicalTarget(target);
+          if (store.isProtected(absolute)) {
+            ctx.ui.notify(`Refusing: ${absolute} is a protected credential path.`, "warning");
+            return;
+          }
+          if (store.isForbidden(absolute)) {
+            ctx.ui.notify(`Refusing: ${absolute} is too broad (root, home, or drive root).`, "warning");
+            return;
+          }
+          const grant = store.grant(absolute, mode, scope, "cli");
+          if (grant === undefined) {
+            ctx.ui.notify("Could not add the grant (limit reached or path refused).", "warning");
+            return;
+          }
+          await persistState();
+          ctx.ui.notify(`Granted ${mode} (${scope}) on ${absolute}.`, "info");
+          return;
+        }
+        case "remember": {
+          const target = await canonicalTarget(remainder);
+          if (!store.remember(target)) {
+            ctx.ui.notify(`No session grant for ${target}.`, "warning");
+            return;
+          }
+          await persistState();
+          ctx.ui.notify(`Remembered ${target}.`, "info");
+          return;
+        }
+        case "revoke":
+        case "deny": {
+          const target = await canonicalTarget(remainder);
+          if (!store.revoke(target)) {
+            ctx.ui.notify(`No grant matches ${target}.`, "warning");
+            return;
+          }
+          await persistState();
+          await rebuildPolicy(workspaceRoot);
+          ctx.ui.notify(`Revoked access for ${target}.`, "info");
+          return;
+        }
+        case "reset": {
+          store.clearSession();
+          trustResolvedFor = undefined;
+          await rebuildPolicy(workspaceRoot);
+          ctx.ui.notify("Cleared session grants and folder trust.", "info");
+          return;
+        }
+        default:
+          ctx.ui.notify(
+            "Usage: /permissions [list|allow|revoke|remember|trust|reset]",
+            "warning",
+          );
+      }
     },
   });
 }

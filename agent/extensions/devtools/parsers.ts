@@ -1,6 +1,7 @@
 // parsers.ts — structured parsers for checks, git output and diff risks (pure Node).
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileUriToPath } from "../shared/platform.ts";
+import { hostPlatform } from "../shared/runtime.ts";
 
 /**
  * Capture group `index` of a successful match. Groups that did not participate
@@ -31,9 +32,10 @@ function stripAnsi(text: string): string {
 
 function normalizeFilePath(file: string, workspace?: string): string {
   let raw = file.trim();
-  if (raw.startsWith("file://")) {
+  if (/^file:/i.test(raw)) {
     try {
-      raw = fileURLToPath(raw);
+      // Platform-aware: POSIX-style URIs work on Windows too.
+      raw = fileUriToPath(raw, hostPlatform());
     } catch {
       // keep raw
     }

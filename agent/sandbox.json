@@ -1,24 +1,25 @@
 {
   "enabled": true,
+  "permissions": {
+    "enabled": true,
+    "trustPrompt": "ask",
+    "persist": true,
+    "promptTimeoutMs": 120000,
+    "maxGrants": 200
+  },
+  "windows": {
+    "backend": "policy"
+  },
   "bash": {
     "enabled": true,
     "network": true,
-    "extraReadOnly": [
-      "~/Projects/pi-web"
-    ],
-    "extraWritable": [
-      "~/Projects/pi-web"
-    ]
+    "extraReadOnly": [],
+    "extraWritable": []
   },
   "files": {
     "enabled": true,
-    "extraReadable": [
-      "/nix/store",
-      "~/Projects/pi-web"
-    ],
-    "extraWritable": [
-      "~/Projects/pi-web"
-    ],
+    "extraReadable": [],
+    "extraWritable": [],
     "denyPaths": [
       "~/.pi/agent/auth.json",
       "~/.pi/agent/models-store.json",

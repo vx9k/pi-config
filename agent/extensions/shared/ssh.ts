@@ -6,9 +6,10 @@
 // key/agent) and git-over-SSH (OpenSSH rejects /etc/ssh config files whose
 // owner appears to be nobody). These helpers compute the extra read-only binds,
 // env overrides, and ssh_config mask needed when `sandbox.json` enables `ssh`.
-import { resolve } from "node:path";
 import { expandHomeAndEnv } from "../sandbox/guard.ts";
 import type { SshSandboxConfig } from "../sandbox/config.ts";
+import { isAbsolutePath, toAbsolutePath, type PlatformInfo } from "./platform.ts";
+import { hostPlatform } from "./runtime.ts";
 
 export interface SshForwardingOptions {
   config: SshSandboxConfig;
@@ -18,6 +19,8 @@ export interface SshForwardingOptions {
   pathExists: (path: string) => boolean;
   isSocket: (path: string) => boolean;
   realpath?: (path: string) => string;
+  /** Host platform; Windows uses named pipes and has no /dev/null or ssh_config ownership issue. */
+  platform?: PlatformInfo | undefined;
 }
 
 export interface SshForwardingPlan {
@@ -36,11 +39,16 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-function expandedAbsolute(raw: string, home: string, env: NodeJS.ProcessEnv): string | undefined {
+function expandedAbsolute(
+  raw: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  platform: PlatformInfo,
+): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  const expanded = resolve(expandHomeAndEnv(trimmed, home, env));
-  return expanded.startsWith("/") ? expanded : undefined;
+  const expanded = toAbsolutePath(expandHomeAndEnv(trimmed, home, env, platform), platform, home);
+  return isAbsolutePath(expanded, platform) ? expanded : undefined;
 }
 
 /** Candidate SSH agent socket paths, most explicit first. */
@@ -49,20 +57,25 @@ export function sshAgentCandidates(options: {
   home: string;
   sourceEnv: NodeJS.ProcessEnv;
   uid?: number | undefined;
+  platform?: PlatformInfo | undefined;
 }): string[] {
+  const platform = options.platform ?? hostPlatform();
   const candidates: string[] = [];
   const add = (raw: string | undefined) => {
     if (!raw) return;
-    const expanded = raw.startsWith("~") || raw.startsWith("$")
-      ? expandedAbsolute(raw, options.home, options.sourceEnv)
-      : raw.startsWith("/")
-        ? raw
-        : undefined;
+    const expanded =
+      raw.startsWith("~") || raw.startsWith("$") || raw.startsWith("%")
+        ? expandedAbsolute(raw, options.home, options.sourceEnv, platform)
+        : isAbsolutePath(raw, platform)
+          ? raw
+          : undefined;
     if (expanded && !candidates.includes(expanded)) candidates.push(expanded);
   };
   add(options.config.agentSocket);
   const envSock = options.sourceEnv["SSH_AUTH_SOCK"];
-  if (typeof envSock === "string" && envSock.startsWith("/")) add(envSock);
+  if (typeof envSock === "string" && isAbsolutePath(envSock, platform)) add(envSock);
+  // Named-pipe agents (Windows OpenSSH) cannot be bound into a mount sandbox.
+  if (platform.isWindows) return candidates;
   const runtimeDir = options.sourceEnv["XDG_RUNTIME_DIR"];
   if (typeof runtimeDir === "string" && runtimeDir.startsWith("/") && !runtimeDir.startsWith("/tmp/")) {
     add(`${runtimeDir}/ssh-agent`);
@@ -88,12 +101,13 @@ export function buildSshForwardingPlan(options: SshForwardingOptions): SshForwar
   if (!config.enabled) {
     return { extraReadOnly: [], env: {}, maskSystemSshConfig: false };
   }
+  const platform = options.platform ?? hostPlatform();
   const realpath = options.realpath ?? ((path: string) => path);
   const extraReadOnly: string[] = [];
   const env: Record<string, string> = {};
 
   const rawKeyDir = config.keyDir.trim() || "~/.ssh";
-  const keyDirExpanded = expandedAbsolute(rawKeyDir, options.home, options.sourceEnv);
+  const keyDirExpanded = expandedAbsolute(rawKeyDir, options.home, options.sourceEnv, platform);
   let keyDir: string | undefined;
   if (keyDirExpanded && options.pathExists(keyDirExpanded)) {
     keyDir = realpath(keyDirExpanded);
@@ -107,6 +121,7 @@ export function buildSshForwardingPlan(options: SshForwardingOptions): SshForwar
       home: options.home,
       sourceEnv: options.sourceEnv,
       uid: options.uid,
+      platform,
     })) {
       if (!options.pathExists(candidate) || !options.isSocket(candidate)) continue;
       agentSocket = realpath(candidate);
@@ -120,15 +135,21 @@ export function buildSshForwardingPlan(options: SshForwardingOptions): SshForwar
 
   let maskSystemSshConfig = false;
   if (config.bypassSystemConfig) {
-    maskSystemSshConfig = true;
-    let sshConfig = "/dev/null";
+    // Windows ssh.exe has no /dev/null and no NixOS ownership problem; use the
+    // user config when present and otherwise leave ssh's defaults alone.
+    maskSystemSshConfig = !platform.isWindows;
+    let sshConfig: string | undefined;
     if (keyDir) {
-      const userConfig = `${keyDir}/config`;
-      if (options.pathExists(userConfig)) sshConfig = userConfig;
+      const userConfig = `${keyDir}${platform.pathSeparator}config`;
+      if (options.pathExists(userConfig)) {
+        sshConfig = platform.isWindows ? userConfig.replace(/\\/g, "/") : userConfig;
+      }
     }
+    if (sshConfig === undefined && !platform.isWindows) sshConfig = "/dev/null";
     // -F bypasses /etc/ssh/ssh_config (and its NixOS includes, whose
     // root-owned files appear as overflow uid inside the user namespace).
-    env["GIT_SSH_COMMAND"] = `ssh -F ${shellQuote(sshConfig)} -o BatchMode=yes`;
+    const base = sshConfig === undefined ? "ssh" : `ssh -F ${shellQuote(sshConfig)}`;
+    env["GIT_SSH_COMMAND"] = `${base} -o BatchMode=yes`;
     env["GIT_TERMINAL_PROMPT"] = "0";
   }
 

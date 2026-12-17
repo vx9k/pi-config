@@ -1,6 +1,8 @@
 // config.ts — LSP server presets and config loading (pure Node).
 import { readFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import type { PlatformInfo } from "../shared/platform.ts";
+import { hostPlatform } from "../shared/runtime.ts";
 
 export interface LspServerConfig {
   id: string;
@@ -371,9 +373,37 @@ const INSTALL_HINTS: Record<string, string> = {
   nix: "nix profile install nixpkgs#nixd (or nixpkgs#nil)",
 };
 
+const WINDOWS_INSTALL_HINTS: Record<string, string> = {
+  clangd: "winget install LLVM.LLVM (clangd) or scoop install llvm",
+  "rust-analyzer": "rustup component add rust-analyzer",
+  python: "npm install -g pyright",
+  typescript: "npm install -g typescript typescript-language-server",
+  css: "npm install -g vscode-langservers-extracted",
+  html: "npm install -g vscode-langservers-extracted",
+  markdown: "scoop install marksman",
+  bash: "npm install -g bash-language-server",
+  nix: "nixd is available through Nix on Windows (WSL) only",
+};
+
+const MACOS_INSTALL_HINTS: Record<string, string> = {
+  clangd: "brew install llvm",
+  "rust-analyzer": "rustup component add rust-analyzer",
+  python: "npm install -g pyright",
+  typescript: "npm install -g typescript typescript-language-server",
+  css: "npm install -g vscode-langservers-extracted",
+  html: "npm install -g vscode-langservers-extracted",
+  markdown: "brew install marksman",
+  bash: "npm install -g bash-language-server",
+  nix: "nix profile install nixpkgs#nixd",
+};
+
 /** Suggested install command for a missing preset server (undefined for custom servers). */
-export function serverInstallHint(server: Pick<LspServerConfig, "id">): string | undefined {
-  return INSTALL_HINTS[server.id];
+export function serverInstallHint(
+  server: Pick<LspServerConfig, "id">,
+  platform: PlatformInfo = hostPlatform(),
+): string | undefined {
+  const table = platform.isWindows ? WINDOWS_INSTALL_HINTS : platform.isMacOS ? MACOS_INSTALL_HINTS : INSTALL_HINTS;
+  return table[server.id] ?? INSTALL_HINTS[server.id];
 }
 
 export function isWithinWorkspace(candidate: string, workspace: string): boolean {

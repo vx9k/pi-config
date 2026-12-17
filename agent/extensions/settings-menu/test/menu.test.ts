@@ -12,13 +12,19 @@ import {
 test("categories cover core settings and all LSP presets", () => {
   const categories = buildCategories([]);
   const ids = new Set(categories.map((c) => c.id));
-  for (const id of ["models", "interaction", "sandbox", "context", "pretty", "lsp", "devtools"]) {
+  for (const id of ["models", "interaction", "sandbox", "platform", "context", "pretty", "lsp", "devtools"]) {
     assert.ok(ids.has(id), `missing category ${id}`);
   }
   const sandbox = categories.find((c) => c.id === "sandbox");
   assert.ok(sandbox);
   assert.ok(sandbox.settings.some((s) => s.id === "sandbox.process.backend"));
   assert.ok(sandbox.settings.some((s) => s.id === "sandbox.process.graceMs"));
+  assert.ok(sandbox.settings.some((s) => s.id === "sandbox.permissions.trustPrompt"));
+  assert.ok(sandbox.settings.some((s) => s.id === "sandbox.windows.backend"));
+  const platform = categories.find((c) => c.id === "platform");
+  assert.ok(platform);
+  assert.ok(platform.settings.some((s) => s.id === "platform.clipboard"));
+  assert.equal(configFileName("platform"), "platform.json");
   const pretty = categories.find((c) => c.id === "pretty");
   assert.ok(pretty);
   assert.ok(pretty.settings.some((s) => s.id === "pretty.lockedIn"));
@@ -30,6 +36,7 @@ test("categories cover core settings and all LSP presets", () => {
   const mcp = buildCategories(["github"]).find((c) => c.id === "mcp");
   assert.equal(mcp?.settings[0]?.path.join("."), "mcpServers.github.enabled");
   assert.equal(configFileName("sandbox"), "sandbox.json");
+  assert.equal(configFileName("platform"), "platform.json");
   assert.equal(configFileName("settings"), "settings.json");
 });
 

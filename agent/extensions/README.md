@@ -25,17 +25,28 @@ agent/extensions/
     preview.ts          # live code/diff preview helpers (pure)
     test/
     package.json
-  sandbox/              # bubblewrap bash sandbox + file-tool path guard
+  sandbox/              # deny-by-default permissions + platform process sandbox
     index.ts
     config.ts           # config parsing (pure)
-    guard.ts            # path policy / symlink escape checks (pure)
-    bwrap.ts            # safe env + sandbox argv builder (pure)
+    guard.ts            # permission-aware path policy, symlink/Windows shape checks (pure)
+    bwrap.ts            # Linux bubblewrap argv builder (pure)
+    seatbelt.ts         # macOS SBPL profile + sandbox-exec argv (pure)
+    wsl.ts              # Windows WSL delegation plan + output parsing (pure)
     network-policy.ts   # domain allow/deny + private IP policy (pure)
     net-bridge.mjs      # in-sandbox loopback TCP/SSH bridge to host proxy
     test/
     package.json
-  shared/               # shared sandbox runtime + process supervision for LSP/devtools (not auto-discovered)
-    sandbox.ts          # sandbox launch/spawn/run, systemd scope wrapping, graceful termination
+  platform/             # OS detection + clipboard/open/reveal/drives/WSL actions
+    index.ts
+    config.ts           # gates + timeout (pure)
+    ops.ts              # per-platform command plans, parsers, formatting (pure)
+    test/
+    package.json
+  shared/               # cross-extension runtime (not auto-discovered)
+    platform.ts         # pure OS detection, path semantics, PATH/PATHEXT, shells, env
+    runtime.ts          # fs-backed bindings for platform.ts (host platform, lookup)
+    permissions.ts      # pure deny-by-default grants + folder trust store
+    sandbox.ts          # backend selection (bwrap/seatbelt/policy/WSL), spawn/run, tree kill
     process.ts          # pure systemd scope args, availability probe, SIGTERM->SIGKILL helper
     net.ts              # host allowlist proxy + generated hosts/proxy/ssh bridge plan
     ssh.ts              # pure SSH key/agent forwarding plan
@@ -48,9 +59,13 @@ agent/extensions/
   pi-web -> separate git package in settings.json (cached under ignored agent/git/)
 
 agent/bin/
-  pi-sandbox            # bubblewrap wrapper for isolated pi runs
-  pi-mcp-sandbox        # bubblewrap wrapper for stdio MCP servers
-  pi-extensions-ci      # auto-discovers/validates every extension
+  pi-sandbox            # POSIX wrapper (bubblewrap on Linux, Seatbelt on macOS)
+  pi-sandbox.mjs        # cross-platform launcher (Windows: WSL delegation)
+  pi-sandbox.cmd        # Windows shim for pi-sandbox.mjs
+  pi-mcp-sandbox        # bubblewrap wrapper for stdio MCP servers (POSIX)
+  pi-extensions-ci.mjs  # cross-platform validator (tests, scripts, JSON, RPC, tsc, eslint)
+  pi-extensions-ci      # POSIX shim for the .mjs runner
+  pi-extensions-ci.cmd  # Windows shim for the .mjs runner
 ```
 
 Keep extension source here. Large projects with a service/NixOS module (like

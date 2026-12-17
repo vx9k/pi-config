@@ -1,90 +1,100 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildBashSandboxArgs, buildSafeEnv, safePath } from "../bwrap.ts";
+import { buildBwrapArgs, type BwrapArgsOptions } from "../bwrap.ts";
 
-test("safePath filters unsafe/home entries and keeps system paths", () => {
-  const path = safePath(
-    "/home/vx/.local/bin:/nix/store/abc-rg/bin:/run/current-system/sw/bin:/tmp/evil:/run/wrappers/bin",
-    "vx",
-  );
-  const parts = path.split(":");
-  assert.ok(parts.includes("/nix/store/abc-rg/bin"));
-  assert.ok(parts.includes("/run/current-system/sw/bin"));
-  assert.ok(parts.includes("/run/wrappers/bin"));
-  assert.ok(parts.includes("/etc/profiles/per-user/vx/bin"));
-  assert.ok(!parts.includes("/home/vx/.local/bin"));
-  assert.ok(!parts.includes("/tmp/evil"));
-});
-
-test("buildSafeEnv drops secrets and forwards safe/pi vars", () => {
-  const env = buildSafeEnv({
-    home: "/home/vx",
-    user: "vx",
-    sourceEnv: {
-      PATH: "/nix/store/abc-rg/bin:/run/current-system/sw/bin",
-      TERM: "xterm-256color",
-      LANG: "en_US.UTF-8",
-      PI_MODEL: "model-x",
-      PI_SESSION_ID: "sess-1",
-      PI_SESSION_FILE: "/home/vx/.pi/agent/sessions/x.jsonl",
-      OPENROUTER_API_KEY: "secret",
-      SSH_AUTH_SOCK: "/run/user/1000/ssh.sock",
-      SECRET_TOKEN: "nope",
-    },
-  });
-  const map = Object.fromEntries(env);
-  assert.equal(map["TERM"], "xterm-256color");
-  assert.equal(map["LANG"], "en_US.UTF-8");
-  assert.equal(map["PI_MODEL"], "model-x");
-  assert.equal(map["PI_SESSION_ID"], "sess-1");
-  assert.equal(map["HOME"], "/home/vx");
-  assert.equal(map["USER"], "vx");
-  assert.equal(map["SHELL"], "/run/current-system/sw/bin/bash");
-  assert.ok(map["PATH"]?.includes("/nix/store/abc-rg/bin"));
-  assert.equal(map["OPENROUTER_API_KEY"], undefined);
-  assert.equal(map["SSH_AUTH_SOCK"], undefined);
-  assert.equal(map["SECRET_TOKEN"], undefined);
-});
-
-test("buildBashSandboxArgs hardens namespaces/mounts and network flag", () => {
-  const base = {
-    workspace: "/home/vx/project",
-    cwd: "/home/vx/project/sub",
-    home: "/home/vx",
-    user: "vx",
+function options(overrides: Partial<BwrapArgsOptions> = {}): BwrapArgsOptions {
+  return {
+    workspace: "/ws",
+    cwd: "/ws/src",
+    home: "/home/tester",
+    systemRoots: ["/usr", "/etc", "/nix", "/proc", "/dev", "/sys", "/tmp", "/run/current-system"],
+    readableRoots: [],
+    writableRoots: [],
+    masks: [],
+    env: [["PATH", "/usr/bin"]],
+    argv: ["/bin/bash", "-c", "echo hi"],
     network: false,
-    extraReadOnly: ["/opt/deps"],
-    extraWritable: ["/tmp/work"],
-    fileMounts: [{ source: "/tmp/net/hosts", destination: "/etc/hosts" }],
-    masks: [
-      { path: "/home/vx/project/auth.json", kind: "file" as const },
-      { path: "/home/vx/project/sessions", kind: "dir" as const },
-    ],
-    env: [["TERM", "xterm-256color"]] as [string, string][],
-    command: "echo hi",
+    ...overrides,
   };
-  const args = buildBashSandboxArgs(base);
-  assert.ok(args.includes("--clearenv"));
-  assert.ok(args.includes("--new-session"));
-  assert.ok(args.includes("--unshare-user"));
-  assert.ok(args.includes("--unshare-all"));
-  assert.ok(args.includes("--disable-userns"));
-  assert.ok(args.includes("--cap-drop"));
-  assert.ok(!args.includes("--share-net"));
-  assert.equal(args.filter((a) => a === "--ro-bind" || a === "--ro-bind-try").includes("--ro-bind"), true);
-  assert.ok(args.includes("/home/vx/project"));
-  assert.ok(args.includes("--tmpfs"));
-  assert.ok(args.includes("/home/vx/project/sessions"));
-  assert.ok(args.includes("--ro-bind") && args.includes("/dev/null"));
-  assert.ok(args.includes("--bind") && args.includes("/tmp/work"));
-  assert.ok(args.includes("--ro-bind") && args.includes("/tmp/net/hosts") && args.includes("/etc/hosts"));
-  assert.ok(args.includes("--setenv") && args.includes("TERM"));
-  assert.ok(args.includes("--chdir"));
-  assert.ok(args.indexOf("--chdir") < args.indexOf("/run/current-system/sw/bin/bash"));
-  assert.deepEqual(args.slice(-3), ["/run/current-system/sw/bin/bash", "-c", "echo hi"]);
+}
 
-  const netArgs = buildBashSandboxArgs({ ...base, network: true });
-  assert.ok(netArgs.includes("--share-net"));
-  const commandIndex = args.indexOf("-c");
-  assert.equal(args[commandIndex + 1], "echo hi");
+test("bwrap args isolate namespaces, env, and capabilities", () => {
+  const args = buildBwrapArgs(options());
+  for (const flag of ["--die-with-parent", "--new-session", "--clearenv", "--unshare-user", "--unshare-all", "--disable-userns"]) {
+    assert.ok(args.includes(flag), `missing ${flag}`);
+  }
+  const capIndex = args.indexOf("--cap-drop");
+  assert.ok(capIndex >= 0);
+  assert.equal(args[capIndex + 1], "ALL");
+  assert.equal(args[args.indexOf("--hostname") + 1], "pi-tool");
+  assert.ok(!args.includes("--share-net"));
+});
+
+test("network is shared only when requested", () => {
+  assert.ok(buildBwrapArgs(options({ network: true })).includes("--share-net"));
+  assert.ok(!buildBwrapArgs(options({ network: false })).includes("--share-net"));
+});
+
+test("system roots are bound read-only, special roots are handled separately", () => {
+  const args = buildBwrapArgs(options());
+  assert.ok(args.includes("/usr"));
+  assert.ok(args.includes("/nix"));
+  const procBinds = args.filter((arg, index) => arg === "/proc" && args[index - 1] === "--ro-bind-try");
+  assert.equal(procBinds.length, 0);
+  assert.ok(args.includes("--proc"));
+  assert.ok(args.includes("--dev"));
+  assert.ok(args.includes("--tmpfs"));
+});
+
+test("workspace is bound according to granted access", () => {
+  const writable = buildBwrapArgs(options({ writableRoots: ["/ws"] }));
+  const bindIndex = writable.indexOf("--bind");
+  assert.ok(bindIndex >= 0);
+  assert.equal(writable[bindIndex + 1], "/ws");
+  assert.equal(writable[bindIndex + 2], "/ws");
+
+  const readable = buildBwrapArgs(options({ readableRoots: ["/ws"] }));
+  const roIndex = readable.indexOf("--ro-bind");
+  assert.ok(roIndex >= 0);
+  assert.equal(readable[roIndex + 1], "/ws");
+
+  const untrusted = buildBwrapArgs(options());
+  assert.ok(!untrusted.includes("--bind"));
+  assert.ok(!untrusted.includes("--ro-bind"));
+  // Without a workspace mount the cwd falls back to the workspace path itself.
+  assert.equal(untrusted[untrusted.indexOf("--chdir") + 1], "/ws");
+});
+
+test("extra grants and masks are mounted", () => {
+  const args = buildBwrapArgs(
+    options({
+      readableRoots: ["/data/ro"],
+      writableRoots: ["/data/rw"],
+      masks: [
+        { path: "/ws/.env", kind: "file" },
+        { path: "/ws/.secrets", kind: "dir" },
+      ],
+    }),
+  );
+  assert.ok(args.includes("/data/ro"));
+  assert.ok(args.includes("/data/rw"));
+  const envMaskIndex = args.indexOf("/ws/.env");
+  assert.equal(args[envMaskIndex - 1], "/dev/null");
+  const dirMaskIndex = args.indexOf("/ws/.secrets");
+  assert.equal(args[dirMaskIndex - 1], "--tmpfs");
+});
+
+test("env is applied with --setenv and the command follows --chdir --", () => {
+  const args = buildBwrapArgs(
+    options({ writableRoots: ["/ws"], env: [["HOME", "/home/tester"], ["PATH", "/usr/bin"]] }),
+  );
+  const setenvIndex = args.indexOf("--setenv");
+  assert.equal(args[setenvIndex + 1], "HOME");
+  assert.equal(args[setenvIndex + 2], "/home/tester");
+  const pathIndex = args.indexOf("--setenv", setenvIndex + 1);
+  assert.equal(args[pathIndex + 1], "PATH");
+  assert.equal(args[pathIndex + 2], "/usr/bin");
+  const chdirIndex = args.indexOf("--chdir");
+  assert.equal(args[chdirIndex + 1], "/ws/src");
+  assert.deepEqual(args.slice(args.indexOf("--")), ["--", "/bin/bash", "-c", "echo hi"]);
 });

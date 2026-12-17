@@ -50,23 +50,28 @@ Layout:
   spinner, full-height draggable split sidebar (live `write`/`edit` code +
   activity tracker) in fullscreen mode, and compact main-chat tool renderers.
   Config: `agent/pretty.json`.
-- `agent/extensions/sandbox/` — per-tool sandbox: overrides `bash` (tool +
-  `!` commands via `user_bash`) to run in a network-isolated bubblewrap sandbox
-  with cleared env + masked secrets, and path-guards
-  `read`/`write`/`edit`/`ls`/`grep`/`find` to workspace/readable roots while
-  denying `~/.pi` credentials/sessions. Pure modules: `config.ts`, `guard.ts`,
-  `bwrap.ts`. Config: `agent/sandbox.json`.
-- `agent/extensions/shared/sandbox.ts` — shared runtime for all process-spawning
-  extensions: loads `sandbox.json`, builds path policy/masks, finds bwrap,
-  builds command sandbox args, runs captured commands with timeout/abort/output
-  truncation, and spawns long-lived sandboxed processes (LSP). It also registers
-  active children for exit cleanup, terminates gracefully (SIGTERM -> grace ->
-  SIGKILL; grace from `sandbox.json` `process.graceMs`), and optionally wraps
-  each launch in a transient `systemd-run --user --scope` cgroup with
-  `MemoryMax`/`CPUQuota`/`TasksMax` (`process.backend: auto|direct|systemd`,
-  probe-cached, falls back to direct bwrap when no user manager is reachable).
-  Pure helpers live in `shared/process.ts` (tests in `shared/test/`). Any new
-  extension that executes commands or starts servers should route through this.
+- `agent/extensions/sandbox/` — deny-by-default permissions + platform process
+  sandbox. Nothing outside a granted path is readable/writable: the workspace is
+  granted by the folder-trust prompt (`project_trust`/session start), other
+  paths by a per-path permission prompt, `/permissions allow`, or
+  `agent/permissions-state.json`. Credential paths and root/home are refused.
+  `bash` (tool + `!` via `user_bash`), `git`/`gh`, `checks`, search backends, and
+  LSP run through the platform backend: bubblewrap on Linux, `sandbox-exec`
+  (Seatbelt) on macOS, policy/WSL on Windows. Pure modules: `config.ts`,
+  `guard.ts`, `bwrap.ts`, `seatbelt.ts`, `wsl.ts`. Config: `agent/sandbox.json`.
+- `agent/extensions/platform/` — `platform` tool + `/platform` command: OS
+  detection and platform-exclusive actions (clipboard, open/reveal, drives, WSL
+  distributions). Fixed argv only, never a shell string. Pure module: `ops.ts`;
+  config: `agent/platform.json`.
+- `agent/extensions/shared/` — cross-extension runtime (not auto-discovered):
+  `platform.ts` (pure OS detection, path semantics, PATH/PATHEXT resolution,
+  shell argv, env allowlist), `runtime.ts` (fs-backed bindings: host platform,
+  executable lookup, launch planning), `permissions.ts` (pure deny-by-default
+  grant + folder-trust store), `sandbox.ts` (backend selection, path policy/masks,
+  captured runs with timeout/abort/truncation, long-lived LSP spawns, exit
+  cleanup, graceful termination and optional systemd user scopes), `process.ts`,
+  `net.ts`, `ssh.ts`, `gh.ts`. Any new extension that executes commands or
+  starts servers must route through `shared/sandbox.ts`.
 - `agent/extensions/lsp/` — sandboxed multi-language LSP (`lsp` tool, `/lsp`
   command). Presets for C/C++/Rust/Python/JS-TS/CSS/HTML/Markdown/Bash/Nix;
   config overrides/additions in `agent/lsp.json`. Pure modules: `config.ts`,
@@ -82,7 +87,8 @@ Layout:
   (mount only `config.yml` when token is injected, never `hosts.yml`; default
   `gh.network: false`, enabled in this config). Diagnostics calls the `lsp`
   tool via `ctx.executeTool` and parses check output; check detection covers
-  package scripts, Cargo, pytest, Nix flake and Makefile check targets.
+  package scripts, Cargo, pytest (`python` on Windows, `python3` elsewhere),
+  .NET (`dotnet`), PowerShell Pester (Windows), Nix flake and Makefile targets.
 - `agent/extensions/settings-menu/` — `/config` and `/preferences` immersive TUI
   menu using `pi-tui` `SettingsList` (categories, submenus, search, mouse) with
   per-option explanations; writes `agent/*.json` via `withFileMutationQueue`.
@@ -93,16 +99,21 @@ Layout:
   network, secret masks, refuses `/`/`$HOME`). Curated MCP config in
   `agent/mcp.json`; OAuth tokens/logs ignored (`agent/mcp-auth.json`,
   `agent/mcp.log*`).
-- `agent/bin/pi-extensions-ci` — auto-discovers and validates **all** current
-  and future extensions: runs test/*.test.ts, checks bin scripts (`bash -n`,
-  plus shellcheck when on PATH), `node --check`s `.mjs` modules, validates
-  every tracked JSON file, loads all extensions via RPC, then typechecks
-  (`tsconfig.json`) and lints (`eslint.config.mjs`) with the pinned
-  toolchain from `agent/ci/`, auto-installed into ignored
-  `agent/.cache/pi-extensions-ci/`. See "Validation workflow".
-- `agent/bin/pi-sandbox` — bubblewrap wrapper that runs all of pi (tools and
-  extensions) inside a filesystem sandbox. Root is read-only, `$HOME` is a
-  private tmpfs, workspace + `~/.pi` are rw. Keep its bind paths in sync if
+- `agent/bin/pi-extensions-ci.mjs` — cross-platform validator (Node) that
+  discovers every extension: runs test/*.test.ts, checks bin scripts
+  (`bash -n` + shellcheck when available, PowerShell parser for `.ps1`),
+  `node --check`s `.mjs` modules, validates every tracked JSON file, loads all
+  extensions via RPC, then typechecks (`tsconfig.json`) and lints
+  (`eslint.config.mjs`) with the pinned toolchain from `agent/ci/`, auto-installed
+  into ignored `agent/.cache/pi-extensions-ci/`. Resolves PATH/PATHEXT, wraps
+  `.cmd` shims through `cmd.exe`, and uses junctions for the scratch root on
+  Windows. `pi-extensions-ci` and `pi-extensions-ci.cmd` are thin shims. See
+  "Validation workflow".
+- `agent/bin/pi-sandbox` — whole-process sandbox wrapper: bubblewrap on Linux,
+  Seatbelt on macOS. `pi-sandbox.mjs`/`pi-sandbox.cmd` are the cross-platform
+  entry points; on Windows they delegate into WSL when
+  `PI_SANDBOX_WSL_DISTRO` and `PI_SANDBOX_SCRIPT` are set. Root is read-only,
+  `$HOME` is private, workspace + `~/.pi` are rw. Keep its bind paths in sync if
   settings/package locations change. Test with RPC and a pty smoke test
   (`pi-sandbox --mode rpc ...`).
 - `agent/extensions/README.md` — extension layout conventions.
@@ -120,7 +131,8 @@ keep SECURITY.md accurate when you make them.
 ## Never commit
 
 `agent/auth.json`, `agent/models-store.json`, `agent/sessions/`,
-`agent/memory/`, `.env*`, keys, `node_modules`, caches/logs. They are covered by
+`agent/memory/`, `agent/permissions-state.json`, `agent/tmp/`, `.env*`, keys,
+`node_modules`, caches/logs. They are covered by
 `.gitignore`; keep it that way. Do not paste secrets or local session content
 into docs or tests.
 
@@ -132,9 +144,10 @@ into docs or tests.
   dependencies are needed; `@earendil-works/*` and `typebox` are host-provided.
 - **Pure modules for tests:** keep logic that does not need pi imports in pure
   modules (`memory.ts`, `prune.ts`, `config.ts`, `animation.ts`, `format.ts`,
-  `preview.ts`, `metrics.ts`, `guard.ts`, `bwrap.ts`, `shared/sandbox.ts`/`process.ts`, LSP
-  `protocol`/`format`/`text`, devtools `parsers`/`checks`/`git`, settings
-  `menu.ts`). Tests
+  `preview.ts`, `metrics.ts`, `guard.ts`, `bwrap.ts`, `seatbelt.ts`, `wsl.ts`,
+  `shared/platform.ts`, `shared/permissions.ts`, `shared/process.ts`, platform
+  `ops.ts`, LSP `protocol`/`format`/`text`, devtools `parsers`/`checks`/`git`,
+  settings `menu.ts`). Never import `@earendil-works/*` in these. Tests
   use `node --test test/*.test.ts` (Node 22+ native TS). Every extension must
   have tests and is picked up automatically by `agent/bin/pi-extensions-ci`.
 - **Host APIs:** pi 1.10.0 exposes only `@earendil-works/pi-coding-agent`,
@@ -243,6 +256,29 @@ into docs or tests.
 
 ## Sandbox gotchas
 
+- **Deny by default.** `createPathPolicy` starts with no user roots. The
+  workspace is added only when `PermissionStore.folderAccess(workspace)` is set
+  (folder trust); every other path needs a grant. `ensureAccess` asks through
+  `policy.requestAccess` and re-checks afterwards. Do not bypass it by calling
+  `realpath`/`access` directly in a tool.
+- **Never widen the baseline.** Do not add `/`, drive roots, `$HOME`, or
+  credential paths to `extraReadable`/`extraWritable`; `protectedSecretPaths`
+  must keep refusing credentials even when a grant exists, and `isForbiddenRoot`
+  refuses `/` and drive roots. `$HOME` is only grantable through the interactive
+  trust prompt (pi is often started from home) and the prompt must keep warning
+  that it exposes all personal files.
+- **Windows path shapes.** Reject alternate data streams (`file.txt:ads`),
+  reserved device names (`nul`, `com1`), and trailing dot/space aliases
+  (`pathShapeError`). Compare paths with `isInsidePath`/`samePath` (case-aware)
+  instead of `startsWith`.
+- **Backends.** `prepareSandboxLaunch` selects bwrap/seatbelt/policy/WSL.
+  Windows policy mode is advisory for child filesystem access: say so in status
+  and errors instead of implying isolation. Windows tree kill is
+  `taskkill /PID <pid> /T /F`; POSIX signals do not exist there.
+- **Session trust propagation.** The sandbox extension registers its live
+  runtime with `setActiveSandboxRuntime`; other extensions receive it from
+  `createSandboxRuntime`/`prepareSandboxLaunch`, so a session-only trust applies
+  to git/checks/LSP as well.
 - Two layers: `pi-sandbox` wraps the whole pi process (filesystem isolation,
   network shared for model providers); the `sandbox` extension isolates each
   bash call (no network by default, cleared env, masked secrets) and
@@ -314,10 +350,10 @@ into docs or tests.
 ## Validation workflow
 
 ```bash
-# validate every current and future extension automatically
+# validate every current and future extension automatically (any OS)
 cd ~/.pi
-agent/bin/pi-extensions-ci            # tests, scripts, JSON, RPC load, tsc, eslint
-agent/bin/pi-extensions-ci --offline  # same, but never runs npm (cached toolchain)
+node agent/bin/pi-extensions-ci.mjs            # tests, scripts, JSON, RPC load, tsc, eslint
+node agent/bin/pi-extensions-ci.mjs --offline  # same, but never runs npm (cached toolchain)
 ```
 
 The CI must end with `0 failure(s)` before any commit. `--no-static` exists for

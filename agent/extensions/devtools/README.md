@@ -113,6 +113,16 @@ Code review/diff helper:
 
 Command paths expand `~`, `$VAR`, and `${VAR}`. Environment in `env` is merged into the safe sandbox environment; host secrets are never inherited automatically. Use the `/devtools` command for a status summary.
 
+## Platforms
+
+- `git`/`gh` are resolved with `PATH` + `PATHEXT`; Windows `.cmd` shims are run
+  through `cmd.exe /d /s /c` (Node refuses to spawn them directly).
+- `checks` runs through the sandbox's shell: Git Bash/pwsh on Windows, bash on
+  POSIX. Auto-detection picks `python -m pytest` on Windows and `python3 -m
+  pytest` elsewhere, and adds `dotnet build`/`dotnet test` for `.sln`/`.csproj`
+  plus `Invoke-Pester` for `*.Tests.ps1` on Windows.
+- Timeouts/aborts kill the process tree (`taskkill /T /F` on Windows).
+
 ## Tests
 
 ```bash

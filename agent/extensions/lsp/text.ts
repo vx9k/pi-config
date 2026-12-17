@@ -1,5 +1,6 @@
 // text.ts — LSP positions, edits and URIs. Pure Node.
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileUriToPath, pathToFileUri, type PlatformInfo } from "../shared/platform.ts";
+import { hostPlatform } from "../shared/runtime.ts";
 
 export interface LspPosition {
   line: number;
@@ -32,13 +33,12 @@ export function isLspTextEdit(value: unknown): value is LspTextEdit {
   return typeof e["newText"] === "string" && isPosition(r["start"]) && isPosition(r["end"]);
 }
 
-export function pathToUri(path: string): string {
-  return pathToFileURL(path).href;
+export function pathToUri(path: string, platform: PlatformInfo = hostPlatform()): string {
+  return pathToFileUri(path, platform);
 }
 
-export function uriToPath(uri: string): string {
-  if (!uri.startsWith("file://")) throw new Error(`Unsupported non-file URI: ${uri}`);
-  return fileURLToPath(uri);
+export function uriToPath(uri: string, platform: PlatformInfo = hostPlatform()): string {
+  return fileUriToPath(uri, platform);
 }
 
 /** Convert an LSP (0-based line, UTF-16 character) position to a JS string offset. */

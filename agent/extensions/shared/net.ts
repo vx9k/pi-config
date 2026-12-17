@@ -401,6 +401,11 @@ function createProxyState(dir: string, socketPath: string, bridgeSource: string,
 }
 
 export async function ensureNetworkProxy(config: NetworkConfig, bridgeSourcePath: string): Promise<ProxyState> {
+  // The bridge reaches the host proxy over a bind-mounted unix socket, which
+  // only exists on POSIX. Callers gate on Linux; fail clearly elsewhere.
+  if (process.platform === "win32") {
+    throw new Error("The allowlist network proxy requires a unix socket and is unavailable on Windows.");
+  }
   if (proxyState) {
     proxyState.policy = clonePolicy(config);
     if (!existsSync(proxyState.bridgePath)) {

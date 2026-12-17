@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_DEVTOOLS_CONFIG, parseDevtoolsConfig } from "../config.ts";
-import { detectChecks, formatCheckList, resolveChecks } from "../checks.ts";
+import { detectChecks, discoverChecks, formatCheckList, resolveChecks } from "../checks.ts";
 
 test("devtools config defaults and validation", () => {
   assert.deepEqual(parseDevtoolsConfig(undefined), DEFAULT_DEVTOOLS_CONFIG);
@@ -61,6 +64,23 @@ test("auto detects package scripts, cargo, nix, make and python checks", () => {
   const testCheck = checks.find((c) => c.id === "pnpm:test");
   assert.equal(testCheck?.diagnostic, false);
   assert.match(formatCheckList(checks), /pnpm:typecheck.*tsc --noEmit/);
+});
+
+test("the repo self-check is discovered only in the config repo", async () => {
+  const config = parseDevtoolsConfig(undefined);
+  const repo = await mkdtemp(join(tmpdir(), "devtools-checks-repo-"));
+  const plain = await mkdtemp(join(tmpdir(), "devtools-checks-plain-"));
+  try {
+    await mkdir(join(repo, "agent", "bin"), { recursive: true });
+    await writeFile(join(repo, "agent", "bin", "pi-extensions-ci.mjs"), "", "utf8");
+    const repoChecks = await discoverChecks(repo, config);
+    assert.ok(repoChecks.some((check) => check.id === "pi:extensions-ci"));
+    const plainChecks = await discoverChecks(plain, config);
+    assert.equal(plainChecks.some((check) => check.id === "pi:extensions-ci"), false);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+    await rm(plain, { recursive: true, force: true });
+  }
 });
 
 test("config checks override auto checks and disable entries", () => {

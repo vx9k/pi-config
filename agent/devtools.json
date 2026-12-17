@@ -26,15 +26,7 @@
     "extraReadOnly": [],
     "extraWritable": [],
     "env": {},
-    "commands": {
-      "pi-extensions-ci": {
-        "command": "agent/bin/pi-extensions-ci",
-        "description": "Validate every extension: unit tests, shell syntax, JSON configs, and RPC load",
-        "kind": "test",
-        "diagnostic": false,
-        "timeoutSec": 300
-      }
-    }
+    "commands": {}
   },
   "diagnostics": {
     "enabled": true,

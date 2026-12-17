@@ -21,6 +21,12 @@ An immersive, mouse- and keyboard-friendly settings browser for pi, available as
 
 ## Configuration files edited
 
+`agent/settings.json`, `agent/sandbox.json` (including the deny-by-default
+permission settings and `windows.backend`), `agent/platform.json`,
+`agent/context-manager.json`, `agent/pretty.json`, `agent/lsp.json`,
+`agent/devtools.json`, and `agent/mcp.json`. Missing files are created on
+first save; unrelated keys are preserved.
+
 - `agent/settings.json` — model/thinking/retry/compaction/interaction/terminal settings
 - `agent/sandbox.json` — sandbox toggles (network allowlist/host/isolated modes)
 - `agent/context-manager.json` — memory + pruning

@@ -18,15 +18,16 @@ settings.
 │   ├── lsp.json               LSP server overrides/options
 │   ├── devtools.json          git/checks/diagnostics/review tuning
 │   ├── mcp.json               curated MCP server config (empty/disabled by default)
-│   ├── bin/pi-sandbox         bubblewrap filesystem sandbox wrapper (whole pi process)
+│   ├── bin/pi-sandbox         whole-process sandbox launcher (bash: bwrap/seatbelt, mjs: WSL)
 │   ├── bin/pi-mcp-sandbox     bubblewrap sandbox wrapper for stdio MCP servers
-│   ├── bin/pi-extensions-ci   auto-discovers and validates all extensions
+│   ├── bin/pi-extensions-ci   cross-platform validator (node, works on Windows too)
 │   └── extensions/
 │       ├── guard.ts           bash network guard
-│       ├── shared/            shared sandbox runtime/path helpers (not auto-discovered)
+│       ├── shared/            platform/permissions/sandbox runtime helpers (not auto-discovered)
 │       ├── context-manager/   memory + stale tool-result pruning
 │       ├── pretty/            TUI polish + live code side panel
-│       ├── sandbox/           bubblewrap bash sandbox + file-tool path guard
+│       ├── sandbox/           permission guard + platform process sandbox (bwrap/seatbelt/policy/WSL)
+│       ├── platform/          OS detection + clipboard/open/reveal/drives/WSL actions
 │       ├── lsp/               sandboxed multi-language LSP tool
 │       ├── devtools/          git, checks, diagnostics, review/diff tools
 │       └── settings-menu/     immersive categorized /config TUI menu
@@ -40,7 +41,8 @@ settings.
 | **guard.ts** | Blocks direct network tools in `bash` (`curl`, `wget`, `nc`, …) so web access goes through the pi-web gateway. Also intercepts `!` commands. |
 | **context-manager** | Persistent project/global memory injected as a `<memory>` prompt section; prunes stale bulky tool results via `context_edit` placeholders; `/context` stats. |
 | **pretty** | Animated editor border/shimmer, terminal title spinner, full-height draggable split sidebar in fullscreen mode that streams `write`/`edit` code live, activity tracker, and compact write/edit rows in the main chat. |
-| **sandbox** | Runs `bash` (tool + `!` commands) in a network-isolated bubblewrap sandbox with cleared env and masked secrets; path-guards `read`/`write`/`edit`/`ls`/`grep`/`find` to the workspace + readable roots and denies `~/.pi` credentials/sessions. |
+| **sandbox** | Deny-by-default permissions (folder trust + per-path prompts) and a platform-selected process sandbox: bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows. Path-guards `read`/`write`/`edit`/`ls`/`grep`/`find`. |
+| **platform** | OS detection plus platform-exclusive actions: clipboard, open/reveal, drive listing, WSL distribution listing (Windows), `pbpaste`/`open` (macOS), `wl-copy`/`xdg-open` (Linux). |
 | **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for diagnostics, hover, definition, references, symbols, rename, code actions, format and completion. |
 | **devtools** | Sandbox-aware `git` (status/diff/log/show/branches/add/unstage/commit), structured `checks` runner (auto-detected tests/typecheck/lint/build + custom commands), `diagnostics` aggregator (LSP + parsed check output), and `review` diff/risk/test helper. |
 | **settings-menu** | Immersive `/config` (alias `/preferences`) TUI menu: category hub, submenus with search, clickable options in fullscreen, per-option explanations, immediate safe persistence to `agent/*.json`. (`/settings` remains built-in.) |
@@ -63,7 +65,9 @@ contributes `web_search`, `web_fetch`, and `/web`; its gateway runs as the
 | `/memory replace <id> <text>` | Update a note |
 | `/memory forget <id>` | Remove a note |
 | `/pretty [on\|off\|reload\|status]` | Toggle/reload the TUI polish + side panel |
-| `/sandbox [status\|reload]` | Show/reload the tool sandbox policy |
+| `/sandbox [status\|reload]` | Show/reload the sandbox policy: backend, shell, trust, grant count |
+| `/permissions [list\|allow\|revoke\|remember\|trust\|reset]` | Manage path grants and folder trust |
+| `/platform` | Show detected OS, shells, sandbox backend, and desktop integrations |
 | `/lsp [status\|reload\|restart [server]]` | Show/manage sandboxed LSP servers |
 | `/devtools` | Show git/checks/diagnostics/review config |
 | `/config` or `/preferences` | Open the immersive clickable settings menu |
@@ -78,11 +82,46 @@ width is saved on release); code streams in live from the model's tool-call
 arguments, follows the tail while generating, scrolls with the mouse wheel, and
 reconstructs the latest written file when a session is reloaded.
 
+## Platform support
+
+Every extension detects the host at runtime and uses the matching backend —
+nothing is hardcoded to one OS.
+
+| Concern | Linux | macOS | Windows |
+|---|---|---|---|
+| Process sandbox | `bubblewrap` (+ systemd user scope) | `sandbox-exec` Seatbelt profile | `policy` (cleared env + trust gate) or `wsl` delegation |
+| Process limits/cleanup | process group + optional cgroup | process group | `taskkill /T /F` |
+| Executable lookup | PATH | PATH | PATH + `PATHEXT` + `cmd.exe /d /s /c` for `.cmd` shims |
+| Path semantics | POSIX, case-sensitive | POSIX, case-insensitive | drive letters, UNC, `\\?\`, reserved names, ADS, case-insensitive |
+| Shell | `bash`/`zsh`/`sh` | `bash`/`zsh`/`sh` | `pwsh` → `powershell` → Git Bash → `cmd` |
+| Clipboard | `wl-copy`/`xclip`/`xsel` | `pbcopy`/`pbpaste` | `clip.exe`/`Get-Clipboard` |
+| Open/reveal | `xdg-open` | `open` / `open -R` | `explorer.exe` / `rundll32` |
+| Drives | `df -kP` | `df -kP` | `Get-PSDrive` |
+| Whole-process sandbox | `pi-sandbox` (bwrap) | `pi-sandbox` (seatbelt) | `pi-sandbox.cmd` (WSL delegation) |
+| CI | `pi-extensions-ci` | `pi-extensions-ci` | `pi-extensions-ci.cmd` |
+
+Windows notes:
+
+- Pi runs natively with Git Bash for the `bash` tool (see pi's own Windows
+  guide) or exposes the `powershell` tool. Install Git for Windows.
+- Native Windows has **no** bubblewrap equivalent for arbitrary child
+  processes. The default `windows.backend: "policy"` clears the environment,
+  uses a private temp directory, and enforces folder trust, but child
+  filesystem access is only *advisory*. Set `windows.backend: "wsl"` in
+  `agent/sandbox.json` to run sandboxed commands inside a real Linux VM.
+- File tools (`read`/`write`/`edit`) keep full deny-by-default enforcement
+  everywhere, including Windows path-shape hardening.
+- `pi-extensions-ci.cmd` and `pi-sandbox.cmd` are the Windows entry points;
+  the `.mjs` implementations are shared with Linux and macOS.
+
 ## Sandbox
 
 `pi-sandbox` runs the whole pi process inside a [bubblewrap](https://github.com/containers/bubblewrap)
-filesystem sandbox, so tools and commands cannot write outside the current
-workspace (except pi's own config dir):
+filesystem sandbox on Linux (Seatbelt on macOS, WSL delegation on Windows), so
+tools and commands cannot write outside the current workspace (except pi's own
+config dir). The details below describe the Linux backend; see
+`agent/extensions/sandbox/README.md` for the permission model and the macOS and
+Windows backends.
 
 ```bash
 cd ~/some-project    # or any project
@@ -169,6 +208,10 @@ host with full user permissions. Wrap them with `agent/bin/pi-mcp-sandbox`:
 }
 ```
 
+`pi-mcp-sandbox` itself is a POSIX/bubblewrap wrapper (Linux, and macOS with
+`bwrap` installed); on Windows, prefer remote HTTP MCP servers or run the
+server inside WSL with `windows.backend: "wsl"` for the built-in tools.
+
 `pi-mcp-sandbox` options: `--network` (default isolated), `--workspace DIR`,
 `--ro PATH`, `--rw PATH`, `--env NAME` (repeatable); equivalent env vars are
 `MCP_SANDBOX_NETWORK`, `MCP_SANDBOX_WORKSPACE`, `MCP_SANDBOX_RO`,
@@ -188,8 +231,13 @@ credential-bearing services (e.g. GitHub), and keep `exposure: "deferred"` or
   (`atPercent`, recent results kept, max chars, max edits per turn).
 - `agent/pretty.json` — shimmer/titlebar/footer/working-row toggles and the
   side panel (`enabled`, `width`, `minTerminalWidth`, `compactWriteEdit`).
-- `agent/sandbox.json` — tool sandbox toggles, bash network/extra mounts,
-  file-tool readable/writable/denied paths. Paths support `~`, `$VAR`, `${VAR}`.
+- `agent/sandbox.json` — permissions (trust prompt, prompts, persistence,
+  grant cap), Windows backend, bash network/extra mounts, file-tool
+  deny/writable paths, SSH forwarding, network policy, process limits. User
+  paths are empty by default; grants live in ignored
+  `agent/permissions-state.json`.
+- `agent/platform.json` — platform tool gates (clipboard/open/reveal/drives/wsl)
+  and command timeout.
 - `agent/lsp.json` — LSP server overrides/additions and timeout/diagnostics wait.
 - `agent/devtools.json` — git/checks/diagnostics/review settings and custom checks.
 - `agent/mcp.json` — curated MCP server configuration (`$schema` included).
@@ -200,24 +248,28 @@ credential-bearing services (e.g. GitHub), and keep `exposure: "deferred"` or
 Pure modules avoid importing pi packages so they run directly on Node 22+:
 
 ```bash
-# auto-discover and validate every current and future extension
-agent/bin/pi-extensions-ci
+# auto-discover and validate every current and future extension (any OS)
+node agent/bin/pi-extensions-ci.mjs
 
 # individual extension tests
 cd agent/extensions/context-manager && node --test test/*.test.ts
 cd agent/extensions/pretty && node --test test/*.test.ts
 cd agent/extensions/sandbox && node --test test/*.test.ts
+cd agent/extensions/platform && node --test test/*.test.ts
 cd agent/extensions/lsp && node --test test/*.test.ts
 cd agent/extensions/devtools && node --test test/*.test.ts
 cd agent/extensions/settings-menu && node --test test/*.test.ts
 ```
 
-`agent/bin/pi-extensions-ci` automatically discovers all extension directories,
-runs their tests, checks shell script syntax, validates JSON configs,
-loads all extensions through RPC, and optionally typechecks when
-`PI_TYPECHECK_NODE_MODULES` points at a node_modules with pi types. Each
-extension also has a `package.json` with an `npm test` script and a
-`pi.extensions` manifest.
+`agent/bin/pi-extensions-ci.mjs` (Node, cross-platform; `pi-extensions-ci` and
+`pi-extensions-ci.cmd` are thin shims) discovers all extension directories,
+runs their tests, checks bash/PowerShell script syntax, validates tracked JSON
+configs, loads all extensions through RPC, then typechecks (`tsconfig.json`)
+and lints (`eslint.config.mjs`) with the pinned toolchain from `agent/ci/`
+(auto-installed into ignored `agent/.cache/pi-extensions-ci/`). It resolves
+`PATH`/`PATHEXT`, wraps `.cmd` shims through `cmd.exe`, and uses junctions for
+the scratch root on Windows. Each extension also has a `package.json` with an
+`npm test` script and a `pi.extensions` manifest.
 
 ## Ignored / private
 

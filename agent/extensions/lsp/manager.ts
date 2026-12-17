@@ -6,9 +6,11 @@ import { resolve } from "node:path";
 import {
   createSandboxRuntime,
   findExecutable,
+  killProcessTree,
   spawnSandboxedProcess,
   type SandboxRuntime,
 } from "../shared/sandbox.ts";
+import { hostPlatform, planHostLaunch } from "../shared/runtime.ts";
 import { LspClient, type LspProcessHandle } from "./client.ts";
 import {
   findRoot,
@@ -111,10 +113,14 @@ export class LspManager {
       });
     }
     // Explicit opt-out from sandboxing (server.sandbox: false).
-    const child: ChildProcess = spawn(command, server.args, {
+    const platform = hostPlatform();
+    const launch = planHostLaunch([command, ...server.args]);
+    const child: ChildProcess = spawn(launch.file, launch.args, {
       cwd: root,
       stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
+      detached: !platform.isWindows,
+      windowsHide: platform.isWindows,
+      windowsVerbatimArguments: launch.verbatim,
       env: { ...process.env, ...server.env },
     });
     const kill = (graceMs = 1000) => {
@@ -127,19 +133,10 @@ export class LspManager {
         return;
       }
       const pid = child.pid;
-      const signal = (sig: NodeJS.Signals) => {
-        try {
-          process.kill(-pid, sig);
-        } catch {
-          try {
-            process.kill(pid, sig);
-          } catch {
-            // already gone
-          }
-        }
-      };
-      signal("SIGTERM");
-      const timer = setTimeout(() => { signal("SIGKILL"); }, Math.max(0, graceMs));
+      killProcessTree(pid, platform, "SIGTERM");
+      const timer = setTimeout(() => {
+        killProcessTree(pid, platform, "SIGKILL");
+      }, Math.max(0, graceMs));
       timer.unref();
     };
     return { child, kill };

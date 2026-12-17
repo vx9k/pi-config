@@ -20,8 +20,23 @@ import {
 import { parseGitStatusPorcelain } from "../parsers.ts";
 import { DEFAULT_SANDBOX_CONFIG } from "../../sandbox/config.ts";
 import type { SandboxRuntime } from "../../shared/sandbox.ts";
+import { detectCapabilities, detectPlatform } from "../../shared/platform.ts";
+import { PermissionStore } from "../../shared/permissions.ts";
 
 function fakeRuntime(workspace: string): SandboxRuntime {
+  // Host platform: the paths under test are real host paths.
+  const platform = detectPlatform();
+  const permissions = new PermissionStore({
+    platform: {
+      isWindows: platform.isWindows,
+      caseInsensitive: platform.caseInsensitive,
+      pathSeparator: platform.pathSeparator,
+    },
+    home: platform.home,
+    protectedPaths: [],
+    forbiddenRoots: [platform.isWindows ? "C:\\" : "/"],
+  });
+  permissions.trustFolder(workspace, "write", "session", "prompt");
   return {
     config: {
       ...DEFAULT_SANDBOX_CONFIG,
@@ -34,10 +49,18 @@ function fakeRuntime(workspace: string): SandboxRuntime {
       writableRoots: [workspace],
       denyLexical: [join(workspace, "secret.txt")],
       denyCanonical: [],
+      permissions,
+      platform,
     },
     workspace,
-    home: "/home/test",
+    home: platform.home,
     user: "test",
+    platform,
+    capabilities: detectCapabilities(platform, {
+      exists: () => false,
+      isDirectory: () => false,
+      isExecutable: () => false,
+    }, { env: platform.env }),
   };
 }
 
@@ -50,7 +73,15 @@ test("validateGitPaths rejects escapes, options, pathspec magic and denied files
     await mkdir(outside, { recursive: true });
     await writeFile(join(workspace, "src/a.ts"), "a", "utf8");
     await writeFile(join(workspace, "secret.txt"), "secret", "utf8");
-    await symlink(join(outside, "x"), join(workspace, "escape"));
+    // A junction works without Developer Mode on Windows; skip the assertion
+    // when the OS refuses to create links at all.
+    let linked = false;
+    try {
+      await symlink(outside, join(workspace, "escape"), process.platform === "win32" ? "junction" : "dir");
+      linked = true;
+    } catch {
+      linked = false;
+    }
     const runtime = fakeRuntime(workspace);
     assert.deepEqual(await validateGitPaths(["src/a.ts", ".", "@src/a.ts"], { workspace, runtime }), [
       "src/a.ts",
@@ -61,7 +92,9 @@ test("validateGitPaths rejects escapes, options, pathspec magic and denied files
     await assert.rejects(() => validateGitPaths(["-A"], { workspace, runtime }), /option/);
     await assert.rejects(() => validateGitPaths([":(glob)*"], { workspace, runtime }), /pathspec magic/);
     await assert.rejects(() => validateGitPaths(["secret.txt"], { workspace, runtime }), /denied/);
-    await assert.rejects(() => validateGitPaths(["escape"], { workspace, runtime }), /escapes workspace/);
+    if (linked) {
+      await assert.rejects(() => validateGitPaths(["escape"], { workspace, runtime }), /escapes workspace/);
+    }
     assert.equal(validateRef("main"), "main");
     assert.equal(validateRef("HEAD~1"), "HEAD~1");
     assert.throws(() => validateRef("-v"), /Invalid git ref/);

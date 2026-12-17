@@ -52,21 +52,31 @@ Two independent layers; neither is meant to be relied on alone.
    `$HOME`. The network is shared because pi needs its model providers.
 
 2. **Per-tool sandbox: `agent/extensions/sandbox` (always on in this config).**
-   - `bash` (tool and `!` commands) runs in a fresh bubblewrap sandbox:
-     `--unshare-all --unshare-user --disable-userns --cap-drop ALL
-     --die-with-parent --new-session`. The environment is cleared down to a
-     small terminal/locale allowlist (`SAFE_ENV_KEYS`), so provider keys and
-     tokens are not inherited. Only the workspace (and configured extra
-     mounts) is writable, `~/.pi` is not mounted, and `denyPaths` that fall
-     inside any mount are masked. It **fails closed** when `bwrap` is missing.
-   - File tools (`read`, `write`, `edit`, `ls`, `grep`, `find`) are path-guarded
-     to the workspace and configured roots. Symlinks are resolved first,
-     including dangling write targets and the nearest existing ancestor, so
-     symlink escapes are blocked. `denyPaths` (auth, models store, trust,
-     sessions) are always refused.
+   - **Permissions are deny-by-default.** `files.extraReadable` and
+     `files.extraWritable` are empty. The workspace becomes readable only after
+     the folder-trust prompt (pi `project_trust` or session start); every other
+     path needs a grant from a permission prompt, `/permissions allow`, or
+     `agent/permissions-state.json`. Credential paths are refused and cannot be
+     granted; `/` and drive roots are refused. `$HOME` is grantable only through
+     the trust prompt, which warns that the agent can then read/write all
+     personal files. Non-interactive runs never prompt and fail closed.
+   - **Platform-selected process sandbox.** Linux: bubblewrap
+     (`--unshare-all --unshare-user --disable-userns --cap-drop ALL
+     --die-with-parent --new-session`) with only the trusted/granted roots
+     mounted. macOS: `sandbox-exec` with a `(deny default)` Seatbelt profile that
+     allows runtime roots, granted roots, and the temp dir, with credential
+     denies emitted last. Windows: `policy` mode (cleared env, private temp,
+     trust gate) or `wsl` delegation into a Linux VM. It **fails closed** when
+     the platform backend binary is missing.
+   - File tools (`read`, `write`, `edit`, `ls`, `grep`, `find`) are
+     permission-guarded. Symlinks/junctions are resolved first, including
+     dangling write targets and the nearest existing ancestor. Windows rejects
+     alternate data streams, reserved device names, and trailing dot/space
+     aliases; Windows and macOS compare paths case-insensitively.
    - Process supervision (`shared/sandbox.ts`): SIGTERM, then a grace period,
-     then SIGKILL of the whole process group; child cleanup on exit; optional
-     systemd user scopes with memory/CPU/task limits (`tasksMax: 512` here).
+     then SIGKILL of the process group on POSIX, and `taskkill /T` → `/F` on
+     Windows; child cleanup on exit; optional systemd user scopes (Linux) with
+     memory/CPU/task limits (`tasksMax: 512` here).
 
 **Network policy** (`sandbox.json` → `network`, mode `allowlist` in this config).
 Sandboxed commands get no network interface of their own: a loopback bridge
@@ -110,12 +120,14 @@ validated at runtime rather than trusted to its TypeScript type:
 - `gh api` methods are checked against an allowlist.
 - Persisted session data is read defensively.
 
-**Code quality gate.** `agent/bin/pi-extensions-ci` must pass before every
-commit. It runs the unit tests, shellcheck, a JSON check, an RPC load of every
-extension, maximal-strict `tsc` (`tsconfig.json`) and strict typescript-eslint
-(`eslint.config.mjs`). The CI toolchain is pinned by lockfile: all packages
-come from registry.npmjs.org with integrity hashes and are installed with
-`npm ci --ignore-scripts` into an ignored cache, never into the repo.
+**Code quality gate.** `node agent/bin/pi-extensions-ci.mjs` (or the
+`pi-extensions-ci` / `pi-extensions-ci.cmd` shims) must pass before every
+commit on every OS. It runs the unit tests, bash/PowerShell syntax checks,
+shellcheck, a JSON check, an RPC load of every extension, maximal-strict `tsc`
+(`tsconfig.json`) and strict typescript-eslint (`eslint.config.mjs`). The CI
+toolchain is pinned by lockfile: all packages come from registry.npmjs.org with
+integrity hashes and are installed with `npm ci --ignore-scripts` into an
+ignored cache, never into the repo.
 
 ## Known limitations and residual risk
 
@@ -147,6 +159,18 @@ Read these before relying on the setup:
 - **Heuristics are heuristics.** `guard.ts`'s command blocking and the
   `review` tool's secret patterns are best effort and can be bypassed. They are
   not security boundaries.
+- **Windows policy mode is advisory.** Native Windows has no bubblewrap
+  equivalent for arbitrary child processes. With `windows.backend: "policy"`
+  (the default) commands run with a cleared environment, a private temp
+  directory, and a folder-trust gate, but they can still read and write
+  anything the user can. File tools stay fully guarded. Use
+  `windows.backend: "wsl"` for a real VM boundary; note that WSL still sees
+  every mounted Windows drive, so treat it as process isolation.
+- **Windows path edge cases.** The guard rejects ADS, reserved device names,
+  and trailing dot/space aliases, and compares case-insensitively, but NTFS
+  8.3 short names, hard links, and reparse points other than symlinks/junctions
+  are not modelled. Do not grant a directory whose contents you would not
+  expose to the agent.
 - **The workspace is writable.** The agent can modify or delete anything in
   it, including git hooks and build scripts that you might later run outside
   the sandbox. Review diffs before running project scripts on the host.
@@ -162,6 +186,10 @@ Read these before relying on the setup:
   `agent/mcp.json`, and the wrappers in `agent/bin/` as security changes:
   keep them minimal, explain them in the commit message, and prefer narrow
   domains or paths over wildcards.
-- Never add `/`, `$HOME`, `~/.pi` or credential paths as extra mounts.
-- Run `agent/bin/pi-extensions-ci` and the RPC and TUI smoke tests in
+- Never add `/`, `~/.pi` or credential paths as extra mounts. `$HOME` may only
+  be granted through the interactive trust prompt, never pre-configured.
+- Run `node agent/bin/pi-extensions-ci.mjs` and the RPC and TUI smoke tests in
   `AGENTS.md` after any change. Add a regression test when fixing a bypass.
+- Permission changes are security changes: review `agent/sandbox.json`
+  (`permissions`, `windows`, `denyPaths`) and never pre-populate
+  `extraReadable`/`extraWritable` with broad roots.

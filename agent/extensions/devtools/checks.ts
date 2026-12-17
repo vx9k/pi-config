@@ -1,8 +1,10 @@
 // checks.ts — project check discovery and sandboxed runner.
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isInside } from "../sandbox/guard.ts";
 import { runSandboxed, type RunResult, type SandboxRuntime } from "../shared/sandbox.ts";
+import { hostPlatform } from "../shared/runtime.ts";
 import type { CheckKind, DevtoolsConfig } from "./config.ts";
 
 export interface CheckDefinition {
@@ -61,6 +63,7 @@ function looksLikeCheckScript(name: string): boolean {
 
 export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
   const checks: CheckDefinition[] = [];
+  const platform = hostPlatform();
   const files = new Set(signals.files);
   const pkg = signals.packageJson ?? {};
   const scripts =
@@ -128,8 +131,47 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       id: "python:pytest",
       name: "python -m pytest",
       kind: "test",
-      command: "python3 -m pytest",
+      command: `${platform.isWindows ? "python" : "python3"} -m pytest`,
       description: "Run Python tests",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
+    });
+  }
+  // .NET workspaces: dotnet is cross-platform, so detect it everywhere.
+  const dotnetWorkspace = signals.files.some((f) => /\.(sln|csproj|fsproj|vbproj)$/i.test(f));
+  if (dotnetWorkspace) {
+    checks.push(
+      {
+        id: "dotnet:build",
+        name: "dotnet build",
+        kind: "build",
+        command: "dotnet build --nologo",
+        description: "Build the .NET solution/project",
+        source: "auto",
+        enabled: true,
+        diagnostic: true,
+      },
+      {
+        id: "dotnet:test",
+        name: "dotnet test",
+        kind: "test",
+        command: "dotnet test --nologo",
+        description: "Run .NET tests",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+    );
+  }
+  // PowerShell test suites only make sense where PowerShell is the native shell.
+  if (platform.isWindows && signals.files.some((f) => /\.tests?\.ps1$/i.test(f))) {
+    checks.push({
+      id: "powershell:pester",
+      name: "Invoke-Pester",
+      kind: "test",
+      command: `pwsh -NoLogo -NoProfile -NonInteractive -Command "Invoke-Pester -CI"`,
+      description: "Run PowerShell Pester tests",
       source: "auto",
       enabled: true,
       diagnostic: false,
@@ -219,6 +261,21 @@ export async function discoverChecks(
     }
   }
   const auto = config.checks.auto ? detectChecks({ files, packageJson, makefileContent }) : [];
+  // This repo validates itself; only offer the check when the workspace is the
+  // config repo (the script path is relative to it).
+  if (config.checks.auto && existsSync(join(workspace, "agent", "bin", "pi-extensions-ci.mjs"))) {
+    auto.push({
+      id: "pi:extensions-ci",
+      name: "pi extensions CI",
+      kind: "test",
+      command: "node agent/bin/pi-extensions-ci.mjs",
+      description: "Validate every extension: tests, script syntax, JSON, RPC load, typecheck and lint",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
+      timeoutSec: 900,
+    });
+  }
   return resolveChecks(config, auto);
 }
 
