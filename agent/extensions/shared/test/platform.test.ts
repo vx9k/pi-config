@@ -307,6 +307,24 @@ test("systemReadRoots and protectedSecretPaths are platform-specific", () => {
   assert.ok(macSecrets.some((path) => path.includes("Library/Keychains")));
 });
 
+test("a probe finds shells the filesystem cannot stat (Windows Store aliases)", () => {
+  const win = windows();
+  const empty = lookupWith({});
+  assert.equal(resolveExecutable("pwsh", win, empty, { env: { ...winEnv, PATH: "C:\\tools" } }), undefined);
+  const probed = resolveExecutable("pwsh", win, empty, {
+    env: { ...winEnv, PATH: "C:\\tools" },
+    probe: (name) => (name === "pwsh" ? "pwsh.exe" : undefined),
+  });
+  assert.equal(probed?.path, "pwsh.exe");
+  assert.equal(probed.extension, ".exe");
+
+  const caps = detectCapabilities(win, empty, {
+    env: { ...winEnv, PATH: "C:\\tools" },
+    probe: (name) => (name.startsWith("pwsh") ? "pwsh.exe" : undefined),
+  });
+  assert.equal(caps.pwsh, "pwsh.exe");
+});
+
 test("detectCapabilities reports the platform backend and desktop integrations", () => {
   const win = windows();
   const winCaps = detectCapabilities(

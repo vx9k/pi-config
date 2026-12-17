@@ -37,6 +37,7 @@ import { PermissionStore, parsePermissionState, parsePermissionStateText } from 
 import {
   buildSandboxEnv,
   detectCapabilities,
+  findShell,
   isInsidePath,
   planProcessLaunch,
   protectedSecretPaths,
@@ -47,8 +48,17 @@ import {
   type PlatformCapabilities,
   type PlatformInfo,
   type ShellChoice,
+  type ShellFamily,
 } from "./platform.ts";
-import { bundledBinDirs, currentUser, fsLookup, hostPlatform, hostShell, resolveHostExecutable } from "./runtime.ts";
+import {
+  bundledBinDirs,
+  currentUser,
+  fsLookup,
+  hostPlatform,
+  hostShell,
+  probeHostExecutable,
+  resolveHostExecutable,
+} from "./runtime.ts";
 import {
   buildSystemdKillArgs,
   buildSystemdProbeArgs,
@@ -155,6 +165,7 @@ export async function createSandboxRuntime(
   const home = platform.home;
   const capabilities = detectCapabilities(platform, fsLookup, {
     extraDirs: bundledBinDirs(agentDir),
+    probe: probeHostExecutable,
     ...(config.shellPath !== undefined ? { shellPath: config.shellPath } : {}),
   });
   const permissions = options.permissions ?? loadPermissionStore(agentDir, platform, config);
@@ -416,6 +427,8 @@ export interface SandboxLaunchOptions {
   env?: Record<string, string> | undefined;
   argv?: readonly string[] | undefined;
   shellCommand?: string | undefined;
+  /** Force a shell family for `shellCommand` (e.g. "powershell"). */
+  shellFamily?: ShellFamily | undefined;
   hostname?: string | undefined;
   kind?: string | undefined;
   runtime?: SandboxRuntime | undefined;
@@ -493,8 +506,25 @@ function privateTempDir(agentDir: string): string {
   return privateTempDirCache;
 }
 
-function resolveShell(runtime: SandboxRuntime): ShellChoice | undefined {
-  return hostShell(runtime.config.shellPath);
+/**
+ * Pick the shell for a command. `family` forces a specific shell (the
+ * `powershell` tool needs PowerShell while `bash` keeps Git Bash); a
+ * configured `shellPath` only wins when its family matches.
+ */
+function resolveShell(runtime: SandboxRuntime, family?: ShellFamily): ShellChoice | undefined {
+  if (family === undefined) return hostShell(runtime.config.shellPath);
+  if (runtime.config.shellPath !== undefined) {
+    const configured = hostShell(runtime.config.shellPath);
+    if (configured?.family === family) return configured;
+  }
+  // The `powershell` tool prefers PowerShell 7 and falls back to Windows
+  // PowerShell 5.1, which ships with every Windows install.
+  const order: ShellFamily[] = family === "powershell" ? ["pwsh", "powershell"] : [family];
+  return findShell(runtime.platform, fsLookup, {
+    prefer: order,
+    extraDirs: bundledBinDirs(defaultAgentDir()),
+    probe: probeHostExecutable,
+  });
 }
 
 /** Build all backend-specific launch parameters for one sandboxed command. */
@@ -613,7 +643,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
     }
   }
 
-  const shell = resolveShell(runtime);
+  const shell = resolveShell(runtime, options.shellFamily);
   const requestedArgv: readonly string[] =
     options.shellCommand !== undefined
       ? shell !== undefined
@@ -787,6 +817,7 @@ export interface RunSandboxOptions {
   env?: Record<string, string> | undefined;
   argv?: readonly string[] | undefined;
   shellCommand?: string | undefined;
+  shellFamily?: ShellFamily | undefined;
   timeoutSec?: number | undefined;
   maxOutputBytes?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -873,6 +904,7 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       ...(options.env !== undefined ? { env: options.env } : {}),
       ...(options.argv !== undefined ? { argv: options.argv } : {}),
       ...(options.shellCommand !== undefined ? { shellCommand: options.shellCommand } : {}),
+      ...(options.shellFamily !== undefined ? { shellFamily: options.shellFamily } : {}),
       ...(options.kind !== undefined ? { kind: options.kind } : {}),
       ...(options.runtime !== undefined ? { runtime: options.runtime } : {}),
     });

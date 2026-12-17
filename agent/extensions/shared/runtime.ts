@@ -2,6 +2,7 @@
 //
 // `shared/platform.ts` stays pure so tests can simulate any OS; this module is
 // the only place that touches `process`, `node:fs`, and the real PATH.
+import { spawnSync } from "node:child_process";
 import { accessSync, constants as fsConstants, existsSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { delimiter, join } from "node:path";
@@ -114,12 +115,48 @@ export function planHostLaunch(argv: readonly string[], options: FindExecutableO
   return planProcessLaunch(argv, platform, fsLookup, { ...options, extraDirs });
 }
 
+const probeCache = new Map<string, string | undefined>();
+
+/**
+ * Prove a shell runs when the filesystem cannot see it. Windows Store apps
+ * install an execution alias (`WindowsApps\pwsh.exe`) that is a symlink into
+ * the ACL-locked `C:\Program Files\WindowsApps`, so `existsSync`/`statSync`
+ * report ENOENT even though the command works. Only shell names are probed,
+ * and results are memoized for the process.
+ */
+export function probeHostExecutable(name: string): string | undefined {
+  if (!hostPlatform().isWindows) return undefined;
+  if (name.includes("/") || name.includes("\\")) return undefined;
+  const cached = probeCache.get(name);
+  if (cached !== undefined || probeCache.has(name)) return cached;
+  const base = name.toLowerCase();
+  const args = base.startsWith("pwsh") || base.startsWith("powershell")
+    ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "exit 0"]
+    : base.startsWith("bash")
+      ? ["-c", "exit 0"]
+      : undefined;
+  if (args === undefined) {
+    probeCache.set(name, undefined);
+    return undefined;
+  }
+  const result = spawnSync(name, args, {
+    stdio: "ignore",
+    timeout: 8000,
+    windowsHide: true,
+    env: process.env,
+  });
+  const resolved = result.status === 0 ? name : undefined;
+  probeCache.set(name, resolved);
+  return resolved;
+}
+
 /** The host shell used for `shellCommand` execution (`bash` on POSIX, Git Bash/pwsh on Windows). */
 export function hostShell(shellPath?: string): ShellChoice | undefined {
   const platform = hostPlatform();
   return findShell(platform, fsLookup, {
     ...(shellPath !== undefined ? { path: shellPath } : {}),
     extraDirs: [],
+    probe: probeHostExecutable,
   });
 }
 

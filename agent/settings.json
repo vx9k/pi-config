@@ -54,5 +54,8 @@
   ],
   "fullscreenExitOutput": "transcript",
   "defaultThinkingLevel": "high",
-  "editorPaddingX": 1
+  "editorPaddingX": 1,
+  "defaultProvider": "openrouter",
+  "defaultModel": "moonshotai/kimi-k2.7-code",
+  "defaultTools": ["+powershell"]
 }

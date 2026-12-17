@@ -275,6 +275,12 @@ into docs or tests.
   Windows policy mode is advisory for child filesystem access: say so in status
   and errors instead of implying isolation. Windows tree kill is
   `taskkill /PID <pid> /T /F`; POSIX signals do not exist there.
+- **Shell choice.** `shellFamily` on `PrepareSandboxLaunch`/`runSandboxed` forces
+  a shell: `bash` requests Git Bash, the `powershell` tool requests PowerShell,
+  and a configured `shellPath` only wins when its family matches. The
+  `powershell` tool override must stay — pi's built-in version runs unsandboxed.
+  pwsh detection needs `probeHostExecutable`: Windows Store aliases live behind
+  an ACL-locked symlink that `existsSync` cannot stat.
 - **Session trust propagation.** The sandbox extension registers its live
   runtime with `setActiveSandboxRuntime`; other extensions receive it from
   `createSandboxRuntime`/`prepareSandboxLaunch`, so a session-only trust applies

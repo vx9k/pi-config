@@ -25,6 +25,7 @@ import {
   fsLookup,
   hostPlatform,
   planHostLaunch,
+  probeHostExecutable,
 } from "../shared/runtime.ts";
 import { killProcessTree } from "../shared/sandbox.ts";
 import { loadPlatformConfig } from "./config.ts";
@@ -178,6 +179,7 @@ export default function (pi: ExtensionAPI) {
   const platform = hostPlatform();
   const capabilities = detectCapabilities(platform, fsLookup, {
     extraDirs: bundledBinDirs(agentDir),
+    probe: probeHostExecutable,
   });
   const config = loadPlatformConfig(agentDir);
   const options = desktopOptions(platform, capabilities);

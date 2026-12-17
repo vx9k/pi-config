@@ -68,6 +68,9 @@ Two independent layers; neither is meant to be relied on alone.
      denies emitted last. Windows: `policy` mode (cleared env, private temp,
      trust gate) or `wsl` delegation into a Linux VM. It **fails closed** when
      the platform backend binary is missing.
+   - The Windows `powershell` tool is overridden by the same wrapper, so it gets
+     the cleared environment, private temp, trust gate and permission policy
+     instead of pi's unsandboxed default implementation.
    - File tools (`read`, `write`, `edit`, `ls`, `grep`, `find`) are
      permission-guarded. Symlinks/junctions are resolved first, including
      dangling write targets and the nearest existing ancestor. Windows rejects

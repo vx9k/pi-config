@@ -93,7 +93,7 @@ nothing is hardcoded to one OS.
 | Process limits/cleanup | process group + optional cgroup | process group | `taskkill /T /F` |
 | Executable lookup | PATH | PATH | PATH + `PATHEXT` + `cmd.exe /d /s /c` for `.cmd` shims |
 | Path semantics | POSIX, case-sensitive | POSIX, case-insensitive | drive letters, UNC, `\\?\`, reserved names, ADS, case-insensitive |
-| Shell | `bash`/`zsh`/`sh` | `bash`/`zsh`/`sh` | `pwsh` → `powershell` → Git Bash → `cmd` |
+| Shell | `bash`/`zsh`/`sh` | `bash`/`zsh`/`sh` | Git Bash for `bash`, `pwsh` → `powershell` 5.1 for the `powershell` tool |
 | Clipboard | `wl-copy`/`xclip`/`xsel` | `pbcopy`/`pbpaste` | `clip.exe`/`Get-Clipboard` |
 | Open/reveal | `xdg-open` | `open` / `open -R` | `explorer.exe` / `rundll32` |
 | Drives | `df -kP` | `df -kP` | `Get-PSDrive` |
@@ -103,7 +103,10 @@ nothing is hardcoded to one OS.
 Windows notes:
 
 - Pi runs natively with Git Bash for the `bash` tool (see pi's own Windows
-  guide) or exposes the `powershell` tool. Install Git for Windows.
+  guide) and also exposes a sandboxed `powershell` tool
+  (`defaultTools: ["+powershell"]`). Install Git for Windows; PowerShell 7 is
+  optional and detected by execution probe (Store installs are invisible to
+  filesystem checks).
 - Native Windows has **no** bubblewrap equivalent for arbitrary child
   processes. The default `windows.backend: "policy"` clears the environment,
   uses a private temp directory, and enforces folder trust, but child

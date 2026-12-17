@@ -538,6 +538,12 @@ export interface ResolveExecutableOptions {
   extraDirs?: readonly string[] | undefined;
   /** Environment whose PATH is searched (defaults to the platform env). */
   env?: Readonly<Record<string, string | undefined>> | undefined;
+  /**
+   * Last-resort probe for executables the filesystem cannot see (Windows Store
+   * app aliases under the ACL-locked `WindowsApps` directory). Returns a bare
+   * command name when the executable actually runs.
+   */
+  probe?: ((name: string) => string | undefined) | undefined;
 }
 
 function executableCandidates(name: string, info: PlatformInfo): string[] {
@@ -589,6 +595,13 @@ export function resolveExecutable(
       const candidate = info.isWindows ? win32.join(base, candidateName) : posix.join(base, candidateName);
       const hit = check(candidate);
       if (hit) return hit;
+    }
+  }
+  if (options.probe !== undefined) {
+    const probed = options.probe(raw);
+    if (probed !== undefined && probed !== "") {
+      const extension = info.isWindows ? (/\.[^.\\/]+$/.exec(probed)?.[0] ?? "").toLowerCase() : "";
+      return { path: probed, extension, script: extension === ".cmd" || extension === ".bat" };
     }
   }
   return undefined;

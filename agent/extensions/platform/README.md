@@ -34,4 +34,9 @@ Design rules:
 terminal flavour, clipboard integration, and resolved `node`/`git`/`gh`
 binaries. The status bar shows `<os> · <backend>` while a session is active.
 
+`pwsh` (PowerShell 7) is detected with an execution probe as well as a filesystem
+lookup: Windows Store installs expose `WindowsApps\pwsh.exe` as a symlink into
+the ACL-locked `C:\Program Files\WindowsApps`, which `existsSync` cannot see. It
+is preferred over Windows PowerShell 5.1 when both exist.
+
 Pure module with tests: `ops.ts` (plans, parsers, formatting).

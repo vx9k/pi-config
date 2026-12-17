@@ -34,6 +34,7 @@ import {
   createFindToolDefinition,
   createGrepToolDefinition,
   createLsToolDefinition,
+  createPowerShellToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
   getAgentDir,
@@ -78,7 +79,13 @@ import {
   type GrantScope,
   type PermissionStateFile,
 } from "../shared/permissions.ts";
-import { isInsidePath, protectedSecretPaths, samePath, toAbsolutePath } from "../shared/platform.ts";
+import {
+  isInsidePath,
+  protectedSecretPaths,
+  samePath,
+  toAbsolutePath,
+  type ShellFamily,
+} from "../shared/platform.ts";
 import { hostPlatform } from "../shared/runtime.ts";
 
 interface ExecOptions {
@@ -356,12 +363,17 @@ export default function (pi: ExtensionAPI) {
 
   // --- bash sandbox execution ----------------------------------------------
 
-  const execSandboxBash = async (command: string, cwd: string, options: ExecOptions) => {
+  const execSandboxShell = async (
+    command: string,
+    cwd: string,
+    options: ExecOptions,
+    family: ShellFamily,
+  ) => {
     // Re-read config on each bash call so sandbox.json edits apply without a
     // full /reload.
     await refreshRuntime(liveCtx);
     if (!config.enabled || !config.bash.enabled) {
-      throw new Error("Sandbox: bash sandbox is disabled.");
+      throw new Error("Sandbox: shell sandbox is disabled.");
     }
     if (options.signal?.aborted) throw new Error("aborted");
     if (platform.isWindows && runtime?.capabilities.backend === "windows" && config.windows.backend !== "wsl") {
@@ -390,7 +402,7 @@ export default function (pi: ExtensionAPI) {
       throw new Error(`Working directory does not exist: ${cwd}\nCannot execute bash commands.`);
     }
     if (!isInsidePath(cwdReal, workspaceReal, platform)) {
-      throw new Error(`Sandbox: bash cwd blocked outside workspace: ${cwd}`);
+      throw new Error(`Sandbox: cwd blocked outside workspace: ${cwd}`);
     }
 
     const result = await runSandboxed({
@@ -399,9 +411,10 @@ export default function (pi: ExtensionAPI) {
       cwd: cwdReal,
       runtime: runtime ?? undefined,
       shellCommand: command,
+      shellFamily: family,
       timeoutSec: options.timeout ?? 0,
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
-      kind: "bash",
+      kind: family,
       onData: (chunk) => {
         options.onData(chunk);
       },
@@ -419,6 +432,9 @@ export default function (pi: ExtensionAPI) {
     }
     return { exitCode: result.exitCode ?? 1 };
   };
+
+  const execSandboxBash = (command: string, cwd: string, options: ExecOptions) =>
+    execSandboxShell(command, cwd, options, "bash");
 
   // --- file tool overrides --------------------------------------------------
 
@@ -707,6 +723,30 @@ export default function (pi: ExtensionAPI) {
       return makeSandboxBashDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
     },
   });
+
+  // PowerShell tool override (Windows only). pi ships the tool; without this
+  // wrapper it would run commands with the host environment and no permission
+  // guard. bash stays for POSIX scripts and `!` commands.
+  if (platform.isWindows) {
+    const makeSandboxPowerShellDef = (cwd: string) =>
+      createPowerShellToolDefinition(cwd, {
+        operations: {
+          exec: (command, cwd, options) => execSandboxShell(command, cwd, options, "powershell"),
+        },
+      });
+    const powershellDef = makeSandboxPowerShellDef(initialCwd);
+    pi.registerTool({
+      ...powershellDef,
+      async execute(toolCallId, params, signal, onUpdate, ctx) {
+        const baseCwd = ctx.cwd || initialCwd;
+        if (!config.enabled || !config.bash.enabled) {
+          return createPowerShellToolDefinition(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
+        }
+        await ensurePolicyFor(ctx);
+        return makeSandboxPowerShellDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
+      },
+    });
+  }
 
   // `!` commands should use the same sandbox.
   pi.on("user_bash", async (_event, ctx) => {

@@ -102,6 +102,26 @@ that looks like a credential, points `TEMP`/`TMP` at a private directory under
 of child processes; that is why folder trust and the file-tool guard matter, and
 why `/sandbox status` says "advisory". Use `wsl` for a real boundary.
 
+## PowerShell tool (Windows)
+
+pi ships a `powershell` tool; this extension overrides it on Windows so it runs
+through the same sandbox as `bash` (cleared env, private temp, trust gate,
+timeouts, platform backend) instead of the host environment. `agent/settings.json`
+enables it with `"defaultTools": ["+powershell"]`, which keeps the default tools
+and adds PowerShell next to Git Bash.
+
+`shellFamily` on `PrepareSandboxLaunch`/`runSandboxed` forces the shell for a
+command: the `powershell` tool requests `powershell`, bash keeps Git Bash, and a
+configured `shellPath` only wins when its family matches. If `pwsh` is not
+installed the tool falls back to Windows PowerShell 5.1.
+
+pwsh detection uses an **execution probe**: Windows Store installs `pwsh.exe` as
+an execution alias under `%LOCALAPPDATA%\Microsoft\WindowsApps`, symlinked into
+the ACL-locked `C:\Program Files\WindowsApps`, so `existsSync`/`statSync` report
+ENOENT while the command works. `probeHostExecutable` runs
+`pwsh -NoLogo -NoProfile -NonInteractive -Command "exit 0"` once per process and
+memoizes the result.
+
 ## SSH
 
 `sandbox.json` → `ssh` (`enabled`, `keyDir`, `forwardAgent`, `agentSocket`,
