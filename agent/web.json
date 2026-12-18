@@ -20,11 +20,12 @@
     "datetime": true,
     "timezone": null,
     "snippetChars": 800,
+    "maxAnswerChars": 12000,
     "userLocation": null,
     "xSearch": null
   },
   "fetch": {
-    "engine": "auto",
+    "engine": "openrouter",
     "maxUses": 1,
     "maxChars": 20000,
     "maxContentTokens": null,

@@ -30,12 +30,15 @@ in `agent/web.json`.
 - `allowed_domains` / `excluded_domains` (wildcards and paths)
 - `freshness` (`day`/`week`/`month`/`year`) enforced through the prompt
 - grounded answers with `url_citation` annotations plus server-tool source
-  URLs, deduplicated into a source list
+  URLs, deduplicated into a source list; the answer and each snippet are
+  truncated locally (`maxAnswerChars`, `snippetChars`) before they reach the
+  outer model
 - `openrouter:datetime` for date-aware answers
 
 `web_fetch` exposes:
 
-- `engine`: `auto`, `native`, `exa`, `openrouter`, `firecrawl`, `parallel`
+- `engine`: `auto`, `native`, `exa`, `openrouter` (default, free), `firecrawl`,
+  `parallel`; `auto` falls back to Exa when the provider has no native fetcher
 - `max_content_tokens` server-side truncation and `max_chars` local truncation
 - `question`: answer from the fetched page only (grounded)
 - domain limits from config (`allowedDomains`, `blockedDomains`)
@@ -72,11 +75,12 @@ All fields are optional; missing or malformed values fall back to defaults.
     "datetime": true,
     "timezone": null,
     "snippetChars": 800,
+    "maxAnswerChars": 12000,
     "userLocation": null,
     "xSearch": null
   },
   "fetch": {
-    "engine": "auto",
+    "engine": "openrouter",
     "maxUses": 1,
     "maxChars": 20000,
     "maxContentTokens": null,
@@ -91,6 +95,14 @@ All fields are optional; missing or malformed values fall back to defaults.
   model when it is OpenRouter.
 - `search.userLocation`: passed through as `user_location` (native search only).
 - `search.xSearch`: passed through as `x_search` (SpaceXSI native search only).
+- `search.snippetChars` / `search.maxAnswerChars`: local caps on each citation
+  snippet and on the grounded answer before they reach the outer model; they
+  do not change the OpenRouter request.
+- `search.timezone`: IANA name for `openrouter:datetime`; invalid names are
+  ignored and the host timezone is used.
+- `fetch.maxContentTokens`: OpenRouter-side truncation; when set it also caps
+  what the inner model reads (and pays for), while `fetch.maxChars` only caps
+  what this tool returns.
 - `request.maxCostUsd`: adds a `max_cost` stop condition and a step condition;
   otherwise `max_tool_calls` is sent.
 

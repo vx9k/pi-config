@@ -286,13 +286,12 @@ export function renderSearch(outcome: SearchOutcome, options: SearchOptions, sni
 export function renderFetch(outcome: FetchOutcome, question: string | null): string {
   const parts: string[] = [];
   if (outcome.title !== "") parts.push(`# ${outcome.title}`, "");
-  parts.push(outcome.content);
+  const meta = [`Source: ${outcome.url}`];
+  if (outcome.httpStatus !== null) meta.push(`HTTP ${outcome.httpStatus}`);
+  if (outcome.retrievedAt !== null) meta.push(`retrieved ${outcome.retrievedAt}`);
+  parts.push(meta.join(" · "), "", outcome.content);
   if (question !== null) {
     parts.push("", "## Answer", "", outcome.answer !== "" ? outcome.answer : "(no answer returned)");
   }
-  const footer = [`Source: ${outcome.url}`];
-  if (outcome.httpStatus !== null) footer.push(`HTTP ${outcome.httpStatus}`);
-  if (outcome.retrievedAt !== null) footer.push(`retrieved ${outcome.retrievedAt}`);
-  parts.push("", footer.join(" · "));
   return wrapUntrusted("web_fetch", outcome.url, parts.join("\n"));
 }

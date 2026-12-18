@@ -267,6 +267,11 @@ into docs or tests.
   model/search spend appears in the footer and `/session`.
 - `agent/web.json` is field-validated; `enabled`/`/web off` gate execution but
   tools stay registered. `/web status` must not print the API key.
+- `web_fetch` defaults to the free first-party `openrouter` engine (Exa/Parallel
+  charge roughly $1/1,000 fetches); `web_search` defaults to `auto` (native when
+  available, else Exa). Search answers and citation snippets are truncated
+  locally by `maxAnswerChars`/`snippetChars`, independently of the
+  `max_content_tokens` server-side fetch cap.
 
 ## LSP / devtools / settings-menu gotchas
 

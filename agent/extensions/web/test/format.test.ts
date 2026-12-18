@@ -194,6 +194,7 @@ test("fetch rendering includes content, title, and answer", () => {
   assert.match(text, /It costs \$5\./);
   assert.match(text, /Source: https:\/\/example\.com\/page/);
   assert.match(text, /HTTP 200/);
+  assert.equal(text.match(/Source: https:\/\/example\.com\/page/g)?.length, 1);
 });
 
 test("fetch options carry the question into the request", () => {

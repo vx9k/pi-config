@@ -416,9 +416,10 @@ export default function webExtension(pi: ExtensionAPI): void {
         timeoutMs: config.request.timeoutMs,
       });
       const outcome = parseSearchResponse(raw, model);
+      const answer = limitText(outcome.answer, config.search.maxAnswerChars);
       const usage = toUsage(outcome.usage);
       const output: SearchOutput = {
-        answer: outcome.answer,
+        answer: answer.text,
         results: outcome.citations.map((citation) => ({
           title: citation.title,
           url: citation.url,
@@ -433,13 +434,17 @@ export default function webExtension(pi: ExtensionAPI): void {
 
       return {
         content: [
-          { type: "text" as const, text: renderSearch(outcome, options, config.search.snippetChars) },
+          {
+            type: "text" as const,
+            text: renderSearch({ ...outcome, answer: answer.text }, options, config.search.snippetChars),
+          },
         ],
         details: {
           model: outcome.model,
           engine: options.engine,
           queries: outcome.queries,
           results: outcome.citations.length,
+          answer_truncated: answer.truncated,
           status: outcome.status,
           cost: costOf(outcome.usage),
         },
@@ -558,7 +563,8 @@ export default function webExtension(pi: ExtensionAPI): void {
       timeoutMs: config.request.timeoutMs,
     });
     const outcome = parseSearchResponse(raw, model);
-    return renderSearch(outcome, options, config.search.snippetChars);
+    const answer = limitText(outcome.answer, config.search.maxAnswerChars);
+    return renderSearch({ ...outcome, answer: answer.text }, options, config.search.snippetChars);
   }
 
   async function runFetch(url: string, ctx: ExtensionContext): Promise<string> {

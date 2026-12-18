@@ -37,7 +37,7 @@ test("invalid engines fall back and unknown fields are ignored", () => {
   assert.equal(config.enabled, DEFAULT_CONFIG.enabled);
   assert.equal(config.search.engine, "auto");
   assert.equal(config.search.mode, "warp-speed");
-  assert.equal(config.fetch.engine, "auto");
+  assert.equal(config.fetch.engine, "openrouter");
   assert.equal((config as unknown as Record<string, unknown>)["mystery"], undefined);
 });
 
@@ -97,4 +97,16 @@ test("model slugs are validated", () => {
   assert.equal(validModelSlug(""), null);
   assert.equal(validModelSlug(42), null);
   assert.equal(parseConfig({ model: "../etc/passwd" }).model, null);
+});
+
+test("timezone names are validated and answer caps are clamped", () => {
+  assert.equal(parseConfig({ search: { timezone: "Mars/Olympus" } }).search.timezone, null);
+  assert.equal(parseConfig({ search: { timezone: "Europe/Berlin" } }).search.timezone, "Europe/Berlin");
+  assert.equal(parseConfig({ search: { maxAnswerChars: 10 } }).search.maxAnswerChars, 1000);
+  assert.equal(parseConfig({ search: { maxAnswerChars: 999_999 } }).search.maxAnswerChars, 100_000);
+});
+
+test("fetch defaults to the free OpenRouter fetcher", () => {
+  assert.equal(DEFAULT_CONFIG.fetch.engine, "openrouter");
+  assert.equal(parseConfig({}).fetch.engine, "openrouter");
 });

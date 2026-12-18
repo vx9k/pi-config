@@ -55,6 +55,8 @@ export interface SearchConfig {
   xSearch: Record<string, unknown> | null;
   /** Characters of each citation snippet kept in the rendered result. */
   snippetChars: number;
+  /** Characters of the grounded answer kept before it reaches the outer model. */
+  maxAnswerChars: number;
 }
 
 export interface FetchConfig {
@@ -114,9 +116,10 @@ export const DEFAULT_CONFIG: WebConfig = {
     userLocation: null,
     xSearch: null,
     snippetChars: 800,
+    maxAnswerChars: 12_000,
   },
   fetch: {
-    engine: "auto",
+    engine: "openrouter",
     maxUses: 1,
     maxChars: 20_000,
     maxContentTokens: null,
@@ -155,6 +158,18 @@ function str(value: unknown, fallback: string): string {
 
 function strOrNull(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/** Accept only IANA timezones the host runtime understands. */
+function validTimeZone(value: unknown): string | null {
+  const zone = strOrNull(value);
+  if (zone === null) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
 }
 
 function strArray(value: unknown, fallback: string[]): string[] {
@@ -231,10 +246,11 @@ export function parseConfig(value: unknown): WebConfig {
       allowedDomains: domainArray(search["allowedDomains"], DEFAULT_CONFIG.search.allowedDomains),
       excludedDomains: domainArray(search["excludedDomains"], DEFAULT_CONFIG.search.excludedDomains),
       datetime: bool(search["datetime"], DEFAULT_CONFIG.search.datetime),
-      timezone: strOrNull(search["timezone"]),
+      timezone: validTimeZone(search["timezone"]),
       userLocation: recordOrNull(search["userLocation"]),
       xSearch: recordOrNull(search["xSearch"]),
       snippetChars: clampInt(search["snippetChars"], DEFAULT_CONFIG.search.snippetChars, 1, 10_000),
+      maxAnswerChars: clampInt(search["maxAnswerChars"], DEFAULT_CONFIG.search.maxAnswerChars, 1000, 100_000),
     },
     fetch: {
       engine: oneOf(FETCH_ENGINES, fetch["engine"], DEFAULT_CONFIG.fetch.engine),
