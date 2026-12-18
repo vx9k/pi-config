@@ -30,7 +30,7 @@ Optional JSON at `~/.pi/agent/context-manager.json` (defaults shown):
 {
   "memory": {
     "enabled": true,
-    "maxNoteChars": 600,
+    "maxNoteChars": 1200,
     "maxNotesPerScope": 50,
     "maxInjectedChars": 3500
   },

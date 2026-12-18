@@ -32,7 +32,7 @@ export interface ContextManagerConfig {
 export const DEFAULT_CONFIG: ContextManagerConfig = {
   memory: {
     enabled: true,
-    maxNoteChars: 600,
+    maxNoteChars: 1200,
     maxNotesPerScope: 50,
     maxInjectedChars: 3500,
   },
