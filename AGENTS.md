@@ -363,6 +363,11 @@ into docs or tests.
   masks the host `ssh_config` target (Nix store root-owned files appear as
   overflow uid in the user namespace). Keep it enabled in this config so
   sandboxed git commits are SSH-signed and pushes work.
+- The sandbox home is a private tmpfs, so `prepareSandboxLaunch` mounts the host
+  git config read-only (`~/.gitconfig` and `$XDG_CONFIG_HOME/git`, default
+  `~/.config/git`) in addition to the SSH key dir. Without those mounts git
+  sees no `user.*`/`gpg.*`/`commit.gpgsign` settings and silently creates
+  unsigned commits even when the host config enables signing.
 - Because the inner bash sandbox hides `$HOME` and has no network, `nix run`
   pre-commit hooks fail through the bash tool; SSH-signed git commits work
   when `ssh.enabled` is true and the host agent holds the passphrase-protected

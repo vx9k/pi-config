@@ -374,6 +374,17 @@ export function activeProcessCount(): number {
   return activeProcesses.size;
 }
 
+/**
+ * Host git config paths mounted read-only into the sandbox. The sandbox home is
+ * a private tmpfs, so without these a sandboxed commit/tag would not see the
+ * user's identity, `gpg.format`, signing key, or allowed-signers file, and
+ * would silently create unsigned commits.
+ */
+export function globalGitConfigPaths(home: string, xdgConfigHome = ""): string[] {
+  const xdg = xdgConfigHome.trim() !== "" ? xdgConfigHome.trim() : join(home, ".config");
+  return [join(home, ".gitconfig"), join(xdg, "git")];
+}
+
 function resolveExistingPaths(raw: readonly string[], home: string, platform: PlatformInfo): string[] {
   const out: string[] = [];
   for (const item of raw) {
@@ -597,6 +608,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
   const grantedReadOnly = resolveExistingPaths(
     [
       ...runtime.policy.readableRoots,
+      ...globalGitConfigPaths(runtime.home, process.env["XDG_CONFIG_HOME"] ?? ""),
       ...sshPlan.extraReadOnly,
       ...(netPlan?.extraReadOnly ?? []),
       ...(options.extraReadOnly ?? []),
