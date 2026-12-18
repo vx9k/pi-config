@@ -546,14 +546,14 @@ export async function prepareAllowlistNetwork(
   atomicWrite(state.resolvPath, "nameserver 127.0.0.1\noptions timeout:1 attempts:1\n");
   atomicWrite(state.nsswitchPath, SANDBOX_NSSWITCH);
 
-  const nodePath = options.nodePath ?? "/run/current-system/sw/bin/node";
-  const sshPath = options.sshPath ?? "/run/current-system/sw/bin/ssh";
+  const nodePath = options.nodePath ?? "node";
+  const sshPath = options.sshPath ?? "ssh";
   const proxyCommand = `${shellQuote(nodePath)} ${shellQuote(state.bridgePath)} ssh-proxy ${shellQuote(state.socketPath)} %h %p`;
   const proxyOption = shellQuote(`ProxyCommand=${proxyCommand}`);
   const binDir = join(state.dir, "bin");
   mkdirSync(binDir, { recursive: true, mode: 0o755 });
   const sshWrapper = [
-    "#!/run/current-system/sw/bin/bash",
+    "#!/bin/sh",
     "for arg in \"$@\"; do",
     "  case \"$arg\" in",
     `    *ProxyCommand=*) exec ${shellQuote(sshPath)} "$@" ;;`,
