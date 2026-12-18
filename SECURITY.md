@@ -153,9 +153,14 @@ Read these before relying on the setup:
   in-process with full user permissions. A malicious or buggy extension, or
   package, is game over. Review changes to `agent/extensions/` like any code
   that runs as you.
-- **Third-party package:** `agent/settings.json` loads
-  `git:github.com/vx9k/pi-web` from its default branch, unpinned. Its code runs
-  in-process like any extension.
+- **Third-party package:** none. Every extension is local source in
+  `agent/extensions/`; review it like any code that runs as you.
+- **Web tool disclosure:** `web_search` and `web_fetch` send queries, URLs, and
+  optional questions to OpenRouter, which forwards them to the selected
+  server-tool backend (provider-native search/fetch, Exa, Firecrawl, Parallel,
+  or Perplexity) according to the account's ZDR/in-region settings. Do not
+  search for secrets or internal URLs. The extension's URL and
+  credential-pattern checks are heuristics, not a security boundary.
 - **The outer layer shares the host network** (`pi-sandbox --share-net`), so
   pi and extensions can reach anything the host can; only tool subprocesses go
   through the allowlist proxy.

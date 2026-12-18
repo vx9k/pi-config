@@ -16,10 +16,9 @@ them deliberately instead of only Chat Completions + `openRouterRouting`.
 | `<page>.md` | markdown twin of every page (search-index friendly, keeps code blocks) |
 | `https://openrouter.ai/openapi.json` | OpenAPI spec — over the 2 MB cap |
 
-Gotcha fixed in pi-web (branch `fix/fetch-text-content-types`): the gateway's
-tier-1 fetch rejected `text/markdown`, i.e. exactly the `.md` twins, and
-whitespace-collapsed non-HTML bodies. With that merged, `.md` pages are the
-faithful source; HTML pages lose every code block.
+Fetch the `.md` twin when crawling: HTML pages lose every code block, while the
+markdown twin keeps code fences and tables intact. `web_fetch` asks OpenRouter's
+fetcher for the page, so the `.md` URLs are the faithful source.
 
 ## Guides (`docs.txt`, 182 pages)
 

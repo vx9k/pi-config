@@ -10,9 +10,8 @@ ignored paths under `agent/`. Changes to extensions/settings take effect after
 `/reload` (or a restart). Extension code runs with full user permissions.
 
 Layout:
-- `agent/settings.json` — settings; `packages: ["git:github.com/vx9k/pi-web"]`
-  loads the separate pi-web repo as a git package. Pi caches it under ignored
-  `agent/git/`; no local checkout is required.
+- `agent/settings.json` — settings. The repo has no git packages; every
+  feature lives under `agent/extensions/`.
 - `agent/extensions/guard.ts` — blocks direct network bash tools (`curl`,
   `wget`, `nc`, …) and intercepts `!` commands when the sandbox is not in
   allowlist mode; in `network.mode: "allowlist"` the sandbox proxy is the
@@ -94,6 +93,16 @@ Layout:
   per-option explanations; writes `agent/*.json` via `withFileMutationQueue`.
   Do not register an extension command named `settings`; Pi reserves `/settings`
   as a built-in interactive command (conflict is skipped with an issue notice).
+- `agent/extensions/web/` — OpenRouter-only `web_search`/`web_fetch` tools and
+  `/web`. Each tool is one OpenRouter Responses API call with
+  `openrouter:web_search` (+ `openrouter:datetime`) or `openrouter:web_fetch`;
+  OpenRouter executes the tool server-side (native provider tools, Exa,
+  Firecrawl, Parallel, Perplexity). Supports engine/mode selection, result and
+  spend caps, domain filters, context size, freshness, citations, page
+  extraction, and optional grounded answers. No gateway, no local page fetch,
+  no separate credential: it borrows pi's OpenRouter auth per request. Config:
+  `agent/web.json`; pure modules `config.ts`, `client.ts`, `format.ts`.
+  `agent/skills/web-research/` is the matching research workflow skill.
 - `agent/bin/pi-mcp-sandbox` — hardened bubblewrap wrapper for stdio MCP
   servers (workspace rw, private home/tmp, cleared env unless `--env`, optional
   network, secret masks, refuses `/`/`$HOME`). Curated MCP config in
@@ -117,9 +126,7 @@ Layout:
   settings/package locations change. Test with RPC and a pty smoke test
   (`pi-sandbox --mode rpc ...`).
 - `agent/extensions/README.md` — extension layout conventions.
-- Related repos: `github.com/vx9k/pi-web` (gateway + extension + NixOS
-  module/flake), `~/.nixos` (deploys `services.pi-web` and references the
-  pi-web flake input).
+- `agent/skills/web-research/` — research workflow skill for the `web` tools.
 
 ## Security
 
@@ -147,7 +154,8 @@ into docs or tests.
   `preview.ts`, `metrics.ts`, `guard.ts`, `bwrap.ts`, `seatbelt.ts`, `wsl.ts`,
   `shared/platform.ts`, `shared/permissions.ts`, `shared/process.ts`, platform
   `ops.ts`, LSP `protocol`/`format`/`text`, devtools `parsers`/`checks`/`git`,
-  settings `menu.ts`). Never import `@earendil-works/*` in these. Tests
+  settings `menu.ts`, web `config`/`client`/`format`). Never import
+  `@earendil-works/*` in these. Tests
   use `node --test test/*.test.ts` (Node 22+ native TS). Every extension must
   have tests and is picked up automatically by `agent/bin/pi-extensions-ci`.
 - **Host APIs:** pi 1.10.0 exposes only `@earendil-works/pi-coding-agent`,
@@ -236,6 +244,30 @@ into docs or tests.
   targets. Allowed boundary drafts are validated by pi.
 - File writes in tool/command handlers use `withFileMutationQueue(path, …)`.
 
+## Web gotchas
+
+- Every request is one OpenRouter Responses call; the extension never fetches
+  pages locally and has no gateway. Auth comes from
+  `ctx.modelRegistry.getProviderAuth("openrouter")` per call; a missing model is
+  resolved from `config.model` or the active OpenRouter model, else the tool
+  fails with a clear error.
+- `openrouter:web_search` takes `engine`, `mode`, `max_results`, `max_uses`,
+  `max_total_results`, `search_context_size`, `max_characters`,
+  `allowed_domains`/`excluded_domains`, `user_location`, and `x_search`.
+  `openrouter:web_fetch` takes `engine`, `max_uses`, `max_content_tokens`,
+  `allowed_domains`, and `blocked_domains`. Keep request bodies in `client.ts`
+  pure and tested.
+- Prefer `stop_server_tools_when` (step + `max_cost`) when `request.maxCostUsd`
+  is set; otherwise send `max_tool_calls`. Both are top-level body fields.
+- Responses are untrusted: validate `output` items (`openrouter:web_search`,
+  `web_fetch_call`, `message` parts, `url_citation` annotations) with runtime
+  guards, dedupe citations by URL, and wrap the rendered text in
+  `<untrusted_web_content>`; escape closing tags.
+- Tool `usage` should carry the OpenRouter `usage.cost` as the total so nested
+  model/search spend appears in the footer and `/session`.
+- `agent/web.json` is field-validated; `enabled`/`/web off` gate execution but
+  tools stay registered. `/web status` must not print the API key.
+
 ## LSP / devtools / settings-menu gotchas
 
 - LSP servers are spawned via `shared/sandbox.ts` (`spawnSandboxedProcess`) and
@@ -302,7 +334,7 @@ into docs or tests.
   back to unguarded behavior when disabled. Bash fails closed if `bwrap` is
   missing. Keep path/symlink/env/bwrap tests in `test/*.test.ts`.
 - Inner bash sandbox mounts only the workspace rw at its real path (no
-  `~/.pi`, no `/run/pi-web`), uses `--unshare-all` (no `--share-net` unless
+  `~/.pi`), uses `--unshare-all` (no `--share-net` unless
   `network.mode: "host"` and a tool requests network), and masks deny paths
   that lie inside the workspace or any extra
   `bash.extraReadOnly`/`extraWritable` mount (`--ro-bind /dev/null` for files,
@@ -338,11 +370,11 @@ into docs or tests.
   `bwrap` args include `--new-session`; `/sandbox status` reports the effective
   backend and limits.
 - Minimal root binds: `/nix`, `/etc`, `/run/current-system`, `/run/wrappers`,
-  optional `/run/systemd/resolve`, `/run/nscd`, `/run/pi-web`, `/sys`, `/bin`,
+  optional `/run/systemd/resolve`, `/run/nscd`, `/sys`, `/bin`,
   `/usr`, `/lib64`; minimal `/dev`, private `/tmp`, `/var/tmp`, `/dev/shm`,
   private tmpfs `$HOME`. Do not go back to `--ro-bind / /` (it exposes host
   `/root`, `/var`, sockets, etc.). If a new host service/socket is needed, bind
-  its narrow path explicitly (e.g. `/run/pi-web`).
+  its narrow path explicitly.
 - If the workspace is `$HOME` or `/`, the script refuses rather than exposing
   the whole home directory. Use `PI_SANDBOX_WORKSPACE` or `cd` into a project.
 - Extra mounts: `PI_SANDBOX_RO` / `PI_SANDBOX_RW` (colon-separated, `~` expands);
@@ -437,7 +469,3 @@ Interactive TUI smoke test in a pty (no LLM call):
 ```bash
 TERM=xterm-256color timeout 4 script -qec "stty cols 140 rows 30; pi --offline --no-session" /tmp/pi-tui.log
 ```
-
-pi-web is validated separately in its repo (`github.com/vx9k/pi-web`; `nix flake
-check`, gateway and extension test suites). Keep its README/package manifest in
-sync with how pi-config declares the package.

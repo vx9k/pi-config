@@ -1,0 +1,39 @@
+{
+  "enabled": true,
+  "model": null,
+  "app": {
+    "enabled": true,
+    "title": "pi",
+    "referer": "https://github.com/vx9k/pi-config",
+    "categories": ["cli-agent"]
+  },
+  "search": {
+    "engine": "auto",
+    "mode": null,
+    "maxResults": 8,
+    "maxUses": 2,
+    "maxTotalResults": 24,
+    "searchContextSize": null,
+    "maxCharacters": null,
+    "allowedDomains": [],
+    "excludedDomains": [],
+    "datetime": true,
+    "timezone": null,
+    "snippetChars": 800,
+    "userLocation": null,
+    "xSearch": null
+  },
+  "fetch": {
+    "engine": "auto",
+    "maxUses": 1,
+    "maxChars": 20000,
+    "maxContentTokens": null,
+    "allowedDomains": [],
+    "blockedDomains": []
+  },
+  "request": {
+    "timeoutMs": 120000,
+    "maxToolCalls": 8,
+    "maxCostUsd": null
+  }
+}

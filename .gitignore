@@ -10,6 +10,8 @@ auth.json
 
 agent/git/
 agent/npm/
+agent/install/
+agent/bin/pi
 **/node_modules/
 
 **/.cache/

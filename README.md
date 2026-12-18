@@ -17,6 +17,7 @@ settings.
 │   ├── sandbox.json           tool sandbox tuning
 │   ├── lsp.json               LSP server overrides/options
 │   ├── devtools.json          git/checks/diagnostics/review tuning
+│   ├── web.json               OpenRouter web tools tuning
 │   ├── mcp.json               curated MCP server config (empty/disabled by default)
 │   ├── bin/pi-sandbox         whole-process sandbox launcher (bash: bwrap/seatbelt, mjs: WSL)
 │   ├── bin/pi-mcp-sandbox     bubblewrap sandbox wrapper for stdio MCP servers
@@ -30,6 +31,7 @@ settings.
 │       ├── platform/          OS detection + clipboard/open/reveal/drives/WSL actions
 │       ├── lsp/               sandboxed multi-language LSP tool
 │       ├── devtools/          git, checks, diagnostics, review/diff tools
+│       ├── web/               OpenRouter web_search + web_fetch tools
 │       └── settings-menu/     immersive categorized /config TUI menu
 └── README.md
 ```
@@ -38,7 +40,7 @@ settings.
 
 | Extension | What it does |
 |---|---|
-| **guard.ts** | Blocks direct network tools in `bash` (`curl`, `wget`, `nc`, …) so web access goes through the pi-web gateway. Also intercepts `!` commands. |
+| **guard.ts** | Blocks direct network tools in `bash` (`curl`, `wget`, `nc`, …) so web access goes through the `web_search`/`web_fetch` tools. Also intercepts `!` commands. |
 | **context-manager** | Persistent project/global memory injected as a `<memory>` prompt section; prunes stale bulky tool results via `context_edit` placeholders; `/context` stats. |
 | **pretty** | Animated editor border/shimmer, terminal title spinner, full-height draggable split sidebar in fullscreen mode that streams `write`/`edit` code live, activity tracker, and compact write/edit rows in the main chat. |
 | **sandbox** | Deny-by-default permissions (folder trust + per-path prompts) and a platform-selected process sandbox: bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows. Path-guards `read`/`write`/`edit`/`ls`/`grep`/`find`. |
@@ -46,14 +48,13 @@ settings.
 | **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for diagnostics, hover, definition, references, symbols, rename, code actions, format and completion. |
 | **devtools** | Sandbox-aware `git` (status/diff/log/show/branches/add/unstage/commit), structured `checks` runner (auto-detected tests/typecheck/lint/build + custom commands), `diagnostics` aggregator (LSP + parsed check output), and `review` diff/risk/test helper. |
 | **settings-menu** | Immersive `/config` (alias `/preferences`) TUI menu: category hub, submenus with search, clickable options in fullscreen, per-option explanations, immediate safe persistence to `agent/*.json`. (`/settings` remains built-in.) |
+| **web** | OpenRouter-only `web_search` and `web_fetch` tools built on `openrouter:web_search` (+ `openrouter:datetime`) and `openrouter:web_fetch` server tools: engine/mode choice, context and result caps, domain filters, freshness, citations, page extraction, grounded answers, and `/web status\|search\|fetch`. No gateway or local fetch; borrows pi's OpenRouter credential per request. |
 
-`~/.pi` is a monorepo for small extensions. Heavier projects with a service or
-NixOS module stay in their own repos; **pi-web** lives in
-`github.com/vx9k/pi-web` and is loaded from `agent/settings.json` as a git
-package (`"packages": ["git:github.com/vx9k/pi-web"]`), cached under the
-ignored `agent/git/`. No local checkout is needed. The pi-web extension
-contributes `web_search`, `web_fetch`, and `/web`; its gateway runs as the
-`pi-web` systemd service configured from `~/.nixos`.
+`~/.pi` is a monorepo for small extensions; every feature is a local extension
+under `agent/extensions/`, so there is no package to clone or service to run.
+The `web` extension is the only web path: it calls OpenRouter's Responses API
+with server tools and never scrapes pages itself. `agent/skills/web-research/`
+is the matching research workflow skill.
 
 ### Handy commands
 
@@ -71,7 +72,7 @@ contributes `web_search`, `web_fetch`, and `/web`; its gateway runs as the
 | `/lsp [status\|reload\|restart [server]]` | Show/manage sandboxed LSP servers |
 | `/devtools` | Show git/checks/diagnostics/review config |
 | `/config` or `/preferences` | Open the immersive clickable settings menu |
-| `/web` | pi-web gateway status |
+| `/web [status\|search <query>\|fetch <url>\|on\|off\|reload]` | Show or exercise the OpenRouter web tools |
 
 The `pretty` border also shows session cost next to context usage (e.g.
 `$0.377 · ctx 44%/1M`). The model also gets a `memory` tool for durable notes.
@@ -133,7 +134,7 @@ pi-sandbox           # normal pi arguments work
 
 Inside the sandbox:
 - **minimal read-only root**: only `/nix`, `/etc`, `/run/current-system`,
-  `/run/wrappers`, DNS resolver sockets, `/sys`, and `/run/pi-web` are exposed
+  `/run/wrappers`, DNS resolver sockets, and `/sys` are exposed
   (host `/root`, `/var`, other `/run` sockets, etc. are not mounted)
 - **private namespaces**: user, mount, pid, ipc, uts, cgroup; network is shared
   for model provider calls; nested user namespaces stay available for the
@@ -227,9 +228,10 @@ credential-bearing services (e.g. GitHub), and keep `exposure: "deferred"` or
 
 ## Config
 
-- `agent/settings.json` — model levels, TUI settings, package list (npm, git,
-  or local paths; relative local paths resolve from this file). The pi-web git
-  package is cloned/updated by pi under ignored `agent/git/`.
+- `agent/settings.json` — model levels, TUI settings, resource list (npm, git,
+  or local paths; relative local paths resolve from this file).
+- `agent/web.json` — OpenRouter web tools: model override, search/fetch
+  engines and limits, domain filters, datetime, spend/timeout caps.
 - `agent/context-manager.json` — memory caps and stale-result pruning threshold
   (`atPercent`, recent results kept, max chars, max edits per turn).
 - `agent/pretty.json` — shimmer/titlebar/footer/working-row toggles and the

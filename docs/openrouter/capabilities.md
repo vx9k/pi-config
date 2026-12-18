@@ -68,7 +68,7 @@ names; any failure returns `null` and pi's own implementation runs.
 | Auto-approve classifier for risky tool calls | Decisions API (`noul`/`score`) or Armor | typed, calibrated verdicts instead of regex heuristics |
 | Long-context sessions that never hard-fail | `context-compression` plugin | workaround when compaction reserve is exhausted |
 | Cheapest-adequate provider selection | `:floor` variant / `:nitro` variant per model in `models.json` | cost/latency without config surgery |
-| Grounded answers without pi-web | `openrouter:web_search` / `openrouter:web_fetch` server tools | second, independent web path (ZDR/IRR caveats) |
+| Grounded answers (web extension) | `openrouter:web_search` / `openrouter:web_fetch` server tools | the repo's only web path (ZDR/IRR caveats) |
 | Bulk repo operations (audit N files) | Batch API (~half price, 24 h) | genuine cost win for non-interactive jobs |
 | Image/audio outputs | `/images/generations`, `/audio/speech`, STT | new tool surfaces, not chat-bound |
 | Mid-run second opinion | `openrouter:advisor` / `openrouter:fusion` / `subagent` server tool | no client implementation |

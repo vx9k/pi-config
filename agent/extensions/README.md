@@ -55,8 +55,8 @@ agent/extensions/
     package.json        # "type": "module" + test script only; no "pi" field, so never auto-loaded
   lsp/                  # sandboxed multi-language LSP tool + /lsp command
   devtools/             # sandboxed git, checks, diagnostics, review/diff tools
+  web/                  # OpenRouter-only web_search/web_fetch tools + /web command
   settings-menu/        # immersive categorized /config TUI menu (pi-tui SettingsList)
-  pi-web -> separate git package in settings.json (cached under ignored agent/git/)
 
 agent/bin/
   pi-sandbox            # POSIX wrapper (bubblewrap on Linux, Seatbelt on macOS)
@@ -68,10 +68,9 @@ agent/bin/
   pi-extensions-ci.cmd  # Windows shim for the .mjs runner
 ```
 
-Keep extension source here. Large projects with a service/NixOS module (like
-`pi-web`) stay in their own repositories and are declared as git (or local)
-packages in `agent/settings.json`; git packages are cached under ignored
-`agent/git/`.
+Keep extension source here. Every feature is a local extension; there is no
+external package to clone and no service to run. In particular, `web/` calls
+OpenRouter's Responses API server tools directly instead of hosting a gateway.
 
 ## Tests
 

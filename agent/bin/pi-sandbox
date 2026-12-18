@@ -3,7 +3,7 @@
 #
 # Security model (see pi's docs/containerization.md + docs/security.md):
 #   • Minimal read-only root: only /nix, /etc, /run/current-system, /run/wrappers,
-#     DNS resolver sockets, /sys and the pi-web gateway socket are exposed.
+#     DNS resolver sockets, /sys and /run/current-system are exposed.
 #   • Private namespaces: user, mount, pid, ipc, uts, cgroup; network is shared
 #     so pi can reach model providers. Nested user namespaces remain available
 #     for the sandbox extension's per-bash sandbox (which disables further nesting).
@@ -227,7 +227,7 @@ fi
 
 # Minimal read-only host filesystem (not the whole host root).
 args+=(--ro-bind /nix /nix --ro-bind /etc /etc)
-for p in /bin /usr /lib64 /sys /run/current-system /run/wrappers /run/systemd/resolve /run/nscd /run/pi-web; do
+for p in /bin /usr /lib64 /sys /run/current-system /run/wrappers /run/systemd/resolve /run/nscd; do
   if [[ -e "$p" ]]; then
     args+=(--ro-bind "$p" "$p")
   fi

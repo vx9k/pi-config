@@ -46,4 +46,4 @@ export function isBlockedBashCommand(command: string): boolean {
 
 /** Message shown when a command is blocked. */
 export const BLOCKED_NETWORK_MESSAGE =
-  "Blocked: use web_search/web_fetch (pi-web gateway) instead of direct network access in bash.";
+  "Blocked: use the web_search/web_fetch tools (OpenRouter server tools) instead of direct network access in bash.";

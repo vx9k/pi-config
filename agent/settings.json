@@ -49,13 +49,12 @@
       "maxRetryDelayMs": 30000
     }
   },
-  "packages": [
-    "git:github.com/vx9k/pi-web"
-  ],
   "fullscreenExitOutput": "transcript",
-  "defaultThinkingLevel": "high",
+  "defaultThinkingLevel": "max",
   "editorPaddingX": 1,
   "defaultProvider": "openrouter",
   "defaultModel": "moonshotai/kimi-k2.7-code",
-  "defaultTools": ["+powershell"]
+  "defaultTools": [
+    "+powershell"
+  ]
 }

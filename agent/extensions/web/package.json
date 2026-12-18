@@ -1,0 +1,13 @@
+{
+  "name": "pi-openrouter-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenRouter-only web_search/web_fetch tools built on the openrouter:web_search, openrouter:web_fetch, and openrouter:datetime server tools.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
