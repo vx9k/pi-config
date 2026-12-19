@@ -27,10 +27,12 @@ test("spans emit once with merged attributes and outcome", () => {
   span.end("ok", { c: true });
   span.end("error", { ignored: true });
   assert.equal(seen.length, 1);
-  assert.equal(seen[0]?.name, "test.span");
-  assert.deepEqual(seen[0]?.attributes, { a: 1, b: "two", c: true });
-  assert.equal(seen[0]?.outcome, "ok");
-  assert.ok((seen[0]?.durationMs ?? -1) >= 0);
+  const event = seen[0];
+  assert.ok(event);
+  assert.equal(event.name, "test.span");
+  assert.deepEqual(event.attributes, { a: 1, b: "two", c: true });
+  assert.equal(event.outcome, "ok");
+  assert.ok((event.durationMs ?? -1) >= 0);
   setTelemetrySink(undefined);
 });
 

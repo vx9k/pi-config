@@ -1,0 +1,9 @@
+{
+  "name": "pi-tdd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Harness-enforced 4:1 TDD workflow with anti-cheat diff gates.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

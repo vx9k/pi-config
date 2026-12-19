@@ -1,6 +1,17 @@
 // Minimal mock LSP server for client tests.
+import { appendFileSync } from "node:fs";
+
 let buffer = Buffer.alloc(0);
 const docs = new Map();
+const LOG = process.env.MOCK_LSP_LOG;
+const PULL = process.env.MOCK_PULL === "1";
+
+function record(msg) {
+  if (!LOG) return;
+  appendFileSync(LOG, `${JSON.stringify(msg)}\n`, "utf8");
+}
+
+process.stderr.write("mock-lsp ready\n");
 
 function send(msg) {
   const body = Buffer.from(JSON.stringify(msg), "utf8");
@@ -9,6 +20,7 @@ function send(msg) {
 }
 
 function handle(msg) {
+  record(msg);
   if (msg.method === "initialize") {
     send({
       jsonrpc: "2.0",
@@ -24,6 +36,8 @@ function handle(msg) {
           codeActionProvider: true,
           documentFormattingProvider: true,
           completionProvider: {},
+          callHierarchyProvider: true,
+          ...(PULL ? { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } } : {}),
         },
         serverInfo: { name: "mock-lsp", version: "0.1.0" },
       },
@@ -74,6 +88,72 @@ function handle(msg) {
     return;
   }
   if (msg.method === "textDocument/didClose") return;
+  if (msg.method === "textDocument/didSave") return;
+  if (msg.method === "textDocument/diagnostic") {
+    const { uri } = msg.params.textDocument;
+    const text = docs.get(uri) ?? "";
+    send({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        kind: "full",
+        resultId: "pull-1",
+        items: [
+          {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } },
+            severity: 1,
+            code: "PULL",
+            source: "mock",
+            message: text.includes("bad") ? "pull: bad" : "pull diagnostic",
+          },
+        ],
+        relatedDocuments: {
+          "file:///related.ts": {
+            kind: "full",
+            items: [
+              {
+                range: { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } },
+                severity: 2,
+                message: "related diagnostic",
+              },
+            ],
+          },
+        },
+      },
+    });
+    return;
+  }
+  if (msg.method === "textDocument/prepareCallHierarchy") {
+    const uri = msg.params.textDocument.uri;
+    const item = { name: "main", kind: 12, uri, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } }, selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } } };
+    send({ jsonrpc: "2.0", id: msg.id, result: [item] });
+    return;
+  }
+  if (msg.method === "callHierarchy/incomingCalls") {
+    const item = msg.params.item;
+    const range = { start: { line: 2, character: 0 }, end: { line: 2, character: 4 } };
+    send({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: [
+        {
+          from: { name: "caller", kind: 12, uri: "file:///caller.ts", range, selectionRange: range },
+          fromRanges: [{ start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }],
+        },
+        { from: { ...item, name: "caller", uri: "file:///caller.ts" }, fromRanges: [range] },
+      ],
+    });
+    return;
+  }
+  if (msg.method === "callHierarchy/outgoingCalls") {
+    const range = { start: { line: 5, character: 2 }, end: { line: 5, character: 8 } };
+    send({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: [{ to: { name: "callee", kind: 12, uri: "file:///callee.ts", range, selectionRange: range }, fromRanges: [range] }],
+    });
+    return;
+  }
   if (msg.method === "shutdown") {
     send({ jsonrpc: "2.0", id: msg.id, result: null });
     return;

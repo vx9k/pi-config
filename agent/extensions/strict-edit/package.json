@@ -1,0 +1,9 @@
+{
+  "name": "pi-strict-edit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Strict atomic multi-hunk edit tool that preserves permissions and line endings.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

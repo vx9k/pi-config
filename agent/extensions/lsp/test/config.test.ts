@@ -173,3 +173,45 @@ test("clangd points at generated compile_commands.json files", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("LSP overhaul settings parse, clamp and default safely", () => {
+  const defaults = parseLspConfig(undefined);
+  assert.equal(defaults.pullDiagnostics, true);
+  assert.equal(defaults.diagnosticsDebounceMs, 300);
+  assert.equal(defaults.diagnosticsOnEdit, "running");
+  assert.equal(defaults.autoRestart, true);
+  assert.equal(defaults.maxRestartsPerMinute, 2);
+  assert.equal(defaults.idleShutdownMs, 300000);
+  assert.equal(defaults.maxDiagnostics, 200);
+  assert.equal(defaults.maxReferences, 200);
+  assert.equal(defaults.maxSymbols, 200);
+  assert.equal(defaults.maxCallItems, 100);
+
+  const configured = parseLspConfig({
+    pullDiagnostics: false,
+    diagnosticsDebounceMs: 99999,
+    diagnosticsOnEdit: "always",
+    autoRestart: false,
+    maxRestartsPerMinute: 99,
+    idleShutdownMs: 0,
+    maxDiagnostics: 0,
+    maxReferences: 99999,
+    maxSymbols: -5,
+    maxCallItems: 7,
+    logLines: 1,
+  });
+  assert.equal(configured.pullDiagnostics, false);
+  assert.equal(configured.diagnosticsDebounceMs, 10000);
+  assert.equal(configured.diagnosticsOnEdit, "always");
+  assert.equal(configured.autoRestart, false);
+  assert.equal(configured.maxRestartsPerMinute, 20);
+  assert.equal(configured.idleShutdownMs, 0);
+  assert.equal(configured.maxDiagnostics, 1);
+  assert.equal(configured.maxReferences, 5000);
+  assert.equal(configured.maxSymbols, 1);
+  assert.equal(configured.maxCallItems, 7);
+  assert.equal(configured.logLines, 10);
+
+  assert.equal(parseLspConfig({ diagnosticsOnEdit: "sometimes" }).diagnosticsOnEdit, "running");
+  assert.equal(parseLspConfig({ diagnosticsOnEdit: "off" }).diagnosticsOnEdit, "off");
+});

@@ -118,9 +118,30 @@ backstop, not a boundary.
   machine-wide git hooks (`core.hooksPath`) also scan each commit for secrets;
   the repo itself does not ship or enforce such a hook.
 
-**MCP servers** run through `agent/bin/pi-mcp-sandbox`: workspace-only rw,
-private home/tmp, cleared env unless forwarded with `--env`, network optional,
-and refusal of `/` or `$HOME` as rw mounts.
+**MCP client** (`agent/extensions/mcp`, replacing `builtin:mcp`). stdio servers
+are spawned through `shared/sandbox.ts` exactly like bash/LSP: workspace-only
+rw, private `$HOME`/tmp, cleared environment with an explicit allowlist, network
+isolated unless the server sets `network: true`, and no credentials forwarded
+unless its `env` names them. Remote servers must use HTTPS (plain HTTP only on
+loopback). Every call passes the local `server:tool` policy (`allow`/`ask`/
+`deny`) before any request leaves the process; `ask` prompts through the UI and
+fails closed without one. MCP results are untrusted: content blocks,
+`structuredContent` and `outputSchema` are validated, oversized payloads are
+spilled to 0600 files under the ignored `agent/mcp/`. MCP Apps (`ui://`, HTML)
+are never rendered inline: the default `apps.mode: "save"` writes the bundle to
+0600 files under `agent/mcp/apps` and returns the paths. `apps.mode: "open"`
+confirms and hands the entry file to the host browser, where server-controlled
+HTML/JS runs outside the sandbox; keep it off for untrusted servers.
+
+MCP OAuth tokens are stored in the OS keychain (`secret-tool`/`security`). When
+`oauth.allowFileStore` is explicitly enabled, the fallback is an AES-256-GCM
+encrypted 0600 file with a random 0600 key beside it (protects against
+accidental disclosure, not a same-user attacker), and refreshes take a
+cross-process lock. `resource_metadata` (RFC 9728), the
+`resource` indicator (RFC 8707) and the authorization-response `iss` (RFC 9207)
+are validated, and dynamic client registration is a fallback behind a
+configured client or CIMD. `agent/bin/pi-mcp-sandbox` remains available for
+manually launched servers; the extension does not depend on it.
 
 **Untrusted data handling in extensions.** Server- and model-supplied data is
 validated at runtime rather than trusted to its TypeScript type:
@@ -182,6 +203,16 @@ Read these before relying on the setup:
 - **Heuristics are heuristics.** `guard.ts`'s command blocking and the
   `review` tool's secret patterns are best effort and can be bypassed. They are
   not security boundaries.
+- **MCP scope.** Shell-level `pi mcp …` commands still use pi's built-in
+  implementation (it does not load extensions); the extension's policy gate,
+  keychain storage and protocol features apply only to sessions where the
+  extension owns `/mcp`. Enabling `oauth.allowFileStore` trades keychain
+  protection for a 0600 file in `agent/mcp/`: that file is readable by anything
+  running as the user, including in-process extensions.
+- **MCP Apps run outside the sandbox when opened.** `apps.mode: "open"` hands
+  server-provided HTML/JS to your browser after confirmation; the default
+  `"save"` only writes files. Treat app output and any opened page as untrusted
+  input.
 - **Windows policy mode is advisory.** Native Windows has no bubblewrap
   equivalent for arbitrary child processes. With `windows.backend: "policy"`
   (the default) commands run with a cleared environment, a private temp

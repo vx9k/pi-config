@@ -76,8 +76,11 @@ export function formatLocation(loc: LocationLike): string {
 
 export function formatLocations(locations: readonly LocationLike[], maxItems = 100): string {
   if (locations.length === 0) return "No locations found.";
-  const lines = locations.slice(0, maxItems).map((loc) => `- ${formatUriPath(loc.uri)}:${formatPosition(loc.range.start)}`);
-  if (locations.length > maxItems) lines.push(`... ${locations.length - maxItems} more location(s)`);
+  const shown = locations.slice(0, maxItems);
+  const lines = shown.map((loc) => `- ${formatUriPath(loc.uri)}:${formatPosition(loc.range.start)}`);
+  if (locations.length > shown.length) {
+    lines.push(`… showing ${shown.length} of ${locations.length} location(s)`);
+  }
   return lines.join("\n");
 }
 
@@ -166,10 +169,20 @@ function symbolLine(sym: SymbolLike, depth: number): string {
   return `${"  ".repeat(depth)}${sym.name} [${kind}]${detail}${container}${loc}`;
 }
 
+function countSymbols(symbols: readonly SymbolLike[]): number {
+  let total = 0;
+  for (const symbol of symbols) {
+    total += 1;
+    if (symbol.children) total += countSymbols(symbol.children);
+  }
+  return total;
+}
+
 export function formatSymbols(symbols: readonly SymbolLike[], maxItems = 200): string {
   if (symbols.length === 0) return "No symbols found.";
   const lines: string[] = [];
   let count = 0;
+  const total = countSymbols(symbols);
   const walk = (list: readonly SymbolLike[], depth: number) => {
     for (const sym of list) {
       if (count >= maxItems) return;
@@ -179,7 +192,7 @@ export function formatSymbols(symbols: readonly SymbolLike[], maxItems = 200): s
     }
   };
   walk(symbols, 0);
-  if (count >= maxItems) lines.push(`... symbols truncated at ${maxItems}`);
+  if (total > count) lines.push(`… showing ${count} of ${total} symbol(s)`);
   return lines.join("\n");
 }
 
@@ -193,11 +206,14 @@ export interface CompletionItemLike {
 
 export function formatCompletions(items: readonly CompletionItemLike[], maxItems = 50): string {
   if (items.length === 0) return "No completions.";
-  const lines = items.slice(0, maxItems).map((item) => {
+  const shown = items.slice(0, maxItems);
+  const lines = shown.map((item) => {
     const detail = item.detail ? ` — ${item.detail}` : "";
     return `- ${item.label}${detail}`;
   });
-  if (items.length > maxItems) lines.push(`... ${items.length - maxItems} more completion(s)`);
+  if (items.length > shown.length) {
+    lines.push(`… showing ${shown.length} of ${items.length} completion(s)`);
+  }
   return lines.join("\n");
 }
 
@@ -229,8 +245,9 @@ export function formatInlayHints(hints: readonly unknown[], maxItems = 100): str
   }
   if (rows.length === 0) return "No inlay hints.";
   rows.sort((a, b) => a.line - b.line || a.character - b.character);
-  const lines = rows.slice(0, maxItems).map((hint) => `${hint.line + 1}:${hint.character + 1} ${hint.label}`);
-  if (rows.length > maxItems) lines.push(`... ${rows.length - maxItems} more inlay hint(s)`);
+  const shown = rows.slice(0, maxItems);
+  const lines = shown.map((hint) => `${hint.line + 1}:${hint.character + 1} ${hint.label}`);
+  if (rows.length > shown.length) lines.push(`… showing ${shown.length} of ${rows.length} inlay hint(s)`);
   return lines.join("\n");
 }
 

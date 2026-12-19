@@ -21,11 +21,29 @@ export interface LspServerConfig {
   initializationOptions?: Record<string, unknown>;
 }
 
+export type DiagnosticsOnEdit = "running" | "always" | "off";
+
 export interface LspConfig {
   enabled: boolean;
   autoDiscover: boolean;
   timeoutSec: number;
   diagnosticsWaitMs: number;
+  /** Use `textDocument/diagnostic` when the server advertises it. */
+  pullDiagnostics: boolean;
+  /** Coalesce background pull requests after edits (ms). */
+  diagnosticsDebounceMs: number;
+  /** Surface new errors after an agent edit: running servers only, always, or off. */
+  diagnosticsOnEdit: DiagnosticsOnEdit;
+  /** Restart a crashed server (bounded per minute). */
+  autoRestart: boolean;
+  maxRestartsPerMinute: number;
+  /** Close servers idle for this long (0 disables). */
+  idleShutdownMs: number;
+  maxDiagnostics: number;
+  maxReferences: number;
+  maxSymbols: number;
+  maxCallItems: number;
+  logLines: number;
   servers: LspServerConfig[];
 }
 
@@ -216,6 +234,17 @@ export const DEFAULT_LSP_CONFIG: LspConfig = {
   autoDiscover: true,
   timeoutSec: 20,
   diagnosticsWaitMs: 1200,
+  pullDiagnostics: true,
+  diagnosticsDebounceMs: 300,
+  diagnosticsOnEdit: "running",
+  autoRestart: true,
+  maxRestartsPerMinute: 2,
+  idleShutdownMs: 5 * 60 * 1000,
+  maxDiagnostics: 200,
+  maxReferences: 200,
+  maxSymbols: 200,
+  maxCallItems: 100,
+  logLines: 200,
   servers: DEFAULT_LSP_SERVERS,
 };
 
@@ -341,11 +370,28 @@ export function parseLspConfig(raw: unknown): LspConfig {
 function finalize(root: Record<string, unknown>, servers: LspServerConfig[]): LspConfig {
   const clamp = (v: unknown, fallback: number, min: number, max: number): number =>
     typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+  const onEdit = root["diagnosticsOnEdit"];
   return {
     enabled: bool(root["enabled"], DEFAULT_LSP_CONFIG.enabled),
     autoDiscover: bool(root["autoDiscover"], DEFAULT_LSP_CONFIG.autoDiscover),
     timeoutSec: clamp(root["timeoutSec"], DEFAULT_LSP_CONFIG.timeoutSec, 1, 300),
     diagnosticsWaitMs: clamp(root["diagnosticsWaitMs"], DEFAULT_LSP_CONFIG.diagnosticsWaitMs, 0, 30000),
+    pullDiagnostics: bool(root["pullDiagnostics"], DEFAULT_LSP_CONFIG.pullDiagnostics),
+    diagnosticsDebounceMs: clamp(
+      root["diagnosticsDebounceMs"],
+      DEFAULT_LSP_CONFIG.diagnosticsDebounceMs,
+      0,
+      10000,
+    ),
+    diagnosticsOnEdit: onEdit === "always" || onEdit === "off" ? onEdit : DEFAULT_LSP_CONFIG.diagnosticsOnEdit,
+    autoRestart: bool(root["autoRestart"], DEFAULT_LSP_CONFIG.autoRestart),
+    maxRestartsPerMinute: clamp(root["maxRestartsPerMinute"], DEFAULT_LSP_CONFIG.maxRestartsPerMinute, 0, 20),
+    idleShutdownMs: clamp(root["idleShutdownMs"], DEFAULT_LSP_CONFIG.idleShutdownMs, 0, 24 * 60 * 60 * 1000),
+    maxDiagnostics: clamp(root["maxDiagnostics"], DEFAULT_LSP_CONFIG.maxDiagnostics, 1, 5000),
+    maxReferences: clamp(root["maxReferences"], DEFAULT_LSP_CONFIG.maxReferences, 1, 5000),
+    maxSymbols: clamp(root["maxSymbols"], DEFAULT_LSP_CONFIG.maxSymbols, 1, 5000),
+    maxCallItems: clamp(root["maxCallItems"], DEFAULT_LSP_CONFIG.maxCallItems, 1, 1000),
+    logLines: clamp(root["logLines"], DEFAULT_LSP_CONFIG.logLines, 10, 5000),
     servers,
   };
 }

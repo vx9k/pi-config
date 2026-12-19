@@ -30,6 +30,14 @@ export interface ActiveClient {
   server: LspServerConfig;
   root: string;
   client: LspClient;
+  startedAt: number;
+  lastUsedAt: number;
+}
+
+/** Transport-level failures that justify restarting a server once. */
+export function isTransportFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /not running|exited|EPIPE|broken pipe|process error|protocol error|closed/i.test(message);
 }
 
 export class LspManager {
@@ -40,15 +48,49 @@ export class LspManager {
   private runtimePromise?: Promise<SandboxRuntime>;
   private runtimeKey = "";
   private readonly logs: string[] = [];
+  private readonly restartHistory = new Map<string, number[]>();
+  private idleTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(agentDir: string, workspace: string, config: LspConfig) {
     this.agentDir = agentDir;
     this.workspace = resolve(workspace);
     this.config = config;
+    this.startIdleTimer();
+  }
+
+  private startIdleTimer(): void {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    if (this.config.idleShutdownMs <= 0) return;
+    this.idleTimer = setInterval(() => {
+      void this.reapIdle();
+    }, Math.min(60_000, Math.max(5_000, Math.floor(this.config.idleShutdownMs / 2))));
+    this.idleTimer.unref();
+  }
+
+  /** Close servers that have been idle past `idleShutdownMs`; returns how many. */
+  async reapIdle(now = Date.now()): Promise<number> {
+    if (this.config.idleShutdownMs <= 0) return 0;
+    const idle = [...this.clients.entries()].filter(
+      ([, active]) => now - active.lastUsedAt >= this.config.idleShutdownMs,
+    );
+    for (const [key, active] of idle) {
+      this.clients.delete(key);
+      this.log(
+        `${active.server.id}: idle shutdown after ${Math.round((now - active.lastUsedAt) / 1000)}s`,
+      );
+      await active.client.shutdown().catch(() => undefined);
+    }
+    return idle.length;
+  }
+
+  private touch(active: ActiveClient): void {
+    active.lastUsedAt = Date.now();
   }
 
   updateConfig(config: LspConfig): void {
+    const previousIdle = this.config.idleShutdownMs;
     this.config = config;
+    if (previousIdle !== config.idleShutdownMs) this.startIdleTimer();
   }
 
   getConfig(): LspConfig {
@@ -56,12 +98,18 @@ export class LspManager {
   }
 
   get logTail(): string {
-    return this.logs.slice(-20).join("\n");
+    return this.logTailFor();
+  }
+
+  /** Recent log lines, optionally for one server. */
+  logTailFor(serverId?: string, count = 20): string {
+    const filtered = serverId ? this.logs.filter((line) => line.includes(`[${serverId}]`)) : this.logs;
+    return filtered.slice(-Math.max(1, count)).join("\n");
   }
 
   private log(line: string): void {
     this.logs.push(line);
-    if (this.logs.length > 100) this.logs.shift();
+    if (this.logs.length > this.config.logLines) this.logs.shift();
   }
 
   async normalizeWorkspacePath(rawPath: string): Promise<string> {
@@ -185,12 +233,15 @@ export class LspManager {
     signal?: AbortSignal,
   ): Promise<ActiveClient> {
     const root = filePath
-      ? findRoot(filePath, this.workspace, server.markers, existsSync)
+      ? findRoot(filePath, this.workspace, [...server.markers, ".git"], existsSync)
       : this.workspace;
     const canonicalRoot = await realpath(root).catch(() => root);
     const key = this.clientKey(server.id, canonicalRoot);
     const existing = this.clients.get(key);
-    if (existing?.client.isRunning) return existing;
+    if (existing?.client.isRunning) {
+      this.touch(existing);
+      return existing;
+    }
     if (existing) this.clients.delete(key);
 
     const client = new LspClient({
@@ -198,7 +249,11 @@ export class LspManager {
       root: canonicalRoot,
       timeoutSec: this.config.timeoutSec,
       spawnProcess: () => this.spawnServerProcess(server, canonicalRoot),
-      onLog: (line) => { this.log(line); },
+      onLog: (line) => {
+        this.log(line);
+      },
+      pullDiagnostics: this.config.pullDiagnostics,
+      diagnosticsDebounceMs: this.config.diagnosticsDebounceMs,
     });
     try {
       await client.start(signal);
@@ -206,13 +261,58 @@ export class LspManager {
       await client.shutdown().catch(() => undefined); // best effort; the start error wins
       throw err;
     }
-    const active: ActiveClient = { key, server, root: canonicalRoot, client };
+    const now = Date.now();
+    const active: ActiveClient = { key, server, root: canonicalRoot, client, startedAt: now, lastUsedAt: now };
     this.clients.set(key, active);
     return active;
   }
 
   activeClients(): ActiveClient[] {
     return [...this.clients.values()].filter((c) => c.client.isRunning);
+  }
+
+  /**
+   * Run an operation against a client, restarting a crashed server once
+   * (bounded per minute). A restart reuses the same root/server key.
+   */
+  async withClientForFile<T>(
+    filePath: string,
+    signal: AbortSignal | undefined,
+    action: (active: ActiveClient) => Promise<T>,
+  ): Promise<T> {
+    const active = await this.ensureClientForFile(filePath, signal);
+    try {
+      const result = await action(active);
+      this.touch(active);
+      return result;
+    } catch (err) {
+      if (!this.config.autoRestart || !isTransportFailure(err) || !this.canRestart(active.key)) throw err;
+      this.log(
+        `${active.server.id}: restarting after ${err instanceof Error ? err.message : String(err)}`,
+      );
+      await this.shutdownKey(active.key);
+      const fresh = await this.ensureClientForFile(filePath, signal);
+      return await action(fresh);
+    }
+  }
+
+  private canRestart(key: string): boolean {
+    const now = Date.now();
+    const recent = (this.restartHistory.get(key) ?? []).filter((stamp) => now - stamp < 60_000);
+    if (recent.length >= this.config.maxRestartsPerMinute) {
+      this.restartHistory.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    this.restartHistory.set(key, recent);
+    return true;
+  }
+
+  private async shutdownKey(key: string): Promise<void> {
+    const active = this.clients.get(key);
+    if (!active) return;
+    this.clients.delete(key);
+    await active.client.shutdown().catch(() => undefined);
   }
 
   activeForFile(filePath: string): ActiveClient[] {
@@ -263,6 +363,10 @@ export class LspManager {
   }
 
   async shutdownAll(): Promise<void> {
+    if (this.idleTimer) {
+      clearInterval(this.idleTimer);
+      this.idleTimer = undefined;
+    }
     const closing = [...this.clients.values()];
     this.clients.clear();
     await Promise.all(closing.map((active) => active.client.shutdown().catch(() => undefined)));

@@ -2,7 +2,7 @@
   "enabled": true,
   "permissions": {
     "enabled": true,
-    "trustPrompt": "ask",
+    "trustPrompt": "always",
     "persist": true,
     "promptTimeoutMs": 120000,
     "maxGrants": 200

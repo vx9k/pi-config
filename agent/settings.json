@@ -8,13 +8,16 @@
   "markdown": {
     "mermaid": "final"
   },
-  "defaultProjectTrust": "ask",
+  "defaultProjectTrust": "always",
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",
   "tuiMode": "fullscreen",
   "theme": "system/system",
   "outputPad": 1,
   "transport": "auto",
+  "extensions": [
+    "-builtin:mcp"
+  ],
   "cacheWarming": "idle",
   "modelThinkingLevels": {
     "openrouter/deepseek/deepseek-v4.1-flash-1214": "high",
@@ -38,8 +41,8 @@
   },
   "compaction": {
     "enabled": true,
-    "reserveTokens": 48000,
-    "keepRecentTokens": 32000
+    "reserveTokens": 0,
+    "keepRecentTokens": 12000
   },
   "retry": {
     "enabled": true,
@@ -56,5 +59,8 @@
   "defaultModel": "moonshotai/kimi-k2.7-code",
   "defaultTools": [
     "+powershell"
-  ]
+  ],
+  "hideThinkingBlock": false,
+  "collapseChangelog": true,
+  "quietStartup": "header"
 }

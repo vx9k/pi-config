@@ -32,3 +32,26 @@ test("parseConfig falls back on invalid values", () => {
   assert.equal(cfg.prune.minChars, DEFAULT_CONFIG.prune.minChars);
   assert.equal(cfg.prune.maxPrunedChars, DEFAULT_CONFIG.prune.maxPrunedChars);
 });
+
+test("autoCompact is the single toggle; legacy keys migrate with a warning", () => {
+  const legacy = parseConfig({
+    prune: { enabled: true, atPercent: 60, maxPerTurn: 6 },
+    memory: { maxInjectedChars: 2000 },
+  });
+  assert.equal(legacy.autoCompact, "auto");
+  assert.equal(legacy.memory.maxInjectedChars, 2000);
+  assert.equal(legacy.warnings.length, 1);
+  assert.match(legacy.warnings[0] ?? "", /legacy/);
+
+  const explicit = parseConfig({
+    autoCompact: "conservative",
+    prune: { atPercent: 60 },
+    memory: { maxInjectedChars: 2000 },
+  });
+  assert.equal(explicit.autoCompact, "conservative");
+  assert.equal(explicit.memory.maxInjectedChars, 2000);
+  assert.deepEqual(explicit.warnings, []);
+
+  assert.equal(parseConfig({ autoCompact: "nonsense" }).autoCompact, "auto");
+  assert.match(parseConfig({ autoCompact: "nonsense" }).warnings[0] ?? "", /autoCompact/);
+});

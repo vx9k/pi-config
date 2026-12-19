@@ -30,6 +30,21 @@ export function formatContextLabel(usage: UsageLike | undefined | null): string 
   return `ctx ${pct}/${window}`;
 }
 
+export interface CompactionLabelLike {
+  mode: "off" | "auto" | "aggressive" | "conservative";
+  triggerTokens?: number | undefined;
+  targetTokens?: number | undefined;
+}
+
+/** Compact status-line label: mode and computed trigger → target. */
+export function formatCompactionLabel(status: CompactionLabelLike | undefined): string | undefined {
+  if (!status) return undefined;
+  if (status.mode === "off") return "compact:off";
+  if (status.triggerTokens === undefined) return `compact:${status.mode}`;
+  const target = status.targetTokens !== undefined ? `→${formatCompactTokens(status.targetTokens)}` : "";
+  return `compact:${status.mode} ${formatCompactTokens(status.triggerTokens)}${target}`;
+}
+
 export function formatThinking(level: string): string {
   return level === "off" ? "off" : level;
 }
@@ -165,4 +180,20 @@ export function formatRouteCompact(route: RouteDisplayInput): string {
   if (route.cache === "HIT") parts.push("HIT");
   if ((route.pipeline ?? []).length > 0) parts.push("+");
   return parts.join("·");
+}
+
+export interface TddLabelLike {
+  phase: string;
+  locked: number;
+  attempts: number;
+  maxAttempts: number;
+  violations: number;
+  active: boolean;
+}
+
+export function formatTddLabel(status: TddLabelLike | undefined): string | undefined {
+  if (!status?.active) return undefined;
+  const retry = status.attempts > 0 ? ` ${String(status.attempts)}/${String(status.maxAttempts)}` : "";
+  const violations = status.violations > 0 ? `!${String(status.violations)}` : "";
+  return `tdd:${status.phase}${retry} L${String(status.locked)}${violations}`;
 }

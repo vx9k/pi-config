@@ -1,0 +1,9 @@
+{
+  "name": "pi-verify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Affected-check verification loop with compact feedback and a retry cap.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "pi-worktrees",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Per-task git worktrees with safe dirty-state removal.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

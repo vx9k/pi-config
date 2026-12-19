@@ -73,3 +73,24 @@ test("formatInlayHints and formatSignatureHelp handle server payloads", () => {
   assert.match(help, /→ b: i32 — second/);
   assert.equal(formatSignatureHelp(null), "No signature help.");
 });
+
+test("truncation metadata is explicit for every capped list", () => {
+  const locs = Array.from({ length: 5 }, () => ({
+    uri: "file:///p/a.ts",
+    range,
+  }));
+  assert.match(formatLocations(locs, 2), /… showing 2 of 5 location\(s\)/);
+  const symbols = Array.from({ length: 5 }, () => ({ name: "s", kind: 12 }));
+  assert.match(formatSymbols(symbols, 2), /… showing 2 of 5 symbol\(s\)/);
+  assert.match(formatCompletions([{ label: "a" }, { label: "b" }], 1), /… showing 1 of 2 completion\(s\)/);
+  assert.match(
+    formatInlayHints(
+      [
+        { position: { line: 0, character: 0 }, label: ": i32" },
+        { position: { line: 1, character: 0 }, label: ": u32" },
+      ],
+      1,
+    ),
+    /… showing 1 of 2 inlay hint\(s\)/,
+  );
+});

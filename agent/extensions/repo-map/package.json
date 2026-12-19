@@ -1,0 +1,9 @@
+{
+  "name": "pi-repo-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tree-sitter-style structural repo map with deterministic ranking and token budgets.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

@@ -39,8 +39,10 @@ test("gh auth token output is parsed from the first non-empty line", () => {
   });
   assert.deepEqual(auth, { token: "cli-token", source: "gh-cli" });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.executable, "/usr/bin/gh");
-  assert.deepEqual(calls[0]?.args, ["auth", "token"]);
+  const call = calls[0];
+  assert.ok(call);
+  assert.equal(call.executable, "/usr/bin/gh");
+  assert.deepEqual(call.args, ["auth", "token"]);
 });
 
 test("missing gh, empty output, throw and failure are all non-fatal", () => {

@@ -2,6 +2,7 @@
 // extension. Config lives at <agentDir>/context-manager.json (optional).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isAutoCompactMode, type AutoCompactMode } from "./compaction.ts";
 
 export interface MemoryConfig {
   enabled: boolean;
@@ -24,12 +25,50 @@ export interface PruneConfig {
   maxPerTurn: number;
 }
 
+export interface MaskConfig {
+  enabled: boolean;
+  keepRecentToolResults: number;
+  minChars: number;
+  maxPerTurn: number;
+  maxTombstoneChars: number;
+}
+
+export interface EpistemicConfig {
+  enabled: boolean;
+  recordVerification: boolean;
+  queryLimit: number;
+  queryChars: number;
+  halfLifeDays: number;
+}
+
 export interface ContextManagerConfig {
+  /** Single user-facing compaction mode. All token thresholds are derived. */
+  autoCompact: AutoCompactMode;
+  /** Deprecation/migration notes shown in /stats; never secrets. */
+  warnings: string[];
   memory: MemoryConfig;
   prune: PruneConfig;
+  mask: MaskConfig;
+  epistemic: EpistemicConfig;
 }
 
 export const DEFAULT_CONFIG: ContextManagerConfig = {
+  autoCompact: "auto",
+  warnings: [],
+  epistemic: {
+    enabled: true,
+    recordVerification: true,
+    queryLimit: 12,
+    queryChars: 3000,
+    halfLifeDays: 30,
+  },
+  mask: {
+    enabled: true,
+    keepRecentToolResults: 6,
+    minChars: 400,
+    maxPerTurn: 6,
+    maxTombstoneChars: 240,
+  },
   memory: {
     enabled: true,
     maxNoteChars: 1200,
@@ -72,14 +111,50 @@ export function parseConfig(raw: unknown): ContextManagerConfig {
   const root = asRecord(raw);
   const mem = asRecord(root["memory"]);
   const pr = asRecord(root["prune"]);
+  const mask = asRecord(root["mask"]);
+  const epistemic = asRecord(root["epistemic"]);
   const d = DEFAULT_CONFIG;
+  const warnings: string[] = [];
+  const legacyPrune = ["enabled", "atPercent", "keepRecentToolResults", "minChars", "maxPrunedChars", "maxPerTurn"];
+  const presentLegacy = legacyPrune.filter((key) => key in pr);
+  if (!("autoCompact" in root) && presentLegacy.length > 0) {
+    warnings.push(
+      `prune.${presentLegacy.join(", prune.")} is legacy; autoCompact=${isAutoCompactMode(root["autoCompact"]) ? root["autoCompact"] : d.autoCompact} now derives all thresholds. Legacy keys are still honored for masking caps.`,
+    );
+  }
+  if ("autoCompact" in root && !isAutoCompactMode(root["autoCompact"])) {
+    warnings.push(
+      `autoCompact must be one of off|auto|aggressive|conservative; using "${d.autoCompact}".`,
+    );
+  }
 
   return {
+    autoCompact: isAutoCompactMode(root["autoCompact"]) ? root["autoCompact"] : d.autoCompact,
+    warnings,
     memory: {
       enabled: bool(mem["enabled"], d.memory.enabled),
       maxNoteChars: integer(mem["maxNoteChars"], d.memory.maxNoteChars, 40, 10_000),
       maxNotesPerScope: integer(mem["maxNotesPerScope"], d.memory.maxNotesPerScope, 1, 1_000),
       maxInjectedChars: integer(mem["maxInjectedChars"], d.memory.maxInjectedChars, 100, 50_000),
+    },
+    epistemic: {
+      enabled: bool(epistemic["enabled"], d.epistemic.enabled),
+      recordVerification: bool(epistemic["recordVerification"], d.epistemic.recordVerification),
+      queryLimit: integer(epistemic["queryLimit"], d.epistemic.queryLimit, 1, 100),
+      queryChars: integer(epistemic["queryChars"], d.epistemic.queryChars, 200, 50_000),
+      halfLifeDays: integer(epistemic["halfLifeDays"], d.epistemic.halfLifeDays, 1, 3650),
+    },
+    mask: {
+      enabled: bool(mask["enabled"], d.mask.enabled),
+      keepRecentToolResults: integer(
+        mask["keepRecentToolResults"],
+        d.mask.keepRecentToolResults,
+        0,
+        1000,
+      ),
+      minChars: integer(mask["minChars"], d.mask.minChars, 40, 10_000_000),
+      maxPerTurn: integer(mask["maxPerTurn"], d.mask.maxPerTurn, 1, 100),
+      maxTombstoneChars: integer(mask["maxTombstoneChars"], d.mask.maxTombstoneChars, 80, 2000),
     },
     prune: {
       enabled: bool(pr["enabled"], d.prune.enabled),
@@ -93,11 +168,24 @@ export function parseConfig(raw: unknown): ContextManagerConfig {
 }
 
 /** Load config from disk; missing or malformed files yield defaults. */
-export function loadConfig(agentDir: string): ContextManagerConfig {
+export interface LoadedContextManagerConfig {
+  config: ContextManagerConfig;
+  error: string | undefined;
+}
+
+export function loadConfigResult(agentDir: string): LoadedContextManagerConfig {
   try {
     const text = readFileSync(configPath(agentDir), "utf8");
-    return parseConfig(JSON.parse(text));
-  } catch {
-    return parseConfig(undefined);
+    return { config: parseConfig(JSON.parse(text)), error: undefined };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return {
+      config: parseConfig(undefined),
+      error: code === "ENOENT" ? undefined : `${configPath(agentDir)}: ${err instanceof Error ? err.message : String(err)}`,
+    };
   }
+}
+
+export function loadConfig(agentDir: string): ContextManagerConfig {
+  return loadConfigResult(agentDir).config;
 }

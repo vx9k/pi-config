@@ -1,6 +1,12 @@
 # LSP extension
 
-Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes diagnostics, hover, definition, references, document/workspace symbols, rename, code actions, formatting, completion, inlay hints and signature help for the workspace.
+Sandboxed language-server tooling for pi, built as a token-efficient semantic
+engine rather than a raw LSP proxy. A single compact `lsp` tool exposes
+diagnostics, hover, definition, references, document/workspace symbols, call
+hierarchy, rename (dry-run or apply), code actions, formatting, completion,
+inlay hints, signature help, logs and server status. One tool keeps the
+declaration (and therefore the provider prompt cache) stable; every requested
+`lsp_*` capability is an action instead of a separate schema.
 
 ## Supported languages (auto-detected presets)
 
@@ -14,18 +20,14 @@ Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes di
 | CSS | `.css .scss .less` | `vscode-css-language-server` | `package.json` |
 | HTML | `.html .htm` | `vscode-html-language-server` | `package.json` |
 | Markdown | `.md .markdown` | `marksman` | `.marksman.toml`, `.obsidian` |
-| Bash | `.sh .bash .zsh` | `bash-language-server` | `.shellcheckrc` |
+| Bash | `.sh .bash .zsh` | `bash-language-server` | `.shellcheckrc`, `shellcheck.json` |
 | Nix | `.nix` | `nixd` (fallback `nil`) | `flake.nix`, `default.nix`, `shell.nix` |
 
-Servers are selected by file extension; the project root is the nearest ancestor containing one of the preset markers (falling back to the workspace). Install the server binaries you need through your platform's package manager (Rust uses `rustup`, several JS servers use `npm`, and clangd ships with LLVM/clang-tools).
-
-The clangd preset runs with background indexing, `--clang-tidy`, `.clangd`
-project config, all-scope/detailed completions, IWYU header insertion, argument
-placeholders and an in-memory PCH cache. CMake and Meson normally write
-`compile_commands.json` into `build/` or `builddir/`; the extension detects that
-file (or the build markers) and passes `--compile-commands-dir`, so clangd works
-without a symlink in the source tree. A root-level `compile_commands.json` or an
-explicit `--compile-commands-dir` in `agent/lsp.json` takes precedence.
+The workspace root for a file is the nearest ancestor containing one of the
+server's markers or `.git` (falling back to the workspace). Servers are selected
+by extension and spawned lazily on first use. Install the binaries you need via
+your platform package manager (Rust: `rustup component add rust-analyzer`; most
+JS servers: npm; clangd ships with LLVM/clang-tools).
 
 | Preset | Install hint |
 |---|---|
@@ -39,67 +41,96 @@ explicit `--compile-commands-dir` in `agent/lsp.json` takes precedence.
 | `bash` | `npm install -g bash-language-server` |
 | `nix` | `nixd` (fallback `nil`) |
 
-`lsp status` and `/lsp` show which ones are available and print the install
-hint for missing presets. Missing servers are only started/needed when a file
-of that language is requested.
+`lsp status` and `/lsp status` show missing presets with their install hint.
+Missing servers are only needed for files of that language.
 
 ## Tool
 
 ```text
 lsp action=status
-lsp action=diagnostics path=src/main.ts
+lsp action=logs [server=typescript]
+lsp action=diagnostics [path=src/main.ts]
 lsp action=hover path=src/main.ts line=12 character=5
 lsp action=definition|references path=src/main.ts line=12 character=5
 lsp action=document_symbols path=src/main.ts
 lsp action=workspace_symbols query=parse [server=typescript]
-lsp action=rename path=src/main.ts line=12 character=5 newName=parseFile
+lsp action=call_hierarchy path=src/main.ts line=12 character=5 [direction=incoming|outgoing]
+lsp action=rename path=src/main.ts line=12 character=5 newName=parseFile [apply=false]
 lsp action=code_actions path=src/main.ts line=12 character=5
-lsp action=format path=src/main.ts [apply=true]
+lsp action=format path=src/main.ts [apply=false]
 lsp action=completion path=src/main.ts line=12 character=5
 lsp action=inlay_hints path=src/main.rs
 lsp action=signature_help path=src/main.rs line=12 character=5
 lsp action=restart [server=typescript]
 ```
 
-`line` and `character` are 1-based (defaults 1). Paths are resolved inside the workspace and passed through the sandbox path policy (denied credential paths are blocked). `rename` validates all target paths and applies edits only inside the workspace using `withFileMutationQueue`; `format` applies edits only after the same validation (use `apply=false` to preview).
+`line`/`character` are 1-based (defaults 1). Paths are resolved inside the
+workspace and passed through the sandbox path policy (denied credential paths
+are blocked). `rename` validates every target before writing and applies with
+`withFileMutationQueue`; `apply=false` previews the affected files and lines.
+`format apply=false` previews.
 
-Command: `/lsp [status|reload|restart [server]]`.
+## Diagnostics model
 
-## Sandbox and security
+- **Push and pull.** `textDocument/publishDiagnostics` is always handled; when a
+  server advertises `diagnosticProvider`, `textDocument/diagnostic` is used
+  instead (including `relatedDocuments` and `resultId`). A server that rejects
+  pull degrades to push without failing the request.
+- **Debounce.** Edits schedule a coalesced background pull
+  (`diagnosticsDebounceMs`, default 300 ms); explicit `lsp diagnostics` requests
+  are immediate and share one in-flight request per document.
+- **Dedupe + rank.** Entries are deduplicated by file/range/code/severity/message
+  and ranked edited-files-first, then `error → warning → info → hint`, then
+  path/line/column. Output is `path:line:col [code] message` with a
+  `… showing X of Y` marker and severity counts — never raw LSP JSON.
+- **Document lifecycle.** `didOpen` is sent once per open document;
+  `didChange` carries a monotonically increasing `version`; edits also send
+  `didSave`; `didClose` clears cached diagnostics. Late publish notifications
+  for an older version are ignored.
+- **Post-edit feedback.** After an agent `write`/`edit`, the extension compares
+  the diagnostics before and after the edit and appends a compact
+  `<lsp-diagnostics>` block with only the newly introduced errors/warnings to
+  the tool result, so the model can self-correct immediately.
+  `diagnosticsOnEdit` controls this: `running` (default; only servers already
+  running), `always` (starts a server if needed) or `off`.
 
-Each language server runs inside `bwrap` via the shared sandbox runtime unless explicitly configured with `sandbox: false`:
+## Server lifecycle
 
-- network isolated by default (`network: true` per server opts in)
-- minimal read-only root, private `$HOME`/tmp, cleared environment (`buildSafeEnv`), no capabilities, `--disable-userns`
-- workspace mounted at its real path; configured `extraReadOnly`/`extraWritable` allow caches/registries (the Rust preset mounts `~/.cargo` and `~/.rustup` read-only for rustup toolchains, Zig mounts `~/.local/bin`; their `bin` directories are prepended to `PATH`)
-- sensitive paths inside mounted roots (sandbox `files.denyPaths`) masked
-- protocol client only supports file URIs inside the workspace; server-initiated edits are rejected (`workspace/applyEdit` returns not applied); rename/format edits are applied locally after path validation
-- server stderr is captured; shutdown sends `shutdown`/`exit`, waits briefly, then terminates gracefully (SIGTERM -> grace -> SIGKILL) via the shared process supervisor; active servers are also cleaned up on `session_shutdown`/`/reload` and process exit. When the sandbox `process.backend` resolves to `systemd`, each server runs in its own transient user scope cgroup with the configured limits.
+- Lazy start per language/root; crash detection with bounded auto-restart
+  (`autoRestart`, `maxRestartsPerMinute`) on transport failures.
+- Idle shutdown after `idleShutdownMs` (default 5 min, `0` disables). The next
+  tool call starts a fresh server.
+- `stderr` is kept in a bounded ring buffer and exposed through
+  `lsp action=logs` / `/lsp logs [server]`.
+- Strict `Content-Length` framing; server-initiated edits are rejected; rename
+  and format edits are applied locally after path validation.
 
-## Config
+## Commands
 
-`agent/lsp.json` (optional; defaults used if missing):
+`/lsp [status|reload|restart [server]|diagnostics [path]|logs [server]]`
+
+## Config (`agent/lsp.json`)
+
+All fields are optional; presets and per-server overrides merge over defaults.
 
 ```json
 {
   "enabled": true,
-  "autoDiscover": true,
   "timeoutSec": 20,
   "diagnosticsWaitMs": 1200,
+  "pullDiagnostics": true,
+  "diagnosticsDebounceMs": 300,
+  "diagnosticsOnEdit": "running",
+  "autoRestart": true,
+  "maxRestartsPerMinute": 2,
+  "idleShutdownMs": 300000,
+  "maxDiagnostics": 200,
+  "maxReferences": 200,
+  "maxSymbols": 200,
+  "maxCallItems": 100,
+  "logLines": 200,
   "servers": {
-    "python": {
-      "command": "basedpyright-langserver",
-      "args": ["--stdio"]
-    },
-    "nix": {
-      "extraReadOnly": ["/nix/var/nix/profiles"],
-      "env": {}
-    },
-    "my-lang": {
-      "language": "mylang",
-      "extensions": [".myl"],
-      "markers": ["myl.toml"],
-      "command": "myl-lsp",
+    "typescript": {
       "args": ["--stdio"],
       "sandbox": true,
       "network": false,
@@ -109,22 +140,29 @@ Each language server runs inside `bwrap` via the shared sandbox runtime unless e
 }
 ```
 
-Entries under `servers` override preset fields by id or add new servers. Path fields (`extraReadOnly`, `extraWritable`) support `~`, `$VAR`, and `${VAR}` expansion. Set `enabled: false` to disable the extension or an individual server; `sandbox: true` is the default and recommended.
+Per server: `language`, `extensions`, `markers`, `command`,
+`fallbackCommands`, `args`, `enabled`, `network`, `sandbox`, `env`,
+`extraReadOnly`, `extraWritable`, `initializationOptions`.
 
-## Platforms
+The clangd preset runs with background indexing, `--clang-tidy`, `.clangd`
+config, all-scope/detailed completions, IWYU header insertion, argument
+placeholders and an in-memory PCH cache. CMake/Meson build directories with
+`compile_commands.json` are detected automatically; a root-level file or an
+explicit `--compile-commands-dir` wins.
 
-- Server commands are resolved with `PATH` + `PATHEXT`, so Windows finds
-  `typescript-language-server.cmd`, `pyright-langserver.cmd`, and friends; the
-  `.cmd` shim is launched through `cmd.exe`.
-- Install hints are platform-aware: Nix on Linux, Homebrew/rustup/npm on macOS,
-  winget/scoop/rustup/npm on Windows.
-- Servers still run through the shared sandbox backend (bubblewrap/Seatbelt/
-  Windows policy or WSL), and shutdown kills the process tree per platform.
+## Sandbox and security
 
-## Tests
+Each language server runs inside `bwrap` via the shared sandbox runtime unless
+explicitly configured with `sandbox: false`:
 
-```bash
-cd agent/extensions/lsp && node --test test/*.test.ts
-```
-
-Tests include a mock LSP server exercising framing, diagnostics, hover/definition/references, symbols, rename, formatting, completion and code actions over real stdio without requiring any installed language server.
+- network isolated by default (`network: true` opts in)
+- minimal read-only root, private `$HOME`/tmp, cleared environment, no
+  capabilities, `--disable-userns`
+- workspace mounted at its real path; configured `extraReadOnly`/`extraWritable`
+  allow caches/registries (Rust mounts `~/.cargo`/`~/.rustup`, Zig mounts
+  `~/.local/bin`; their `bin` dirs are prepended to `PATH`)
+- sensitive paths inside mounted roots are masked
+- only file URIs inside the workspace are accepted; server-initiated edits are
+  rejected (`workspace/applyEdit` returns not applied)
+- graceful shutdown (`shutdown`/`exit`, then SIGTERM → grace → SIGKILL), with
+  systemd user scopes when available

@@ -1,0 +1,9 @@
+{
+  "name": "pi-subagent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only isolated sub-agents with a strict findings contract.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

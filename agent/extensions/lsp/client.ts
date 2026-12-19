@@ -2,8 +2,13 @@
 import type { ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import type { LspServerConfig } from "./config.ts";
-import { formatDiagnostics, type DiagnosticLike } from "./format.ts";
+import type { DiagnosticLike } from "./format.ts";
+import { dedupeDiagnostics, formatCompactDiagnostics, normalizeDiagnostics } from "./diagnostics.ts";
+import { DocumentTracker } from "./documents.ts";
+import { parsePullReport, supportsPullDiagnostics } from "./pull.ts";
 import { encodeLspMessage, LspMessageParser } from "./protocol.ts";
+import { LineRingBuffer } from "../shared/ringbuffer.ts";
+import { startTelemetrySpan } from "../shared/telemetry.ts";
 import { isLspTextEdit, pathToUri, type LspPosition, type LspRange, type LspTextEdit } from "./text.ts";
 
 export interface LspProcessHandle {
@@ -17,6 +22,10 @@ export interface LspClientOptions {
   timeoutSec: number;
   spawnProcess: () => Promise<LspProcessHandle>;
   onLog?: (line: string) => void;
+  /** Use `textDocument/diagnostic` when the server advertises it. */
+  pullDiagnostics?: boolean | undefined;
+  /** Coalesce background pull diagnostics after edits (ms, default 300). */
+  diagnosticsDebounceMs?: number | undefined;
 }
 
 export interface LspLocation {
@@ -32,11 +41,6 @@ interface PendingRequest {
   cleanup?: () => void;
 }
 
-interface OpenDocument {
-  version: number;
-  text: string;
-  languageId: string;
-}
 
 export class LspClient {
   readonly server: LspServerConfig;
@@ -47,16 +51,23 @@ export class LspClient {
   private readonly onLog?: ((line: string) => void) | undefined;
   private readonly parser = new LspMessageParser();
   private readonly pending = new Map<number, PendingRequest>();
-  private readonly diagnostics = new Map<string, DiagnosticLike[]>();
+  private readonly pushDiagnostics = new Map<string, DiagnosticLike[]>();
+  private readonly pullDiagnosticsCache = new Map<string, DiagnosticLike[]>();
+  private readonly pullResultIds = new Map<string, string>();
+  private readonly pullInFlight = new Map<string, Promise<void>>();
+  private readonly pullTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly diagnosticWaiters = new Map<string, Set<() => void>>();
-  private readonly documents = new Map<string, OpenDocument>();
+  private readonly tracker = new DocumentTracker();
   private nextId = 1;
   private processHandle?: LspProcessHandle | undefined;
   private child?: ChildProcess;
   private exited = false;
   private started = false;
   private startPromise?: Promise<void> | undefined;
-  private stderrTail = "";
+  private readonly stderrBuffer = new LineRingBuffer(200);
+  private readonly usePullDiagnostics: boolean;
+  private readonly diagnosticsDebounceMs: number;
+  private pullSupported = false;
   private serverCapabilities: Record<string, unknown> = {};
   private serverInfo: { name?: string; version?: string } | undefined;
 
@@ -67,6 +78,8 @@ export class LspClient {
     this.timeoutSec = options.timeoutSec;
     this.spawnProcess = options.spawnProcess;
     this.onLog = options.onLog;
+    this.usePullDiagnostics = options.pullDiagnostics !== false;
+    this.diagnosticsDebounceMs = Math.max(0, options.diagnosticsDebounceMs ?? 300);
   }
 
   get isRunning(): boolean {
@@ -82,7 +95,12 @@ export class LspClient {
   }
 
   get stderr(): string {
-    return this.stderrTail;
+    return this.stderrBuffer.tail();
+  }
+
+  /** Recent stderr lines for `/lsp logs`. */
+  stderrLines(): string[] {
+    return this.stderrBuffer.toLines();
   }
 
   async start(signal?: AbortSignal): Promise<void> {
@@ -103,7 +121,7 @@ export class LspClient {
     this.child.stdout?.on("data", (chunk: Buffer) => { this.onStdout(chunk); });
     this.child.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8");
-      this.stderrTail = (this.stderrTail + text).slice(-8192);
+      this.stderrBuffer.push(text);
       for (const line of text.split(/\r?\n/)) {
         if (line.trim()) this.onLog?.(`[${this.server.id}] ${line}`);
       }
@@ -163,6 +181,7 @@ export class LspClient {
     } | null;
     if (this.exited) throw new Error(`LSP server ${this.server.id} exited during initialize.`);
     this.serverCapabilities = result?.capabilities ?? {};
+    this.pullSupported = this.usePullDiagnostics && supportsPullDiagnostics(this.serverCapabilities);
     this.serverInfo = result?.serverInfo;
     this.notify("initialized", {});
     this.started = true;
@@ -172,8 +191,10 @@ export class LspClient {
     if (this.exited) return;
     this.exited = true;
     const error = new Error(
-      `LSP server ${this.server.id} ${reason}${this.stderrTail.trim() ? `: ${this.stderrTail.trim().slice(-500)}` : ""}`,
+      `LSP server ${this.server.id} ${reason}${this.stderrBuffer.toString().trim() ? `: ${this.stderrBuffer.toString().trim().slice(-500)}` : ""}`,
     );
+    for (const timer of this.pullTimers.values()) clearTimeout(timer);
+    this.pullTimers.clear();
     for (const [id, pending] of this.pending) {
       if (pending.timer) clearTimeout(pending.timer);
       pending.cleanup?.();
@@ -256,28 +277,23 @@ export class LspClient {
 
   private handleNotification(method: string, params: unknown): void {
     if (method === "textDocument/publishDiagnostics") {
-      const p = (params ?? {}) as { uri?: string; diagnostics?: unknown[] };
+      const p = (params ?? {}) as { uri?: string; diagnostics?: unknown[]; version?: unknown };
       if (typeof p.uri !== "string") return;
-      const normalized: DiagnosticLike[] = [];
-      for (const raw of p.diagnostics ?? []) {
-        if (!raw || typeof raw !== "object") continue;
-        const d = raw as Record<string, unknown>;
-        const range = d["range"] as Partial<LspRange> | null | undefined;
-        if (!range?.start || !range.end || typeof d["message"] !== "string") continue;
-        normalized.push({
-          uri: p.uri,
-          range: { start: range.start, end: range.end },
-          severity: typeof d["severity"] === "number" ? d["severity"] : 1,
-          code: typeof d["code"] === "string" || typeof d["code"] === "number" ? d["code"] : undefined,
-          source: typeof d["source"] === "string" ? d["source"] : undefined,
-          message: d["message"],
-        });
+      const current = this.tracker.get(p.uri);
+      if (current && typeof p.version === "number" && p.version < current.version) {
+        // A late publish for an older document version would resurrect stale errors.
+        return;
       }
-      this.diagnostics.set(p.uri, normalized);
+      const normalized = normalizeDiagnostics(p.uri, p.diagnostics ?? []);
+      this.pushDiagnostics.set(p.uri, normalized);
       const waiters = this.diagnosticWaiters.get(p.uri);
       if (waiters) {
         for (const wake of waiters) wake();
       }
+      return;
+    }
+    if (method === "workspace/diagnostic/refresh" || method === "textDocument/diagnostic/refresh") {
+      for (const document of this.tracker.entries()) this.schedulePull(document.uri);
       return;
     }
     if (method === "window/showMessage") {
@@ -307,9 +323,10 @@ export class LspClient {
   request(method: string, params: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<unknown> {
     if (this.exited) return Promise.reject(new Error(`LSP server ${this.server.id} is not running.`));
     if (signal?.aborted) return Promise.reject(new Error("aborted"));
+    const span = startTelemetrySpan("lsp.request", { server: this.server.id, method });
     const id = this.nextId++;
     const effectiveTimeout = timeoutMs ?? this.timeoutSec * 1000;
-    return new Promise<unknown>((resolve, reject) => {
+    const pending = new Promise<unknown>((resolve, reject) => {
       const entry: PendingRequest = { method, resolve, reject };
       if (Number.isFinite(effectiveTimeout) && effectiveTimeout > 0) {
         entry.timer = setTimeout(() => {
@@ -333,6 +350,16 @@ export class LspClient {
       this.pending.set(id, entry);
       this.sendRaw({ jsonrpc: "2.0", id, method, params });
     });
+    return pending.then(
+      (value) => {
+        span.end("ok");
+        return value;
+      },
+      (error: unknown) => {
+        span.end("error", { reason: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
+        throw error;
+      },
+    );
   }
 
   async getDiagnosticsForFile(
@@ -343,20 +370,93 @@ export class LspClient {
     signal?: AbortSignal,
   ): Promise<DiagnosticLike[]> {
     const uri = pathToUri(path);
-    const previous = this.diagnostics.get(uri);
-    const changed = this.openDocument(path, text, languageId);
-    if (changed) {
+    const event = this.openDocument(path, text, languageId);
+    if (event === "change") {
+      const saved = this.tracker.save(uri);
+      if (saved) {
+        this.notify("textDocument/didSave", {
+          textDocument: { uri },
+          text: saved.text,
+        });
+      }
+    }
+    if (event !== undefined) this.schedulePull(uri);
+    if (this.pullSupported) {
+      await this.pullDiagnostics(uri, signal);
+      return this.cachedDiagnostics(uri);
+    }
+    if (event !== undefined) {
       // The document changed: wait for a fresh publishDiagnostics, falling back
       // to the last known result if the server never republishes.
-      this.diagnostics.delete(uri);
+      this.pushDiagnostics.delete(uri);
       await this.waitForDiagnostics(uri, waitMs, signal);
-      const fresh = this.diagnostics.get(uri);
-      return [...(fresh ?? previous ?? [])];
-    }
-    if (!previous) {
+    } else if (!this.pushDiagnostics.has(uri)) {
       await this.waitForDiagnostics(uri, waitMs, signal);
     }
-    return [...(this.diagnostics.get(uri) ?? previous ?? [])];
+    return this.cachedDiagnostics(uri);
+  }
+
+  /** Request pull diagnostics for one document (coalesced per URI). */
+  private async pullDiagnostics(uri: string, signal?: AbortSignal): Promise<void> {
+    const scheduled = this.pullTimers.get(uri);
+    if (scheduled) {
+      clearTimeout(scheduled);
+      this.pullTimers.delete(uri);
+    }
+    const pending = this.pullInFlight.get(uri);
+    if (pending) {
+      await pending;
+      return;
+    }
+    const run = (async () => {
+      try {
+        const previousResultId = this.pullResultIds.get(uri);
+        const result = await this.request(
+          "textDocument/diagnostic",
+          {
+            textDocument: { uri },
+            ...(previousResultId !== undefined ? { previousResultId } : {}),
+          },
+          8000,
+          signal,
+        );
+        const report = parsePullReport(result);
+        if (!report) return;
+        if (report.kind === "full") {
+          this.pullDiagnosticsCache.set(uri, normalizeDiagnostics(uri, report.items));
+        }
+        if (report.resultId !== undefined) this.pullResultIds.set(uri, report.resultId);
+        for (const related of report.related) {
+          if (related.kind === "full") {
+            this.pullDiagnosticsCache.set(related.uri, normalizeDiagnostics(related.uri, related.items));
+          }
+        }
+      } catch (err) {
+        // A server that advertises pull but rejects it degrades to push mode
+        // instead of failing every diagnostics request.
+        this.pullSupported = false;
+        this.onLog?.(`[] pull diagnostics failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    })();
+    this.pullInFlight.set(uri, run);
+    try {
+      await run;
+    } finally {
+      this.pullInFlight.delete(uri);
+    }
+  }
+
+  /** Debounced background pull after an edit (never blocks the edit itself). */
+  private schedulePull(uri: string): void {
+    if (!this.pullSupported) return;
+    const previous = this.pullTimers.get(uri);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(() => {
+      this.pullTimers.delete(uri);
+      void this.pullDiagnostics(uri).catch(() => undefined);
+    }, this.diagnosticsDebounceMs);
+    timer.unref();
+    this.pullTimers.set(uri, timer);
   }
 
   private waitForDiagnostics(uri: string, waitMs: number, signal?: AbortSignal): Promise<void> {
@@ -385,27 +485,30 @@ export class LspClient {
     });
   }
 
-  /** Returns true when the document was opened or its content changed. */
-  openDocument(path: string, text: string, languageId: string): boolean {
+  /**
+   * Synchronize a document with disk: didOpen on first sight, didChange with a
+   * monotonically increasing version on every content change.
+   */
+  openDocument(path: string, text: string, languageId: string): "open" | "change" | undefined {
     const uri = pathToUri(path);
-    const existing = this.documents.get(uri);
-    if (existing) {
-      if (existing.text === text && existing.languageId === languageId) return false;
-      existing.version += 1;
-      existing.text = text;
-      existing.languageId = languageId;
-      this.notify("textDocument/didChange", {
-        textDocument: { uri, version: existing.version },
-        contentChanges: [{ text }],
+    const event = this.tracker.sync(uri, text, languageId);
+    if (!event) return undefined;
+    if (event.kind === "open") {
+      this.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: event.languageId, version: event.version, text: event.text },
       });
-      return true;
+      return "open";
     }
-    const doc: OpenDocument = { version: 1, text, languageId };
-    this.documents.set(uri, doc);
-    this.notify("textDocument/didOpen", {
-      textDocument: { uri, languageId, version: doc.version, text },
+    this.notify("textDocument/didChange", {
+      textDocument: { uri, version: event.version },
+      contentChanges: [{ text: event.text }],
     });
-    return true;
+    return "change";
+  }
+
+  /** Document versions currently tracked (for status/tests). */
+  documentVersions(): { uri: string; version: number }[] {
+    return this.tracker.entries().map((document) => ({ uri: document.uri, version: document.version }));
   }
 
   async syncFile(path: string, languageId: string): Promise<string> {
@@ -415,14 +518,56 @@ export class LspClient {
   }
 
   closeDocument(uri: string): void {
-    if (!this.documents.has(uri)) return;
-    this.documents.delete(uri);
+    if (!this.tracker.close(uri)) return;
+    const timer = this.pullTimers.get(uri);
+    if (timer) clearTimeout(timer);
+    this.pullTimers.delete(uri);
+    this.pushDiagnostics.delete(uri);
+    this.pullDiagnosticsCache.delete(uri);
+    this.pullResultIds.delete(uri);
     this.notify("textDocument/didClose", { textDocument: { uri } });
   }
 
   cachedDiagnostics(uri?: string): DiagnosticLike[] {
-    if (uri) return [...(this.diagnostics.get(uri) ?? [])];
-    return [...this.diagnostics.values()].flat();
+    if (uri) {
+      return dedupeDiagnostics([
+        ...(this.pushDiagnostics.get(uri) ?? []),
+        ...(this.pullDiagnosticsCache.get(uri) ?? []),
+      ]);
+    }
+    return dedupeDiagnostics([
+      ...[...this.pushDiagnostics.values()].flat(),
+      ...[...this.pullDiagnosticsCache.values()].flat(),
+    ]);
+  }
+
+  /** Call hierarchy: prepare at a position, then fetch incoming/outgoing calls. */
+  async prepareCallHierarchy(
+    path: string,
+    position: LspPosition,
+    languageId: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    await this.syncFile(path, languageId);
+    return await this.request(
+      "textDocument/prepareCallHierarchy",
+      { textDocument: { uri: pathToUri(path) }, position },
+      8000,
+      signal,
+    );
+  }
+
+  async callHierarchyCalls(
+    direction: "incoming" | "outgoing",
+    item: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return await this.request(
+      direction === "incoming" ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls",
+      { item },
+      8000,
+      signal,
+    );
   }
 
   async definition(path: string, position: LspPosition, languageId: string, signal?: AbortSignal): Promise<LspLocation[]> {
@@ -573,7 +718,7 @@ export class LspClient {
 
   diagnosticsSummary(): string {
     const all = this.cachedDiagnostics();
-    return formatDiagnostics(all, 100);
+    return formatCompactDiagnostics(all, { maxItems: 100 });
   }
 
   private waitForProcessExit(ms: number): Promise<boolean> {
@@ -595,6 +740,9 @@ export class LspClient {
   }
 
   async shutdown(): Promise<void> {
+    for (const timer of this.pullTimers.values()) clearTimeout(timer);
+    this.pullTimers.clear();
+    this.tracker.clear();
     if (!this.started && !this.processHandle) return;
     const wasRunning = !this.exited;
     this.started = false;

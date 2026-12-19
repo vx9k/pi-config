@@ -1,0 +1,9 @@
+{
+  "name": "pi-checkpoints",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hidden-ref git checkpoints with worktree-only rollback.",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "pi": { "extensions": ["./index.ts"] }
+}

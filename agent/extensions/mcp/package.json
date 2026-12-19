@@ -1,0 +1,14 @@
+{
+  "name": "pi-mcp-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dual-mode MCP client (2026-07-28 with 2025-11-25 fallback) for pi.",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:integration": "node integration/selftest.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

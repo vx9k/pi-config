@@ -8,6 +8,8 @@ export interface PruneConfigLike {
   minChars: number;
   maxPrunedChars: number;
   maxPerTurn: number;
+  /** Stop once this many characters have been freed in the epoch batch. */
+  targetChars?: number | undefined;
 }
 
 export interface ContentBlockLike {
@@ -179,9 +181,11 @@ export function planPruning(input: PlanPruningInput): PruneEdit[] {
   const protectedCount = Math.max(0, Math.min(config.keepRecentToolResults, allResults.length));
   const protectedStart = allResults.length - protectedCount;
   const edits: PruneEdit[] = [];
+  let freedChars = 0;
 
   for (const [i, candidate] of allResults.entries()) {
     if (edits.length >= config.maxPerTurn) break;
+    if (config.targetChars !== undefined && freedChars >= config.targetChars) break;
     if (i >= protectedStart) break; // keep the newest N results
     if (edited.has(candidate.targetId)) continue;
     if (candidate.text.startsWith(PRUNED_MARKER)) continue;
@@ -206,6 +210,7 @@ export function planPruning(input: PlanPruningInput): PruneEdit[] {
       charsBefore: candidate.text.length,
       charsAfter: placeholder.length,
     });
+    freedChars += Math.max(0, candidate.text.length - placeholder.length);
   }
 
   return edits;

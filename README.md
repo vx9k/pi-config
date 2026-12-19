@@ -19,6 +19,7 @@ settings.
 │   ├── devtools.json          git/gh/checks/diagnostics/review tuning
 │   ├── web.json               OpenRouter web tools tuning
 │   ├── mcp.json               curated MCP server config (empty/disabled by default)
+│   ├── mcp-client.json        optional MCP client tuning (policy, cache, OAuth, spill)
 │   ├── bin/pi-sandbox         whole-process sandbox launcher (Linux bwrap; WSL on Windows)
 │   ├── bin/pi-mcp-sandbox     bubblewrap sandbox wrapper for stdio MCP servers
 │   ├── bin/pi-extensions-ci   cross-platform validator (node, works on Windows too)
@@ -29,7 +30,8 @@ settings.
 │       ├── pretty/            TUI polish + live code side panel
 │       ├── sandbox/           permission guard + platform process sandbox (bwrap/seatbelt/policy/WSL)
 │       ├── platform/          OS detection + clipboard/open/reveal/drives/WSL actions
-│       ├── lsp/               sandboxed multi-language LSP tool
+│       ├── lsp/               sandboxed multi-language LSP tool (pull+push diagnostics)
+│       ├── mcp/               dual-mode MCP client (2026-07-28 + 2025-11-25 fallback)
 │       ├── devtools/          git, checks, diagnostics, review/diff tools
 │       ├── web/               OpenRouter web_search + web_fetch tools
 │       └── settings-menu/     immersive categorized /config TUI menu
@@ -41,11 +43,13 @@ settings.
 | Extension | What it does |
 |---|---|
 | **guard.ts** | Blocks direct network tools in `bash` (`curl`, `wget`, `nc`, …) so web access goes through the `web_search`/`web_fetch` tools. Also intercepts `!` commands. |
-| **context-manager** | Persistent project/global memory injected as a `<memory>` prompt section; prunes stale bulky tool results via `context_edit` placeholders; `/context` stats. |
+| **context-manager** | Persistent project/global memory injected as a `<memory>` prompt section; model-aware `autoCompact` escalation (epoch masking → summarization); `/stats` and `/context`. |
+| **tdd** | Harness-enforced 4:1 TDD: four isolated red test authors, SHA-256 test lock, anti-cheat diff gate, retry cap, strict finish pipeline. |
 | **pretty** | Animated editor border/shimmer, terminal title spinner, full-height draggable split sidebar in fullscreen mode that streams `write`/`edit` code live, activity tracker, and compact main-chat rows for write/edit plus checks/diagnostics/review summaries. |
 | **sandbox** | Deny-by-default permissions (folder trust + per-path prompts) and a platform-selected process sandbox: bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows. Path-guards `read`/`write`/`edit`/`ls`/`grep`/`find`. |
 | **platform** | OS detection plus platform-exclusive actions: clipboard, open/reveal, drive listing, WSL distribution listing (Windows), `pbpaste`/`open` (macOS), `wl-copy`/`xdg-open` (Linux). |
-| **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Zig, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for diagnostics, hover, definition, references, symbols, rename, code actions, format and completion. |
+| **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Zig, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for compact diagnostics (pull+push, deduped/ranked), hover, definition, references, symbols, call hierarchy, rename (dry-run/apply), code actions, format, completion, inlay hints, signature help and logs. Edits surface newly introduced errors in the tool result; idle/crashed servers are reaped/restarted. |
+| **mcp** | Dual-mode MCP client that replaces `builtin:mcp`: stateless `2026-07-28` (`server/discover`, per-request `_meta`, `Mcp-Method`/`Mcp-Name`, MRTR, `subscriptions/listen`, cache hints, structured output, tasks) with an isolated `2025-11-25` fallback. Sandboxed stdio, allowlisted env, `server:tool` policy gate, OAuth 2.1 with keychain storage, deterministic tool schemas and spill-to-disk output. `/mcp status\|connect\|disconnect\|refresh\|tools\|resources\|prompts\|logs\|auth`. |
 | **devtools** | Sandbox-aware `git` and `gh` tools (structured common actions plus full-CLI `run`/`help`/`version` passthrough), a `checks` runner (auto-detected root/monorepo tests/typecheck/lint/build with streaming and optional concurrency), a `diagnostics` aggregator (LSP + JSON/SARIF/text parsing with custom patterns), and a `review` diff/risk/test helper (untracked files, no-commit repos, `base: "auto"`). |
 | **settings-menu** | Immersive `/config` (alias `/preferences`) TUI menu: category hub, submenus with search, clickable options in fullscreen, per-option explanations, immediate safe persistence to `agent/*.json`. (`/settings` remains built-in.) |
 | **web** | OpenRouter-only `web_search` and `web_fetch` tools built on `openrouter:web_search` (+ `openrouter:datetime`) and `openrouter:web_fetch` server tools: engine/mode choice, context and result caps, domain filters, freshness, citations, page extraction, grounded answers, and `/web status\|search\|fetch`. No gateway or local fetch; borrows pi's OpenRouter credential per request. |
@@ -69,7 +73,8 @@ is the matching research workflow skill.
 | `/sandbox [status\|reload]` | Show/reload the sandbox policy: backend, shell, trust, grant count |
 | `/permissions [list\|allow\|revoke\|remember\|trust\|reset]` | Manage path grants and folder trust |
 | `/platform` | Show detected OS, shells, sandbox backend, and desktop integrations |
-| `/lsp [status\|reload\|restart [server]]` | Show/manage sandboxed LSP servers |
+| `/lsp [status\|reload\|restart [server]\|diagnostics [path]\|logs [server]]` | Show/manage sandboxed LSP servers |
+| `/mcp [status\|connect\|disconnect\|refresh\|tools\|resources\|apps\|prompts\|logs\|selftest\|auth]` | Inspect/manage MCP servers, save/open MCP Apps, run a live report, OAuth sign-in and logs |
 | `/devtools` | Show git/checks/diagnostics/review config |
 | `/config` or `/preferences` | Open the immersive clickable settings menu |
 | `/web [status\|search <query>\|fetch <url>\|on\|off\|reload]` | Show or exercise the OpenRouter web tools |
@@ -203,47 +208,63 @@ applied via `withFileMutationQueue`; server-initiated edits are rejected.
 
 ## MCP
 
-Pi's built-in MCP support reads `agent/mcp.json` (`/mcp`, `pi mcp add/list`).
-`agent/mcp.json` includes a curated, **disabled** GitHub remote MCP entry;
-enable it in `/mcp` and complete OAuth sign-in to use it. OAuth tokens are
-stored in ignored `agent/mcp-auth.json`; logs in ignored `agent/mcp.log*`.
+`agent/extensions/mcp` replaces pi's built-in MCP support (the built-in is
+disabled in `settings.json` with `extensions: ["-builtin:mcp"]`). It reads
+`agent/mcp.json` plus a trusted project `.pi/mcp.json`, negotiates the stateless
+`2026-07-28` revision with `server/discover`, and falls back to an isolated
+`2025-11-25` adapter only when a server does not implement it. `/mcp` shows the
+negotiated mode, capabilities and cache stats.
 
-Local stdio MCP servers are third-party code and would otherwise run on the
-host with full user permissions. Wrap them with `agent/bin/pi-mcp-sandbox`:
+`agent/mcp.json` includes a curated, **disabled** GitHub remote MCP entry;
+enable it with `/mcp connect github` (or edit the entry) and complete OAuth
+sign-in with `/mcp auth github`. Tokens are stored in the OS keychain; a 0600
+encrypted file is used only with `oauth.allowFileStore: true` and lives in
+ignored `agent/mcp/`.
+
+Local stdio servers are third-party code. The extension spawns them inside the
+shared process sandbox automatically (private `$HOME`/tmp, cleared env, network
+off, workspace rw); no wrapper is needed:
 
 ```json
 {
   "mcpServers": {
     "git": {
-      "command": "pi-mcp-sandbox",
-      "args": ["--workspace", ".", "--", "uvx", "mcp-server-git", "--repository", "."],
-      "enabled": false
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "."],
+      "network": false,
+      "sandbox": true
     }
   }
 }
 ```
 
-`pi-mcp-sandbox` itself is a POSIX/bubblewrap wrapper (Linux, and macOS with
-`bwrap` installed); on Windows, prefer remote HTTP MCP servers or run the
-server inside WSL with `windows.backend: "wsl"` for the built-in tools.
+Set `sandbox: false` only for a server that cannot run sandboxed, `network:
+true` for servers that need outbound access, and add `env` entries explicitly
+(host variables are not inherited except the `envAllowlist`). `server:tool`
+`allow`/`ask`/`deny` globs live in `policy` in `agent/mcp-client.json`.
+Oversized results spill to 0600 files under ignored `agent/mcp/spill/`.
 
-`pi-mcp-sandbox` options: `--network` (default isolated), `--workspace DIR`,
-`--ro PATH`, `--rw PATH`, `--env NAME` (repeatable); equivalent env vars are
-`MCP_SANDBOX_NETWORK`, `MCP_SANDBOX_WORKSPACE`, `MCP_SANDBOX_RO`,
-`MCP_SANDBOX_RW`, `MCP_SANDBOX_ENV`. It mounts a minimal read-only root, private
-`$HOME`/tmp, clears the environment (only explicitly named vars forward), drops
-capabilities, sets `--disable-userns`, masks pi secrets if reachable, and refuses
-`/` or `$HOME` as workspace. Prefer remote HTTP MCP servers with OAuth for
-credential-bearing services (e.g. GitHub), and keep `exposure: "deferred"` or
-`codemode` so large tool sets do not bloat every prompt.
+`agent/bin/pi-mcp-sandbox` remains available for manually launched servers:
+`--network` (default isolated), `--workspace DIR`, `--ro PATH`, `--rw PATH`,
+`--env NAME` (repeatable); equivalent env vars are `MCP_SANDBOX_NETWORK`,
+`MCP_SANDBOX_WORKSPACE`, `MCP_SANDBOX_RO`, `MCP_SANDBOX_RW`, `MCP_SANDBOX_ENV`.
+It mounts a minimal read-only root, private `$HOME`/tmp, clears the environment,
+drops capabilities and masks pi secrets. See `agent/extensions/mcp/README.md`
+for the protocol, security defaults, configuration and limitations (including
+that shell `pi mcp …` still uses the built-in implementation).
 
 ## Config
 
 - `agent/settings.json` — model levels, TUI settings, resource list (npm, git,
   or local paths; relative local paths resolve from this file).
+- `agent/mcp-client.json` — optional MCP client tuning: auto-connect, idle TTL,
+  MRTR/page caps, cache/subscriptions, spill thresholds, env allowlist,
+  `server:tool` policy, MCP Apps mode (`save` by default; `open` runs apps in
+  the browser), and OAuth store/CIMD settings.
 - `agent/web.json` — OpenRouter web tools: model override, search/fetch
   engines and limits, domain filters, datetime, spend/timeout caps.
-- `agent/context-manager.json` — memory caps and stale-result pruning threshold
+- `agent/context-manager.json` — `autoCompact` mode (off/auto/aggressive/conservative) and memory caps; legacy prune/mask keys are read with a migration warning
+- `agent/tdd.json` — optional TDD policy: retry cap, red model, explicit test/typecheck/lint/format commands.
   (`atPercent`, recent results kept, max chars, max edits per turn).
 - `agent/pretty.json` — shimmer/titlebar/footer/working-row toggles and the
   side panel (`enabled`, `width`, `minTerminalWidth`, `compactWriteEdit`).
