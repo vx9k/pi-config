@@ -1,10 +1,11 @@
-// openrouter-route.ts — tiny cross-extension bridge for routing telemetry.
+// openrouter-route.ts — cross-extension bridge for routing telemetry.
 //
 // The openrouter extension captures what OpenRouter's router did on the last
 // request (`openrouter_metadata`, X-Generation-Id, cache status); pretty wants
-// to render it. Extensions are separate module graphs, so state lives on
-// `globalThis` under a registered symbol and is shared no matter how many times
-// a module instance is loaded (reload, separate bundling, ...).
+// to render it. State lives in the shared globalThis bridge so independently
+// loaded extension graphs agree.
+
+import { createGlobalBridge } from "./bridge.ts";
 
 export interface RouteSnapshot {
   /** Model slug the client asked for (may be a `~latest` alias). */
@@ -31,23 +32,6 @@ export interface RouteSnapshot {
   updatedAt: number;
 }
 
-interface RouteBridge {
-  snapshot: RouteSnapshot | undefined;
-  listeners: Set<(route: RouteSnapshot | undefined) => void>;
-}
-
-const BRIDGE_KEY = Symbol.for("pi.openrouter.route.v1");
-
-function bridge(): RouteBridge {
-  const holder = globalThis as unknown as Record<symbol, RouteBridge | undefined>;
-  let current = holder[BRIDGE_KEY];
-  if (!current) {
-    current = { snapshot: undefined, listeners: new Set() };
-    holder[BRIDGE_KEY] = current;
-  }
-  return current;
-}
-
 export function emptyRoute(): RouteSnapshot {
   return {
     requested: "",
@@ -64,9 +48,7 @@ export function emptyRoute(): RouteSnapshot {
   };
 }
 
-function sameRoute(a: RouteSnapshot | undefined, b: RouteSnapshot | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
+function sameRoute(a: RouteSnapshot, b: RouteSnapshot): boolean {
   return (
     a.requested === b.requested &&
     a.strategy === b.strategy &&
@@ -81,53 +63,37 @@ function sameRoute(a: RouteSnapshot | undefined, b: RouteSnapshot | undefined): 
   );
 }
 
+const routeBridge = createGlobalBridge<RouteSnapshot>(Symbol.for("pi.openrouter.route.v1"), {
+  equals: sameRoute,
+});
+
 /**
  * Merge a partial update into the shared snapshot and notify listeners when
  * something actually changed. Returns true when listeners were notified.
  */
 export function publishRoute(patch: Partial<RouteSnapshot>): boolean {
-  const store = bridge();
+  const current = routeBridge.get();
   const next: RouteSnapshot = {
     ...emptyRoute(),
-    ...store.snapshot,
+    ...current,
     ...patch,
     updatedAt: Date.now(),
   };
-  if (sameRoute(store.snapshot, next)) return false;
-  store.snapshot = next;
-  for (const listener of store.listeners) {
-    try {
-      listener(next);
-    } catch {
-      // A broken listener must not break request shaping.
-    }
-  }
-  return true;
+  return routeBridge.publish(next);
 }
 
 export function getRoute(): RouteSnapshot | undefined {
-  return bridge().snapshot;
+  return routeBridge.get();
 }
 
 /** Clear the snapshot (new session) and notify listeners. */
 export function clearRoute(): void {
-  const store = bridge();
-  if (!store.snapshot) return;
-  store.snapshot = undefined;
-  for (const listener of store.listeners) {
-    try {
-      listener(undefined);
-    } catch {
-      // ignore
-    }
-  }
+  routeBridge.clear();
 }
 
 /** Subscribe to route changes; returns the unsubscribe function. */
 export function onRouteChange(
   listener: (route: RouteSnapshot | undefined) => void,
 ): () => void {
-  const store = bridge();
-  store.listeners.add(listener);
-  return () => store.listeners.delete(listener);
+  return routeBridge.subscribe(listener);
 }
