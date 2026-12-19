@@ -69,7 +69,9 @@ import {
   type PrettyConfig,
 } from "./config.ts";
 import {
+  formatCompactionLabel,
   formatContextLabel,
+  formatTddLabel,
   formatCost,
   formatCwd,
   formatLockedInStatus,
@@ -81,6 +83,8 @@ import {
 } from "./format.ts";
 import { displayPhase, phaseColor, phaseLabel, type DisplayPhase } from "./phases.ts";
 import { getRoute, onRouteChange } from "../shared/openrouter-route.ts";
+import { getCompactionStatus } from "../shared/compaction-status.ts";
+import { getTddStatus } from "../shared/tdd-status.ts";
 import {
   displayPath,
   formatElapsed,
@@ -759,7 +763,7 @@ export default function (pi: ExtensionAPI) {
 
   const installSplit = (tui: TUI, ctx: ExtensionContext) => {
     if (!isViewportTUI(tui)) return;
-    const rawRoot = (tui as unknown as { layoutRoot?: Component }).layoutRoot;
+    const rawRoot = Reflect.get(tui, "layoutRoot") as Component | undefined;
     if (!rawRoot) return;
     if (splitInstalled && splitTui === tui && splitWrapper === rawRoot) return;
     teardownSplit();
@@ -964,7 +968,13 @@ export default function (pi: ExtensionAPI) {
           percent !== null && percent >= 85 ? "error" : percent !== null && percent >= 70 ? "warning" : "muted";
         const where = `${formatCwd(ctx.cwd)}${branch ? ` (${branch})` : ""}`;
         const cost = formatCost(getSessionCost(ctx));
-        const right = ` ${thm.fg("muted", cost)}${thm.fg("dim", " · ")}${thm.fg(ctxColor, formatContextLabel(usage))}${thm.fg("dim", " · ")}${thm.fg("muted", where)} `;
+        const compaction = formatCompactionLabel(getCompactionStatus());
+        const compactionSuffix = compaction
+          ? `${thm.fg("dim", " · ")}${thm.fg("muted", compaction)}`
+          : "";
+        const tdd = formatTddLabel(getTddStatus());
+        const tddSuffix = tdd ? `${thm.fg("dim", " · ")}${thm.fg("accent", tdd)}` : "";
+        const right = ` ${thm.fg("muted", cost)}${thm.fg("dim", " · ")}${thm.fg(ctxColor, formatContextLabel(usage))}${compactionSuffix}${tddSuffix}${thm.fg("dim", " · ")}${thm.fg("muted", where)} `;
 
         return selectedRule(width, left, right, edge, (_startCol, gap) => edge("─".repeat(Math.max(0, gap))));
       }
@@ -1178,13 +1188,11 @@ export default function (pi: ExtensionAPI) {
       }
       return;
     }
-    const block = (ame.partial as unknown as { content?: Record<string, unknown>[] } | undefined)?.content?.[
-      ame.contentIndex
-    ];
-    if (block?.["type"] !== "toolCall") return;
+    const block = ame.partial.content[ame.contentIndex];
+    if (block?.type !== "toolCall") return;
 
     const index = ame.contentIndex;
-    const rawId = typeof block["id"] === "string" ? block["id"] : "";
+    const rawId = block.id;
     let id = rawId || streamKeys.get(index);
     if (!id) {
       id = `stream-${index}`;
@@ -1198,9 +1206,9 @@ export default function (pi: ExtensionAPI) {
       streamKeys.set(index, id);
     }
 
-    const name = typeof block["name"] === "string" ? block["name"] : "";
+    const name = block.name;
     if (!name) return;
-    const args = block["arguments"] ?? {};
+    const args = block.arguments;
     const cwd = activeCtx?.cwd ?? process.cwd();
     upsertActivity(id, { name, label: summarizeToolCall(name, args, cwd), status: "streaming" });
     if (name === "write" || name === "edit") {

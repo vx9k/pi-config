@@ -19,8 +19,11 @@ import {
 import {
   access as fsAccess,
   lstat,
+  chmod as fsChmod,
   mkdir as fsMkdir,
   open as fsOpen,
+  rename as fsRename,
+  unlink as fsUnlink,
   readFile as fsReadFile,
   readdir as fsReaddir,
   realpath,
@@ -52,6 +55,7 @@ import {
   type SandboxRuntime,
 } from "../shared/sandbox.ts";
 import { shutdownNetworkProxy } from "../shared/net.ts";
+import { getStrictEditHook, type EditToolIo } from "../shared/edit-hooks.ts";
 import { findBackend, grepBackend, lsBackend, type RunOutcome, type RunRequest } from "../tools/backends.ts";
 import { loadToolsConfig } from "../tools/config.ts";
 import { chooseImplementation, detectBinaries } from "../tools/registry.ts";
@@ -566,27 +570,50 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  const makeEditIo = (): EditToolIo => ({
+    read: async (absolutePath) => {
+      if (!filesGuarded()) return await fsReadFile(absolutePath);
+      return await fsReadFile(await resolveRead(absolutePath));
+    },
+    access: async (absolutePath) => {
+      if (!filesGuarded()) {
+        await fsAccess(absolutePath, fsConstants.R_OK | fsConstants.W_OK);
+        return;
+      }
+      await fsAccess(await resolveRead(absolutePath), fsConstants.R_OK | fsConstants.W_OK);
+    },
+    stat: async (absolutePath) => {
+      const safe = filesGuarded() ? await resolveRead(absolutePath) : absolutePath;
+      const info = await fsStat(safe);
+      return { mode: info.mode & 0o777, size: info.size };
+    },
+    writeAtomic: async (absolutePath, content, mode) => {
+      const safe = filesGuarded() ? await resolveWritePath(absolutePath, requirePolicy()) : absolutePath;
+      const temp = `${safe}.pi-edit-${String(process.pid)}-${Math.random().toString(16).slice(2)}`;
+      try {
+        await fsWriteFile(temp, content, { encoding: "utf8", mode });
+        await fsChmod(temp, mode);
+        await fsRename(temp, safe);
+      } catch (err) {
+        await fsUnlink(temp).catch(() => undefined);
+        throw err;
+      }
+    },
+  });
+
   const makeEditDef = (cwd: string) =>
     createEditToolDefinition(cwd, {
       operations: {
-        readFile: async (absolutePath) => {
-          if (!filesGuarded()) return await fsReadFile(absolutePath);
-          return await fsReadFile(await resolveRead(absolutePath));
-        },
+        readFile: async (absolutePath) => await makeEditIo().read(absolutePath),
         access: async (absolutePath) => {
-          if (!filesGuarded()) {
-            await fsAccess(absolutePath, fsConstants.R_OK);
-            return;
-          }
-          await fsAccess(await resolveRead(absolutePath), fsConstants.R_OK);
+          await makeEditIo().access(absolutePath);
         },
         writeFile: async (absolutePath, content) => {
-          if (!filesGuarded()) {
-            await fsWriteFile(absolutePath, content, "utf8");
-            return;
-          }
-          const safe = await resolveWritePath(absolutePath, requirePolicy());
-          await fsWriteFile(safe, content, "utf8");
+          const mode = await makeEditIo()
+            .stat(absolutePath)
+            .then((info) => info.mode)
+            .catch(() => 0o644);
+          await makeEditIo().writeAtomic(absolutePath, content, mode);
         },
       },
     });
@@ -595,7 +622,21 @@ export default function (pi: ExtensionAPI) {
     ...editDef,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       await ensurePolicyFor(ctx);
-      return makeEditDef(ctx.cwd || initialCwd).execute(toolCallId, params, signal, onUpdate, ctx);
+      const baseCwd = ctx.cwd || initialCwd;
+      const hook = getStrictEditHook();
+      if (hook !== undefined) {
+        const edits = Array.isArray(params.edits) ? params.edits : [];
+        const result = await hook({
+          cwd: baseCwd,
+          path: params.path,
+          edits,
+          signal,
+          toolCallId,
+          io: makeEditIo(),
+        });
+        return result as Awaited<ReturnType<typeof editDef.execute>>;
+      }
+      return makeEditDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
     },
   });
 

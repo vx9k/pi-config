@@ -33,8 +33,12 @@ export function safeTarget(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const trimmed = value.trim();
   if (trimmed === "" || trimmed.length > MAX_TARGET) return undefined;
-  // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
+  // Reject NUL, newlines, and other control characters without a regex literal
+  // containing raw control ranges.
+  for (const character of trimmed) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 31 || code === 127) return undefined;
+  }
   return trimmed;
 }
 

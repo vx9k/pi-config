@@ -877,10 +877,13 @@ export default function (pi: ExtensionAPI) {
       const lspInfo: Record<string, unknown> = {};
 
       if (config.diagnostics.includeLsp && params.useLsp !== false) {
-        const availableTools = (ctx as unknown as { tools?: (string | { name?: string } | null)[] }).tools ?? [];
-        const hasLsp = availableTools.some((t) =>
-          typeof t === "string" ? t === "lsp" : t?.name === "lsp",
-        );
+        const toolsValue: unknown = Reflect.get(ctx, "tools");
+        const availableTools: unknown[] = Array.isArray(toolsValue) ? toolsValue : [];
+        const hasLsp = availableTools.some((tool) => {
+          if (typeof tool === "string") return tool === "lsp";
+          if (tool === null || typeof tool !== "object") return false;
+          return Reflect.get(tool, "name") === "lsp";
+        });
         if (hasLsp || availableTools.length === 0) {
           onUpdate?.({
             content: [{ type: "text" as const, text: "Collecting LSP diagnostics..." }],
