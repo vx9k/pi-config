@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # pi-sandbox — run pi (and all its tools/extensions) inside a hardened bubblewrap sandbox.
+# Linux only: macOS has no whole-process wrapper (the per-tool Seatbelt sandbox in
+# agent/extensions/sandbox still applies), and Windows delegates into WSL.
 #
 # Security model (see pi's docs/containerization.md + docs/security.md):
 #   • Minimal read-only root: /etc, /usr, /bin, /lib*, /sbin and optional
@@ -38,9 +40,11 @@ usage() {
   cat <<'EOF'
 Usage: pi-sandbox [pi arguments...]
 
-Runs all of pi inside a hardened bubblewrap sandbox. The current directory is
-mounted read-write; the rest of $HOME is hidden by a private tmpfs except for
-~/.pi (config/sessions/memory). Minimal host root is exposed read-only.
+Runs all of pi inside a hardened bubblewrap sandbox (Linux only). The current
+directory is mounted read-write; the rest of $HOME is hidden by a private tmpfs
+except for ~/.pi (config/sessions/memory). Minimal host root is exposed
+read-only. On macOS there is no whole-process wrapper; the per-tool Seatbelt
+sandbox still applies to pi's tools.
 
 Environment:
   PI_SANDBOX_WORKSPACE  Override workspace dir (default: current directory)
@@ -53,6 +57,13 @@ EOF
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   usage
   exit 0
+fi
+
+if [[ "$(uname -s)" != "Linux" ]]; then
+  echo "pi-sandbox: the whole-process wrapper is Linux/bubblewrap only." >&2
+  echo "On macOS, pi still uses the per-tool Seatbelt sandbox (agent/extensions/sandbox);" >&2
+  echo "there is no whole-process wrapper. Use a VM/container for process-wide isolation." >&2
+  exit 2
 fi
 
 find_bwrap() {

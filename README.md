@@ -19,7 +19,7 @@ settings.
 │   ├── devtools.json          git/checks/diagnostics/review tuning
 │   ├── web.json               OpenRouter web tools tuning
 │   ├── mcp.json               curated MCP server config (empty/disabled by default)
-│   ├── bin/pi-sandbox         whole-process sandbox launcher (bash: bwrap/seatbelt, mjs: WSL)
+│   ├── bin/pi-sandbox         whole-process sandbox launcher (Linux bwrap; WSL on Windows)
 │   ├── bin/pi-mcp-sandbox     bubblewrap sandbox wrapper for stdio MCP servers
 │   ├── bin/pi-extensions-ci   cross-platform validator (node, works on Windows too)
 │   └── extensions/
@@ -98,7 +98,7 @@ nothing is hardcoded to one OS.
 | Clipboard | `wl-copy`/`xclip`/`xsel` | `pbcopy`/`pbpaste` | `clip.exe`/`Get-Clipboard` |
 | Open/reveal | `xdg-open` | `open` / `open -R` | `explorer.exe` / `rundll32` |
 | Drives | `df -kP` | `df -kP` | `Get-PSDrive` |
-| Whole-process sandbox | `pi-sandbox` (bwrap) | `pi-sandbox` (seatbelt) | `pi-sandbox.cmd` (WSL delegation) |
+| Whole-process sandbox | `pi-sandbox` (bwrap) | — (per-tool Seatbelt only) | `pi-sandbox.cmd` (WSL delegation) |
 | CI | `pi-extensions-ci` | `pi-extensions-ci` | `pi-extensions-ci.cmd` |
 
 Windows notes:
@@ -116,16 +116,18 @@ Windows notes:
 - File tools (`read`/`write`/`edit`) keep full deny-by-default enforcement
   everywhere, including Windows path-shape hardening.
 - `pi-extensions-ci.cmd` and `pi-sandbox.cmd` are the Windows entry points;
-  the `.mjs` implementations are shared with Linux and macOS.
+  the `.mjs` implementations are shared across platforms (on macOS,
+  `pi-sandbox` explains that the whole-process wrapper is Linux/WSL only).
 
 ## Sandbox
 
 `pi-sandbox` runs the whole pi process inside a [bubblewrap](https://github.com/containers/bubblewrap)
-filesystem sandbox on Linux (Seatbelt on macOS, WSL delegation on Windows), so
-tools and commands cannot write outside the current workspace (except pi's own
-config dir). The details below describe the Linux backend; see
-`agent/extensions/sandbox/README.md` for the permission model and the macOS and
-Windows backends.
+filesystem sandbox on Linux, and inside WSL on Windows. **macOS has no
+whole-process wrapper**: the per-tool Seatbelt sandbox from
+`agent/extensions/sandbox` still applies to bash, file tools, git, checks, and
+LSP, but pi itself is not process-isolated. Use a VM/container if you need
+process-wide isolation on macOS. The details below describe the Linux backend;
+see `agent/extensions/sandbox/README.md` for the per-tool backends.
 
 ```bash
 cd ~/some-project    # or any project

@@ -41,15 +41,19 @@ the user.
 
 ## Defences, by layer
 
-Two independent layers; neither is meant to be relied on alone.
+Two independent layers on Linux and WSL; macOS has only the per-tool layer.
+Neither layer is meant to be relied on alone.
 
-1. **Whole-process sandbox: `agent/bin/pi-sandbox` (optional, bubblewrap).**
+1. **Whole-process sandbox: `agent/bin/pi-sandbox` (optional, Linux/bubblewrap;
+   Windows via WSL).**
    Runs all of pi with `--clearenv` plus an explicit env allowlist,
    `--unshare-all --share-net`, `--cap-drop ALL`, `--die-with-parent`,
    `--new-session`, a read-only minimal root (`/etc`, `/usr`, `/bin`, … not `/`),
    private tmpfs `$HOME`/`/tmp`, and only the workspace and `~/.pi` writable.
    It refuses a workspace or any read-write mount that resolves to `/` or
-   `$HOME`. The network is shared because pi needs its model providers.
+   `$HOME`. The network is shared because pi needs its model providers. macOS
+   has **no** whole-process wrapper; only the per-tool Seatbelt sandbox below
+   applies there.
 
 2. **Per-tool sandbox: `agent/extensions/sandbox` (always on in this config).**
    - **Permissions are deny-by-default.** `files.extraReadable` and
@@ -165,6 +169,9 @@ Read these before relying on the setup:
   or Perplexity) according to the account's ZDR/in-region settings. Do not
   search for secrets or internal URLs. The extension's URL and
   credential-pattern checks are heuristics, not a security boundary.
+- **The outer layer is Linux-only** (or WSL on Windows). On macOS, pi itself
+  runs unsandboxed and relies on the per-tool Seatbelt sandbox, which does not
+  isolate in-process extension code.
 - **The outer layer shares the host network** (`pi-sandbox --share-net`), so
   pi and extensions can reach anything the host can; only tool subprocesses go
   through the allowlist proxy.

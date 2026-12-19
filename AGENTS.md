@@ -118,13 +118,13 @@ Layout:
   `.cmd` shims through `cmd.exe`, and uses junctions for the scratch root on
   Windows. `pi-extensions-ci` and `pi-extensions-ci.cmd` are thin shims. See
   "Validation workflow".
-- `agent/bin/pi-sandbox` — whole-process sandbox wrapper: bubblewrap on Linux,
-  Seatbelt on macOS. `pi-sandbox.mjs`/`pi-sandbox.cmd` are the cross-platform
-  entry points; on Windows they delegate into WSL when
-  `PI_SANDBOX_WSL_DISTRO` and `PI_SANDBOX_SCRIPT` are set. Root is read-only,
-  `$HOME` is private, workspace + `~/.pi` are rw. Keep its bind paths in sync if
-  settings/package locations change. Test with RPC and a pty smoke test
-  (`pi-sandbox --mode rpc ...`).
+- `agent/bin/pi-sandbox` — whole-process sandbox wrapper for Linux/bubblewrap.
+  `pi-sandbox.mjs`/`pi-sandbox.cmd` are the cross-platform entry points; on
+  Windows they delegate into WSL (which runs the same Linux wrapper), and on
+  macOS the launcher explains that only the per-tool Seatbelt sandbox is
+  available. Root is read-only, `$HOME` is private, workspace + `~/.pi` are rw.
+  Keep its bind paths in sync if settings/package locations change. Test on
+  Linux with RPC and a pty smoke test (`pi-sandbox --mode rpc ...`).
 - `agent/extensions/README.md` — extension layout conventions.
 - `agent/skills/web-research/` — research workflow skill for the `web` tools.
 
@@ -322,10 +322,12 @@ into docs or tests.
   runtime with `setActiveSandboxRuntime`; other extensions receive it from
   `createSandboxRuntime`/`prepareSandboxLaunch`, so a session-only trust applies
   to git/checks/LSP as well.
-- Two layers: `pi-sandbox` wraps the whole pi process (filesystem isolation,
-  network shared for model providers); the `sandbox` extension isolates each
-  bash call (no network by default, cleared env, masked secrets) and
-  path-guards file tools. Don't rely on only one layer.
+- Two layers on Linux (and inside WSL): `pi-sandbox` wraps the whole pi process
+  (filesystem isolation, network shared for model providers); on every platform
+  the `sandbox` extension isolates each bash call (no network by default,
+  cleared env, masked secrets) and path-guards file tools. macOS has no
+  whole-process wrapper, so the per-tool sandbox is the only OS-level layer
+  there. Don't rely on only one layer.
 - `pi-sandbox` relies on unprivileged user namespaces and `bwrap`; it keeps
   network shared because pi needs provider APIs. It uses `--clearenv` plus an
   explicit env allowlist (never inherit host secrets), `--unshare-all

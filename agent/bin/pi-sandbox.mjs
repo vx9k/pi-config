@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// pi-sandbox — cross-platform whole-process sandbox launcher.
+// pi-sandbox — cross-platform sandbox launcher (whole-process on Linux/WSL).
 //
 // Linux:   execs the hardened bubblewrap wrapper (`pi-sandbox`).
-// macOS:   execs the same wrapper, which uses sandbox-exec (Seatbelt).
-// Windows: native Windows has no bubblewrap/Seatbelt equivalent for the whole
-//          process, so this launcher delegates into WSL — a real Linux VM
-//          boundary — when configured:
+// macOS:   no whole-process wrapper; the per-tool Seatbelt sandbox in
+//          agent/extensions/sandbox still applies, but this launcher exits
+//          with guidance instead of trying to run bubblewrap.
+// Windows: native Windows has no bubblewrap equivalent for the whole process,
+//          so this launcher delegates into WSL — a real Linux VM boundary —
+//          when configured:
 //
 //            set PI_SANDBOX_WSL_DISTRO=Ubuntu
 //            set PI_SANDBOX_SCRIPT=/home/you/.pi/agent/bin/pi-sandbox
@@ -28,9 +30,10 @@ if (args.includes("-h") || args.includes("--help")) {
       "",
       "  pi-sandbox [pi arguments]",
       "",
-      "Linux/macOS: bubblewrap / Seatbelt (see agent/bin/pi-sandbox).",
-      "Windows:     delegates into WSL when PI_SANDBOX_WSL_DISTRO and",
-      "             PI_SANDBOX_SCRIPT are set; otherwise prints guidance.",
+      "Linux:   bubblewrap (see agent/bin/pi-sandbox).",
+      "macOS:   no whole-process wrapper; the per-tool Seatbelt sandbox still applies.",
+      "Windows: delegates into WSL when PI_SANDBOX_WSL_DISTRO and",
+      "         PI_SANDBOX_SCRIPT are set; otherwise prints guidance.",
       "",
     ].join("\n"),
   );
@@ -40,6 +43,21 @@ if (args.includes("-h") || args.includes("--help")) {
 function exitWith(code, message) {
   if (message !== undefined) process.stderr.write(`${message}\n`);
   process.exit(code);
+}
+
+if (process.platform === "darwin") {
+  exitWith(
+    2,
+    [
+      "pi-sandbox: the whole-process wrapper requires Linux (bubblewrap).",
+      "",
+      "On macOS, pi still runs inside the per-tool Seatbelt sandbox from",
+      "agent/extensions/sandbox (bash, git, checks, LSP, ...), but there is no",
+      "whole-process wrapper. Run `pi` normally, or use a VM/container if you",
+      "need process-wide isolation.",
+      "",
+    ].join("\n"),
+  );
 }
 
 if (!isWindows) {

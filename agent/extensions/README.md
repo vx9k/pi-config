@@ -59,7 +59,7 @@ agent/extensions/
   settings-menu/        # immersive categorized /config TUI menu (pi-tui SettingsList)
 
 agent/bin/
-  pi-sandbox            # POSIX wrapper (bubblewrap on Linux, Seatbelt on macOS)
+  pi-sandbox            # POSIX wrapper (Linux bubblewrap; macOS uses per-tool Seatbelt)
   pi-sandbox.mjs        # cross-platform launcher (Windows: WSL delegation)
   pi-sandbox.cmd        # Windows shim for pi-sandbox.mjs
   pi-mcp-sandbox        # bubblewrap wrapper for stdio MCP servers (POSIX)
