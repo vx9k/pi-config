@@ -23,6 +23,8 @@ export const PROVIDER_APIS = new Set(["openai-completions", "openai-responses", 
 export const PLUGIN_APIS = new Set(["openai-completions", "openai-responses"]);
 /** APIs that accept a body-level `session_id` (others use the header). */
 export const BODY_SESSION_APIS = new Set(["openai-completions", "openai-responses"]);
+/** APIs where a top-level cache_control auto-breakpoint is supported. */
+export const CACHE_CONTROL_APIS = new Set(["anthropic-messages", "openai-completions", "openai-responses"]);
 /** APIs that accept the `models` fallback array. */
 export const FALLBACK_APIS = PROVIDER_APIS;
 
@@ -154,7 +156,11 @@ export function buildBodyPatch(input: BodyPatchInput): Record<string, unknown> {
   const stickyId = normalizeSessionId(sessionId);
   if (config.sessionId && stickyId && BODY_SESSION_APIS.has(api)) {
     patch["session_id"] = stickyId;
+  } else if (!config.sessionId && config.promptCaching.promptCacheKey && stickyId && BODY_SESSION_APIS.has(api)) {
+    patch["prompt_cache_key"] = stickyId;
   }
+  const cachePatch = buildPromptCachePatch(config, model, api);
+  if (cachePatch) Object.assign(patch, cachePatch);
   return patch;
 }
 
@@ -178,6 +184,50 @@ export function buildHeaders(config: OpenRouterConfig, sessionId: string | null)
   const stickyId = normalizeSessionId(sessionId);
   if (config.sessionId && stickyId) headers["x-session-id"] = stickyId;
   return headers;
+}
+
+export type PromptCacheProvider = "anthropic" | "openai" | "implicit";
+
+/** Classify a model by its OpenRouter slug; unknown routes use implicit caching. */
+export function detectCacheProvider(model: ModelRef): PromptCacheProvider {
+  const id = model.id.toLowerCase();
+  if (id.startsWith("anthropic/") || id.includes("claude")) return "anthropic";
+  if (id.startsWith("openai/") || id.includes("chatgpt")) return "openai";
+  return "implicit";
+}
+
+/**
+ * Build the provider-aware explicit-cache body fields. Anthropic uses the
+ * documented top-level auto-breakpoint (one breakpoint, well under the
+ * four-breakpoint ceiling); OpenAI explicit caching is opt-in because most
+ * OpenAI routes cache automatically. Implicit providers get no fields.
+ */
+export function buildPromptCachePatch(
+  config: OpenRouterConfig,
+  model: ModelRef,
+  api: string,
+): Record<string, unknown> | undefined {
+  const cache = config.promptCaching;
+  if (!cache.enabled || cache.cacheWrites === "off") return undefined;
+  if (!CACHE_CONTROL_APIS.has(normalizeApi(api))) return undefined;
+  if (cache.ephemeralModels.some((pattern) => modelMatches(pattern, model.id, model.provider))) {
+    return undefined;
+  }
+  const provider = detectCacheProvider(model);
+  if (provider === "anthropic" && cache.anthropic) {
+    return {
+      cache_control: {
+        type: "ephemeral",
+        ...(cache.ttl === "1h" ? { ttl: "1h" } : {}),
+      },
+    };
+  }
+  if (provider === "openai" && cache.openaiExplicit) {
+    // OpenAI's explicit mode translates the top-level breakpoint; its TTL is
+    // provider-specific and is intentionally left to OpenRouter.
+    return { cache_control: { type: "ephemeral" } };
+  }
+  return undefined;
 }
 
 /** Append OpenRouter server tools to a `tools` array without duplicating. */

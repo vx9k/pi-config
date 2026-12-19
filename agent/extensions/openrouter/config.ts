@@ -64,6 +64,23 @@ export interface ResponseCacheConfig {
   ttlSeconds: number;
 }
 
+export interface PromptCachingConfig {
+  /** Master switch for explicit prompt-cache shaping. */
+  enabled: boolean;
+  /** Anthropic-compatible cache TTL; 1h is opt-in for long sessions. */
+  ttl: "5m" | "1h";
+  /** Inject the documented top-level cache_control auto-breakpoint for Anthropic models. */
+  anthropic: boolean;
+  /** Opt into explicit top-level caching for OpenAI models (automatic caching is the default). */
+  openaiExplicit: boolean;
+  /** Suppress explicit cache writes (provider automatic caching is unaffected). */
+  cacheWrites: "auto" | "off";
+  /** Model globs treated as one-shot: never attach cache breakpoints. */
+  ephemeralModels: string[];
+  /** Send a stable prompt_cache_key when session_id is disabled. */
+  promptCacheKey: boolean;
+}
+
 export interface OpenRouterConfig {
   enabled: boolean;
   app: AppAttributionConfig;
@@ -78,6 +95,7 @@ export interface OpenRouterConfig {
   /** Opt in to `X-OpenRouter-Metadata: enabled` on every request. */
   routerMetadata: boolean;
   responseCache: ResponseCacheConfig;
+  promptCaching: PromptCachingConfig;
 }
 
 export const DEFAULT_CONFIG: OpenRouterConfig = {
@@ -108,6 +126,15 @@ export const DEFAULT_CONFIG: OpenRouterConfig = {
   sessionId: true,
   routerMetadata: true,
   responseCache: { enabled: false, ttlSeconds: 300 },
+  promptCaching: {
+    enabled: true,
+    ttl: "5m",
+    anthropic: true,
+    openaiExplicit: false,
+    cacheWrites: "auto",
+    ephemeralModels: [],
+    promptCacheKey: false,
+  },
 };
 
 export function configPath(agentDir: string): string {
@@ -152,6 +179,7 @@ export function parseConfig(value: unknown): OpenRouterConfig {
   const fallbacks = asRecord(routing["fallbacks"]);
   const plugins = asRecord(raw["plugins"]);
   const cache = asRecord(raw["responseCache"]);
+  const promptCaching = asRecord(raw["promptCaching"]);
 
   const byLevel: Record<string, Record<string, unknown>> = {};
   for (const [level, provider] of Object.entries(asRecord(routing["byThinkingLevel"]))) {
@@ -209,6 +237,18 @@ export function parseConfig(value: unknown): OpenRouterConfig {
     responseCache: {
       enabled: bool(cache["enabled"], DEFAULT_CONFIG.responseCache.enabled),
       ttlSeconds: Math.min(86400, Math.max(1, num(cache["ttlSeconds"], DEFAULT_CONFIG.responseCache.ttlSeconds))),
+    },
+    promptCaching: {
+      enabled: bool(promptCaching["enabled"], DEFAULT_CONFIG.promptCaching.enabled),
+      ttl: promptCaching["ttl"] === "1h" ? "1h" : promptCaching["ttl"] === "5m" ? "5m" : DEFAULT_CONFIG.promptCaching.ttl,
+      anthropic: bool(promptCaching["anthropic"], DEFAULT_CONFIG.promptCaching.anthropic),
+      openaiExplicit: bool(promptCaching["openaiExplicit"], DEFAULT_CONFIG.promptCaching.openaiExplicit),
+      cacheWrites: promptCaching["cacheWrites"] === "off" ? "off" : "auto",
+      ephemeralModels:
+        promptCaching["ephemeralModels"] === undefined
+          ? DEFAULT_CONFIG.promptCaching.ephemeralModels
+          : strArray(promptCaching["ephemeralModels"], DEFAULT_CONFIG.promptCaching.ephemeralModels),
+      promptCacheKey: bool(promptCaching["promptCacheKey"], DEFAULT_CONFIG.promptCaching.promptCacheKey),
     },
   };
 }

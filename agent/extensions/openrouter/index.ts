@@ -117,7 +117,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       config,
       model,
       thinkingLevel: ctx.thinkingLevel ?? null,
-      sessionId: config.sessionId ? ctx.sessionManager.getSessionId() : null,
+      sessionId: ctx.sessionManager.getSessionId(),
       contextPercent: ctx.getContextUsage()?.percent ?? null,
     });
 
@@ -125,7 +125,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       payload["provider"] = { ...asRecord(payload["provider"]), ...asRecord(patch["provider"]) };
       changed = true;
     }
-    for (const key of ["models", "plugins", "service_tier", "session_id"]) {
+    for (const key of ["models", "plugins", "service_tier", "session_id", "prompt_cache_key", "cache_control"]) {
       if (patch[key] !== undefined) {
         payload[key] = patch[key];
         changed = true;
@@ -206,7 +206,20 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       `attribution: ${
         config.app.enabled ? `${config.app.name} ${config.app.referer} (${config.app.visibility})` : "off"
       }`,
-      `sessionId: ${config.sessionId ? "on" : "off"} • routerMetadata: ${
+      `promptCaching: ${
+        config.promptCaching.enabled
+          ? `${config.promptCaching.ttl} · anthropic=${config.promptCaching.anthropic ? "on" : "off"} · openaiExplicit=${
+              config.promptCaching.openaiExplicit ? "on" : "off"
+            } · writes=${config.promptCaching.cacheWrites}${
+              config.promptCaching.ephemeralModels.length > 0
+                ? ` · ephemeral=${config.promptCaching.ephemeralModels.join(",")}`
+                : ""
+            }`
+          : "off"
+      }`,
+      `sessionId: ${config.sessionId ? "on" : "off"} • promptCacheKey: ${
+        config.promptCaching.promptCacheKey ? "on" : "off"
+      } • routerMetadata: ${
         config.routerMetadata ? "on" : "off"
       } • responseCache: ${
         config.responseCache.enabled ? `${config.responseCache.ttlSeconds}s` : "off"
@@ -257,7 +270,8 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
             "Config keys: routing.{provider,models,byThinkingLevel,serviceTier,fallbacks},",
             "plugins.{responseHealing,contextCompression,webSearch,extra}, serverTools,",
             "maxToolCalls, app.{enabled,name,referer,categories,visibility},",
-            "sessionId, routerMetadata, responseCache.{enabled,ttlSeconds}",
+            "sessionId, routerMetadata, responseCache.{enabled,ttlSeconds},",
+            "promptCaching.{enabled,ttl,anthropic,openaiExplicit,cacheWrites,ephemeralModels,promptCacheKey}",
           ].join("\n"),
           "info",
         );

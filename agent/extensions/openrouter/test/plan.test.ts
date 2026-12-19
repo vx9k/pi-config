@@ -160,6 +160,7 @@ test("buildBodyPatch omits plugins and body session_id for the Messages API", ()
   assert.deepEqual(buildBodyPatch({ config: cfg, model: MESSAGES, thinkingLevel: null, sessionId: "s" }), {
     provider: { sort: "latency" },
     service_tier: "priority",
+    cache_control: { type: "ephemeral" },
   });
 });
 
@@ -283,5 +284,81 @@ test("describeRoute summarizes a route decision", () => {
       pipeline: [],
     }),
     "route",
+  );
+});
+
+test("prompt caching attaches provider-aware breakpoints and honors TTL/skip switches", () => {
+  const claude = buildBodyPatch({ config: config(), model: MESSAGES, thinkingLevel: null, sessionId: "s" });
+  assert.deepEqual(claude["cache_control"], { type: "ephemeral" });
+
+  const longTtl = buildBodyPatch({
+    config: config({ promptCaching: { ttl: "1h" } }),
+    model: MESSAGES,
+    thinkingLevel: null,
+    sessionId: "s",
+  });
+  assert.deepEqual(longTtl["cache_control"], { type: "ephemeral", ttl: "1h" });
+
+  const disabled = buildBodyPatch({
+    config: config({ promptCaching: { enabled: false } }),
+    model: MESSAGES,
+    thinkingLevel: null,
+    sessionId: "s",
+  });
+  assert.equal(disabled["cache_control"], undefined);
+
+  const noWrites = buildBodyPatch({
+    config: config({ promptCaching: { cacheWrites: "off" } }),
+    model: MESSAGES,
+    thinkingLevel: null,
+    sessionId: "s",
+  });
+  assert.equal(noWrites["cache_control"], undefined);
+
+  const ephemeral = buildBodyPatch({
+    config: config({ promptCaching: { ephemeralModels: ["anthropic/*"] } }),
+    model: MESSAGES,
+    thinkingLevel: null,
+    sessionId: "s",
+  });
+  assert.equal(ephemeral["cache_control"], undefined);
+
+  const implicit = buildBodyPatch({ config: config(), model: CHAT, thinkingLevel: null, sessionId: "s" });
+  assert.equal(implicit["cache_control"], undefined);
+});
+
+test("OpenAI explicit caching is opt-in and prompt_cache_key is a fallback", () => {
+  const openai: ModelRef = {
+    id: "openai/gpt-5.2",
+    provider: "openrouter",
+    api: "openai-responses",
+  };
+  const automatic = buildBodyPatch({ config: config(), model: openai, thinkingLevel: null, sessionId: "s" });
+  assert.equal(automatic["cache_control"], undefined);
+
+  const explicit = buildBodyPatch({
+    config: config({ promptCaching: { openaiExplicit: true } }),
+    model: openai,
+    thinkingLevel: null,
+    sessionId: "s",
+  });
+  assert.deepEqual(explicit["cache_control"], { type: "ephemeral" });
+
+  const fallback = buildBodyPatch({
+    config: config({ sessionId: false, promptCaching: { promptCacheKey: true } }),
+    model: CHAT,
+    thinkingLevel: null,
+    sessionId: "stable-key",
+  });
+  assert.equal(fallback["prompt_cache_key"], "stable-key");
+  assert.equal(fallback["session_id"], undefined);
+  assert.equal(
+    buildBodyPatch({
+      config: config({ sessionId: false, promptCaching: { promptCacheKey: true } }),
+      model: CHAT,
+      thinkingLevel: null,
+      sessionId: "   ",
+    })["prompt_cache_key"],
+    undefined,
   );
 });

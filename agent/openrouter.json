@@ -36,5 +36,14 @@
   "responseCache": {
     "enabled": false,
     "ttlSeconds": 300
+  },
+  "promptCaching": {
+    "enabled": true,
+    "ttl": "5m",
+    "anthropic": true,
+    "openaiExplicit": false,
+    "cacheWrites": "auto",
+    "ephemeralModels": [],
+    "promptCacheKey": false
   }
 }

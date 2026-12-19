@@ -15,7 +15,7 @@ plus visibility into what the router decided.
 | Hook | Effect |
 |---|---|
 | `before_provider_headers` | `HTTP-Referer`, `X-OpenRouter-Title`, `X-OpenRouter-Categories`, `X-OpenRouter-App-Visibility`, `X-OpenRouter-Metadata: enabled`, `X-OpenRouter-Cache[-TTL]`, `x-session-id` (deletes it when `sessionId` is off) |
-| `before_provider_request` | `provider`, `models`, `plugins`, `service_tier`, `session_id`, server tools in `tools` + `max_tool_calls` |
+| `before_provider_request` | `provider`, `models`, `plugins`, `service_tier`, `session_id`/`prompt_cache_key`, `cache_control`, server tools in `tools` + `max_tool_calls` |
 | `after_provider_response` | captures `x-generation-id`, `x-openrouter-cache-status`, `x-openrouter-cache-age` |
 | `provider_stream_event` | captures `openrouter_metadata` from the final stream chunk |
 
@@ -39,7 +39,16 @@ Every hook is a no-op for models whose `provider` is not `openrouter`.
   "maxToolCalls": null,
   "sessionId": true,
   "routerMetadata": true,
-  "responseCache": { "enabled": false, "ttlSeconds": 300 }
+  "responseCache": { "enabled": false, "ttlSeconds": 300 },
+  "promptCaching": {
+    "enabled": true,
+    "ttl": "5m",
+    "anthropic": true,
+    "openaiExplicit": false,
+    "cacheWrites": "auto",
+    "ephemeralModels": [],
+    "promptCacheKey": false
+  }
 }
 ```
 
@@ -68,6 +77,20 @@ Every hook is a no-op for models whose `provider` is not `openrouter`.
   are cached, cache hits bill zero and strip `openrouter_metadata`.
 - `sessionId` pins sticky provider routing and groups generations in the Logs
   Sessions view (needs the OpenRouter privacy setting that stores sessions).
+  It is clamped to OpenRouter's 256-character limit; blank ids are omitted.
+- `promptCaching` adds a **top-level `cache_control: {"type":"ephemeral"}`**
+  auto-breakpoint for Anthropic models (one breakpoint, below the four-explicit
+  limit), with `ttl: "1h"` opt-in for long sessions. OpenAI routes cache
+  automatically; `openaiExplicit: true` additionally sends the top-level
+  OpenAI breakpoint. `cacheWrites: "off"` suppresses explicit breakpoints, and
+  `ephemeralModels` globs (matched against `model-id` and
+  `provider/model-id`) skip caching for one-shot leaf calls. Implicit providers
+  (Gemini/Grok/other) are never given redundant breakpoints.
+  When `sessionId` is off and `promptCacheKey` is on, a stable
+  `prompt_cache_key` fallback is sent on chat/responses APIs.
+- `promptCaching` mutations preserve the four prefix layers: system prompt,
+  deterministic tool schemas, stable memory/repo anchor, then append-only
+  history. The breakpoint is a provider field, not a message rewrite.
 
 ## Command
 

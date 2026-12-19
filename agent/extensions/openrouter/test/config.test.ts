@@ -65,3 +65,36 @@ test("context compression threshold validates its range", () => {
   assert.equal(parseConfig({ plugins: { contextCompressionAtPercent: 101 } }).plugins.contextCompressionAtPercent, 85);
   assert.equal(parseConfig({ plugins: { contextCompressionAtPercent: "high" } }).plugins.contextCompressionAtPercent, 85);
 });
+
+test("prompt caching validates TTL, skip lists and defaults", () => {
+  const defaults = parseConfig(undefined).promptCaching;
+  assert.equal(defaults.enabled, true);
+  assert.equal(defaults.ttl, "5m");
+  assert.equal(defaults.anthropic, true);
+  assert.equal(defaults.openaiExplicit, false);
+  assert.equal(defaults.cacheWrites, "auto");
+  assert.deepEqual(defaults.ephemeralModels, []);
+  assert.equal(defaults.promptCacheKey, false);
+
+  const cfg = parseConfig({
+    promptCaching: {
+      enabled: false,
+      ttl: "1h",
+      anthropic: false,
+      openaiExplicit: true,
+      cacheWrites: "off",
+      ephemeralModels: ["openai/gpt-5-mini", 7],
+      promptCacheKey: true,
+    },
+  }).promptCaching;
+  assert.equal(cfg.enabled, false);
+  assert.equal(cfg.ttl, "1h");
+  assert.equal(cfg.anthropic, false);
+  assert.equal(cfg.openaiExplicit, true);
+  assert.equal(cfg.cacheWrites, "off");
+  assert.deepEqual(cfg.ephemeralModels, ["openai/gpt-5-mini"]);
+  assert.equal(cfg.promptCacheKey, true);
+
+  assert.equal(parseConfig({ promptCaching: { ttl: "2h", cacheWrites: "maybe" } }).promptCaching.ttl, "5m");
+  assert.equal(parseConfig({ promptCaching: { cacheWrites: "maybe" } }).promptCaching.cacheWrites, "auto");
+});
