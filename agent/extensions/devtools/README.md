@@ -21,8 +21,9 @@ Structured git operations **inside the bubblewrap sandbox**:
 - `stash` (`stashAction`: push/list/pop/apply/drop/show, `message`, `includeUntracked`, `stashRef`)
 - `version` — installed git path/version
 - `help` (`topic`, e.g. `stash push`) — `git <topic> -h` (no man page needed); omit `topic` to list commands with `git help -a`
+- `run` (`command`, `args[]`) — any git subcommand; omit `command` to pass a full argv including global options such as `-C`
 
-Path validation rejects option-like paths, pathspec magic, `..` escapes, symlink escapes, and sandbox-denied paths. Refs/remotes/tags are validated and passed as argv (no shell). The tool runs in `executionMode: "sequential"`. Network is isolated by default (`git.network: true` opts in; required for fetch/pull/push). SSH-signed commits require `ssh.enabled: true` in `agent/sandbox.json` (exposes `~/.ssh` and forwarded `SSH_AUTH_SOCK` read-only, bypasses system `ssh_config`), or `sign: false` as a deliberate opt-out; hooks run inside the sandbox and may need `network` or `skipHooks`.
+Path validation rejects option-like paths, pathspec magic, `..` escapes, symlink escapes, and sandbox-denied paths. Refs/remotes/tags are validated and passed as argv (no shell). The tool runs in `executionMode: "sequential"`. Network is isolated by default (`git.network: true` opts in; required for fetch/pull/push). SSH-signed commits require `ssh.enabled: true` in `agent/sandbox.json` (exposes `~/.ssh` and forwarded `SSH_AUTH_SOCK` read-only, bypasses system `ssh_config`), or `sign: false` as a deliberate opt-out; hooks run inside the sandbox and may need `network` or `skipHooks`. The generic `run` action delegates to the installed git, so every subcommand (clone/switch/restore/reset/merge/rebase/blame/reflog/worktree/…) works without extension changes; it is non-interactive, applies changes immediately, and uses the same workspace/network policy. Prefer the structured actions for common workflows.
 
 ### `gh`
 Sandboxed GitHub CLI (`gh`) operations with host auth forwarded only to that invocation:

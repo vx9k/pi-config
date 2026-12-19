@@ -23,6 +23,7 @@ import {
   buildCommitCommand,
   buildFetchArgs,
   buildGitHelpArgs,
+  buildGitRunArgs,
   buildPullArgs,
   buildPushArgs,
   buildStashArgs,
@@ -218,10 +219,11 @@ export default function (pi: ExtensionAPI) {
     name: "git",
     label: "Git",
     description:
-      "Sandbox-aware structured git operations: status, diff, log, show, branches, add, unstage, commit, fetch, pull, push, checkout, tag, stash, plus version/help for on-demand docs. Runs git inside the bubblewrap sandbox.",
+      "Sandbox-aware structured git operations: status, diff, log, show, branches, add, unstage, commit, fetch, pull, push, checkout, tag, stash, plus run/help/version for any git subcommand. Runs git inside the bubblewrap sandbox.",
     promptSnippet: "Inspect or update git state with structured output",
     promptGuidelines: [
       "Use git status/diff/log/show/branches instead of raw bash git for common inspection; use git add/commit/push when asked to commit or publish changes.",
+      "Use git run for subcommands not covered by structured actions (clone, switch, restore, reset, merge, rebase, blame, reflog, worktree, …). Omit command to pass a full argv including global options. run is non-interactive, changes apply immediately, and network availability follows git.network.",
       "Use git help with a command (e.g. \"stash push\") or without a topic to list commands, and git version to check the installed git, before relying on unfamiliar flags. Use web_search for upstream release notes.",
       "The git tool is sandboxed: network is disabled in agent/devtools.json unless git.network is true; enable sandbox.json ssh for SSH signing/agent forwarding.",
     ],
@@ -243,8 +245,13 @@ export default function (pi: ExtensionAPI) {
         "stash",
         "version",
         "help",
+        "run",
       ] as const),
       topic: Type.Optional(Type.String({ description: "Command/subcommand for help, e.g. \"stash push\"" })),
+      command: Type.Optional(Type.String({ description: "Top-level git command for action=run, e.g. \"rebase\"" })),
+      args: Type.Optional(
+        Type.Array(Type.String({ description: "Arguments for action=run (full argv when command is omitted)" })),
+      ),
       paths: Type.Optional(Type.Array(Type.String({ description: "Workspace-relative paths" }))),
       path: Type.Optional(Type.String({ description: "Single path filter / target" })),
       staged: Type.Optional(Type.Boolean({ description: "Diff staged changes" })),
@@ -306,6 +313,15 @@ export default function (pi: ExtensionAPI) {
         if (!isGitOk(result) && !text) throw gitFailure(result, "help");
         return {
           content: [{ type: "text" as const, text: text || "(no help output)" }],
+          details: { action, args, exitCode: result.exitCode, truncated: result.truncated },
+        };
+      }
+      if (action === "run") {
+        const args = buildGitRunArgs({ command: params.command, args: params.args });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
+        if (!isGitOk(result)) throw gitFailure(result, "run");
+        return {
+          content: [{ type: "text" as const, text: result.combined.trim() || result.stdout.trim() || "(no output)" }],
           details: { action, args, exitCode: result.exitCode, truncated: result.truncated },
         };
       }

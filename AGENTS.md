@@ -80,7 +80,8 @@ Layout:
   `diagnostics`, `review` tools; config in `agent/devtools.json`; pure
   parsers/config/tests. `git` covers status/diff/log/show/branches/add/unstage/
   commit (amend `--no-edit`, signing)/fetch/pull/push/checkout/tag/stash with
-  validated refs/argv, plus `version`/`help` for on-demand docs. `gh` wraps auth
+  validated refs/argv, plus `run`/`version`/`help` for the full installed CLI
+  and on-demand docs. `gh` wraps auth
   status, repo/PR/issue/Actions actions, generic `api`, `run`/`help`/`version`
   passthrough for the full CLI, and `raw`; host auth (`GH_TOKEN`/`GITHUB_TOKEN`
   or host `gh auth token`) is injected only into that sandboxed process as

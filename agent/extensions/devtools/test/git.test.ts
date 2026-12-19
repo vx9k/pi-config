@@ -9,6 +9,7 @@ import {
   buildCommitCommand,
   buildFetchArgs,
   buildGitHelpArgs,
+  buildGitRunArgs,
   buildPullArgs,
   buildPushArgs,
   buildStashArgs,
@@ -184,12 +185,18 @@ test("git status/branch formatting", () => {
   assert.equal(parseDevtoolsConfig(undefined).review.maxDiffBytes > 1024, true);
 });
 
-test("git help and version helpers avoid man/network dependencies", () => {
+test("git help, run and version helpers avoid man/network dependencies", () => {
   assert.deepEqual(buildGitHelpArgs(), ["help", "-a"]);
   assert.deepEqual(buildGitHelpArgs({ topic: "stash push" }), ["stash", "push", "-h"]);
   assert.deepEqual(buildGitHelpArgs({ topic: "commit" }), ["commit", "-h"]);
   assert.throws(() => buildGitHelpArgs({ topic: "--help" }), /Invalid git help topic/);
   assert.throws(() => buildGitHelpArgs({ topic: "a b c d e" }), /too long/);
+  assert.deepEqual(buildGitRunArgs({ command: "rebase", args: ["-i", "main"] }), ["rebase", "-i", "main"]);
+  assert.deepEqual(buildGitRunArgs({ args: ["-C", "sub", "status"] }), ["-C", "sub", "status"]);
+  assert.deepEqual(buildGitRunArgs({ command: "commit", args: ["-m", ""] }), ["commit", "-m", ""]);
+  assert.throws(() => buildGitRunArgs(), /requires a command/);
+  assert.throws(() => buildGitRunArgs({ command: "--version" }), /Invalid git command/);
+  assert.throws(() => buildGitRunArgs({ command: "status", args: ["bad\narg"] }), /Invalid git argument/);
   assert.equal(parseGitVersion("git version 2.49.0\n"), "2.49.0");
   assert.equal(parseGitVersion("unknown"), null);
 });

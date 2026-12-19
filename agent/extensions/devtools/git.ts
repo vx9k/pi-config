@@ -256,6 +256,30 @@ export function buildGitHelpArgs(options: GitHelpOptions = {}): string[] {
   return [...tokens, "-h"];
 }
 
+export interface GitRunArgsOptions {
+  /** Top-level git command; omit to pass a full argv including global options. */
+  command?: string | undefined;
+  args?: readonly string[] | undefined;
+}
+
+/** Build argv for the generic `run` escape hatch (no shell). */
+export function buildGitRunArgs(options: GitRunArgsOptions = {}): string[] {
+  const command = options.command?.trim();
+  const argv: string[] = [];
+  if (command) {
+    if (!/^[A-Za-z][A-Za-z0-9_.-]*$/.test(command)) {
+      throw new Error(`Invalid git command: ${JSON.stringify(options.command)}`);
+    }
+    argv.push(command);
+  }
+  for (const arg of options.args ?? []) {
+    if (/[\0\r\n]/.test(arg)) throw new Error("Invalid git argument.");
+    argv.push(arg);
+  }
+  if (argv.length === 0) throw new Error("git run requires a command or at least one argument.");
+  return argv;
+}
+
 export interface GitCommitOptions {
   message?: string | undefined;
   all?: boolean | undefined;
