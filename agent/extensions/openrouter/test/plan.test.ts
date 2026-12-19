@@ -198,6 +198,17 @@ test("buildHeaders covers attribution, metadata, cache and session", () => {
   assert.deepEqual(buildHeaders(noReferer, null), { "X-OpenRouter-Metadata": "enabled" });
 });
 
+test("session ids clamp to 256 characters and blank ids are omitted", () => {
+  const long = "s".repeat(300);
+  const body = buildBodyPatch({ config: config(), model: CHAT, thinkingLevel: null, sessionId: long });
+  assert.equal(typeof body["session_id"], "string");
+  assert.equal(String(body["session_id"]).length, 256);
+  const headers = buildHeaders(config(), long);
+  assert.equal(headers["x-session-id"]?.length, 256);
+  assert.deepEqual(buildBodyPatch({ config: config(), model: CHAT, thinkingLevel: null, sessionId: "   " }), {});
+  assert.equal(buildHeaders(config(), "   ")["x-session-id"], undefined);
+});
+
 test("appendServerTools appends once and never duplicates", () => {
   const tools = [{ type: "function", function: { name: "read" } }];
   assert.deepEqual(appendServerTools(tools, ["openrouter:web_search"]), [

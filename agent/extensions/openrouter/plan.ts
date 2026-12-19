@@ -6,6 +6,17 @@
 // one that uses routing, plugins, fallbacks, tiers, attribution and caching.
 import type { OpenRouterConfig } from "./config.ts";
 
+/** OpenRouter's documented sticky-routing key limit. */
+export const MAX_SESSION_ID_CHARS = 256;
+
+/** Trim/clamp a sticky session id; blank ids are omitted rather than sent. */
+export function normalizeSessionId(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  return trimmed.length <= MAX_SESSION_ID_CHARS ? trimmed : trimmed.slice(0, MAX_SESSION_ID_CHARS);
+}
+
 /** APIs that accept the `provider` routing object. */
 export const PROVIDER_APIS = new Set(["openai-completions", "openai-responses", "anthropic-messages"]);
 /** APIs that accept the `plugins` array. */
@@ -140,8 +151,9 @@ export function buildBodyPatch(input: BodyPatchInput): Record<string, unknown> {
   if (config.routing.serviceTier && PROVIDER_APIS.has(api)) {
     patch["service_tier"] = config.routing.serviceTier;
   }
-  if (config.sessionId && sessionId && BODY_SESSION_APIS.has(api)) {
-    patch["session_id"] = sessionId;
+  const stickyId = normalizeSessionId(sessionId);
+  if (config.sessionId && stickyId && BODY_SESSION_APIS.has(api)) {
+    patch["session_id"] = stickyId;
   }
   return patch;
 }
@@ -163,7 +175,8 @@ export function buildHeaders(config: OpenRouterConfig, sessionId: string | null)
     headers["X-OpenRouter-Cache"] = "true";
     headers["X-OpenRouter-Cache-TTL"] = String(config.responseCache.ttlSeconds);
   }
-  if (config.sessionId && sessionId) headers["x-session-id"] = sessionId;
+  const stickyId = normalizeSessionId(sessionId);
+  if (config.sessionId && stickyId) headers["x-session-id"] = stickyId;
   return headers;
 }
 
