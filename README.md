@@ -45,7 +45,7 @@ settings.
 | **pretty** | Animated editor border/shimmer, terminal title spinner, full-height draggable split sidebar in fullscreen mode that streams `write`/`edit` code live, activity tracker, and compact main-chat rows for write/edit plus checks/diagnostics/review summaries. |
 | **sandbox** | Deny-by-default permissions (folder trust + per-path prompts) and a platform-selected process sandbox: bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows. Path-guards `read`/`write`/`edit`/`ls`/`grep`/`find`. |
 | **platform** | OS detection plus platform-exclusive actions: clipboard, open/reveal, drive listing, WSL distribution listing (Windows), `pbpaste`/`open` (macOS), `wl-copy`/`xdg-open` (Linux). |
-| **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for diagnostics, hover, definition, references, symbols, rename, code actions, format and completion. |
+| **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Zig, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for diagnostics, hover, definition, references, symbols, rename, code actions, format and completion. |
 | **devtools** | Sandbox-aware `git` and `gh` tools (structured common actions plus full-CLI `run`/`help`/`version` passthrough), a `checks` runner (auto-detected root/monorepo tests/typecheck/lint/build with streaming and optional concurrency), a `diagnostics` aggregator (LSP + JSON/SARIF/text parsing with custom patterns), and a `review` diff/risk/test helper (untracked files, no-commit repos, `base: "auto"`). |
 | **settings-menu** | Immersive `/config` (alias `/preferences`) TUI menu: category hub, submenus with search, clickable options in fullscreen, per-option explanations, immediate safe persistence to `agent/*.json`. (`/settings` remains built-in.) |
 | **web** | OpenRouter-only `web_search` and `web_fetch` tools built on `openrouter:web_search` (+ `openrouter:datetime`) and `openrouter:web_fetch` server tools: engine/mode choice, context and result caps, domain filters, freshness, citations, page extraction, grounded answers, and `/web status\|search\|fetch`. No gateway or local fetch; borrows pi's OpenRouter credential per request. |
@@ -179,8 +179,11 @@ C/C++ (`clangd`), Rust (`rust-analyzer`), Zig (`zls`), Python
 (`vscode-html-language-server`), Markdown (`marksman`), Bash
 (`bash-language-server`), and Nix (`nixd` / `nil`). The Rust preset enables
 rust-analyzer cargo build-scripts/proc-macros and mounts `~/.cargo`/`~/.rustup`
-read-only; the Zig preset enables modern ZLS semantic tokens/snippets. The tool
-also supports inlay hints and signature help.
+read-only; the Zig preset enables modern ZLS semantic tokens/snippets. The C/C++
+preset enables clang-tidy, project `.clangd` config, detailed completion,
+IWYU header insertion and in-memory PCHs, and points clangd at
+`build/`/`builddir/compile_commands.json` when CMake or Meson generates it. The
+tool also supports inlay hints and signature help.
 Install the server packages with your platform package manager; `/lsp status` shows which
 are available. Each server is spawned through `bwrap` with cleared env, private
 home/tmp, workspace bind, path masks, no network by default, and no further
@@ -194,7 +197,7 @@ applied via `withFileMutationQueue`; server-initiated edits are rejected.
 
 - `git` tool: sandboxed structured status/diff/log/show/branches/add/unstage/commit/fetch/pull/push/checkout/tag/stash with path validation (no escapes, option injection, or pathspec magic), plus `run` (omit `command` for full argv), `help`, and `version` for the installed CLI. Network is isolated by default; set `git.network: true` in `agent/devtools.json` when needed. Signed commits require SSH key/agent mounts or deliberate `sign: false`; hooks that need network can run with `network: true` or `skipHooks`.
 - `gh` tool: structured auth/repo/PR/issue/Actions/API actions, plus `run`/`help`/`version` passthrough for the full installed CLI. Host auth is injected only into the sandboxed invocation; `repo_view` falls back to `git remote` when `gh` is absent. See `/devtools status` for cached version/auth probes.
-- `checks` tool: auto-discovers root and nested monorepo package scripts plus Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, pytest, .NET, Pester, Nix flake and Makefile targets; custom commands live under `checks.commands` in `agent/devtools.json`. Runs are sandboxed with timeouts, streamed output tails, optional bounded `concurrency` (default sequential), `changed=true` package scoping, and missing-executable markers.
+- `checks` tool: auto-discovers root and nested monorepo package scripts plus Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, CMake, Meson, Ninja, Makefile targets, pytest, .NET, Pester and Nix flake; custom commands live under `checks.commands` in `agent/devtools.json`. Runs are sandboxed with timeouts, streamed output tails, optional bounded `concurrency` (default sequential), `changed=true` package scoping, and missing-executable markers.
 - `diagnostics` tool: aggregates LSP diagnostics (via the `lsp` tool) and parsed check output into sorted structured diagnostics. Recognizes JSON/SARIF/ESLint/LSP/Ruff/golangci-lint and common compiler text automatically; `diagnostics.patterns` adds regex parsers for new tools.
 - `review` tool: diff summary + patch for working tree/staged/branch comparison (`base: "auto"` resolves upstream/default branches), includes untracked files, works in repositories without commits, and reports risks (added secrets, sensitive filenames, large changes), lockfiles, and tests touched.
 

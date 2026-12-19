@@ -15,6 +15,7 @@ import {
 import { hostPlatform, planHostLaunch } from "../shared/runtime.ts";
 import { LspClient, type LspProcessHandle } from "./client.ts";
 import {
+  clangdCompileCommandsArgs,
   findRoot,
   serverById,
   serverForPath,
@@ -111,6 +112,7 @@ export class LspManager {
 
   private async spawnServerProcess(server: LspServerConfig, root: string): Promise<LspProcessHandle> {
     const command = this.resolveCommand(server);
+    const argv = [command, ...server.args, ...clangdCompileCommandsArgs(server, root)];
     if (server.sandbox) {
       const runtime = await this.getRuntime();
       const env = this.serverEnv(server, runtime);
@@ -122,7 +124,7 @@ export class LspManager {
         extraReadOnly: server.extraReadOnly,
         extraWritable: server.extraWritable,
         env,
-        argv: [command, ...server.args],
+        argv,
         hostname: "pi-lsp",
         kind: `lsp-${server.id}`,
         runtime,
@@ -130,7 +132,7 @@ export class LspManager {
     }
     // Explicit opt-out from sandboxing (server.sandbox: false).
     const platform = hostPlatform();
-    const launch = planHostLaunch([command, ...server.args]);
+    const launch = planHostLaunch(argv);
     const child: ChildProcess = spawn(launch.file, launch.args, {
       cwd: root,
       stdio: ["pipe", "pipe", "pipe"],

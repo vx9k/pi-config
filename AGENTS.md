@@ -76,9 +76,11 @@ Layout:
   command). Presets for C/C++/Rust/Zig/Python/JS-TS/CSS/HTML/Markdown/Bash/Nix;
   config overrides/additions in `agent/lsp.json`. Rust enables cargo
   build-scripts/proc-macros and mounts `~/.cargo`/`~/.rustup` read-only; Zig
-  enables ZLS semantic tokens/snippets. The tool covers diagnostics, hover,
-  definitions, references, symbols, rename, code actions, formatting,
-  completion, inlay hints and signature help. Pure modules: `config.ts`,
+  enables ZLS semantic tokens/snippets; C/C++ enables clang-tidy, `.clangd`
+  config, detailed completion, IWYU header insertion, in-memory PCHs, and
+  auto-detects `build/`/`builddir/compile_commands.json` for clangd. The tool
+  covers diagnostics, hover, definitions, references, symbols, rename, code
+  actions, formatting, completion, inlay hints and signature help. Pure modules: `config.ts`,
   `protocol.ts`, `text.ts`, `format.ts`; client/manager in `client.ts` /
   `manager.ts`; `/reload`/`session_shutdown` shut down all servers.
 - `agent/extensions/devtools/` — sandboxed `git`, `gh`, `checks`,
@@ -96,9 +98,10 @@ Layout:
   for the current repo and other actions fail with an install hint. Diagnostics
   calls the `lsp` tool via `ctx.executeTool` and parses check output; check
   detection covers package scripts (including nested monorepo packages with
-  path-scoped ids and `cwd`), Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, pytest
+  path-scoped ids and `cwd`), Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, CMake,
+  Meson, standalone Ninja, Makefile `all:`/`test:`/`check:` targets, pytest
   (`python` on Windows, `python3` elsewhere), .NET (`dotnet`), PowerShell Pester
-  (Windows), Nix flake and Makefile targets. Checks stream progress, support
+  (Windows) and Nix flake. Checks stream progress, support
   bounded `concurrency` and `changed` package scoping, and mark missing
   executables; diagnostics parse JSON/SARIF/ESLint/LSP/Ruff
   automatically and accept configurable `diagnostics.patterns`; review includes

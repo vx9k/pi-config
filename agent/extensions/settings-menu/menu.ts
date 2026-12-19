@@ -703,7 +703,7 @@ const STATIC_CATEGORIES: CategoryDef[] = [
   {
     id: "lsp",
     label: "Language servers (LSP)",
-    description: "Sandboxed language servers for C/C++, Rust, Python, JS/TS, CSS, HTML, Markdown, Bash and Nix (lsp.json).",
+    description: "Sandboxed language servers for C/C++, Rust, Zig, Python, JS/TS, CSS, HTML, Markdown, Bash and Nix (lsp.json).",
     settings: [
       bool("lsp.enabled", "LSP extension", "Enable the LSP extension and its lsp tool.", "lsp", ["enabled"], true),
       bool(

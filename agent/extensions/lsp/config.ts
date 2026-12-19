@@ -1,5 +1,5 @@
 // config.ts — LSP server presets and config loading (pure Node).
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import type { PlatformInfo } from "../shared/platform.ts";
 import { hostPlatform } from "../shared/runtime.ts";
@@ -34,10 +34,29 @@ export const DEFAULT_LSP_SERVERS: LspServerConfig[] = [
     id: "clangd",
     language: "cpp",
     extensions: [".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"],
-    markers: ["compile_commands.json", ".clangd", "CMakeLists.txt", "meson.build", "Makefile"],
+    markers: [
+      "compile_commands.json",
+      ".clangd",
+      "CMakeLists.txt",
+      "CMakePresets.json",
+      "meson.build",
+      "build.ninja",
+      "Makefile",
+      "GNUmakefile",
+    ],
     command: "clangd",
     fallbackCommands: [],
-    args: ["--background-index"],
+    args: [
+      "--background-index",
+      "--clang-tidy",
+      "--all-scopes-completion",
+      "--completion-style=detailed",
+      "--header-insertion=iwyu",
+      "--header-insertion-decorators",
+      "--function-arg-placeholders=1",
+      "--pch-storage=memory",
+      "--enable-config",
+    ],
     enabled: true,
     network: false,
     sandbox: true,
@@ -402,6 +421,46 @@ export function serverForPath(config: LspConfig, filePath: string): LspServerCon
 
 export function serverById(config: LspConfig, id: string): LspServerConfig | undefined {
   return config.servers.find((s) => s.id === id);
+}
+
+const COMPILE_COMMANDS_DIRS = [
+  "build",
+  "builddir",
+  "cmake-build-debug",
+  "cmake-build-release",
+  "cmake-build-relwithdebinfo",
+  "out",
+] as const;
+
+/**
+ * clangd only searches the source directory and its parents. CMake and Meson
+ * normally put compile_commands.json in a build directory, so point clangd at
+ * it when one is present. An explicit --compile-commands-dir wins, and a
+ * root-level compile_commands.json keeps clangd's default behaviour.
+ */
+export function clangdCompileCommandsArgs(
+  server: Pick<LspServerConfig, "id" | "args">,
+  root: string,
+): string[] {
+  if (server.id !== "clangd") return [];
+  if (server.args.some((arg) => arg.startsWith("--compile-commands-dir"))) return [];
+  if (existsSync(join(root, "compile_commands.json"))) return [];
+  for (const dir of COMPILE_COMMANDS_DIRS) {
+    if (existsSync(join(root, dir, "compile_commands.json"))) {
+      return [`--compile-commands-dir=${dir}`];
+    }
+  }
+  // The build directory may not exist yet (the first checks run configures
+  // it). Point clangd at the conventional location so it picks up the file as
+  // soon as CMake/Meson writes it; clangd falls back if the directory is
+  // absent.
+  if (existsSync(join(root, "CMakeLists.txt")) || existsSync(join(root, "CMakePresets.json"))) {
+    return ["--compile-commands-dir=build"];
+  }
+  if (existsSync(join(root, "meson.build"))) {
+    return ["--compile-commands-dir=builddir"];
+  }
+  return [];
 }
 
 const INSTALL_HINTS: Record<string, string> = {

@@ -79,6 +79,38 @@ test("auto detects Go, Swift, Maven, Gradle and Ruby checks", () => {
   assert.equal(checks.find((check) => check.id === "gradle:test")?.command, "./gradlew test");
 });
 
+test("auto detects CMake, Meson, Ninja and Makefile build checks", () => {
+  const cmake = detectChecks({ files: ["CMakeLists.txt"] }).map((check) => check.id);
+  assert.deepEqual(cmake, ["cmake:build", "cmake:test"]);
+  const cmakeBuild = detectChecks({ files: ["CMakeLists.txt"] }).find((check) => check.id === "cmake:build");
+  assert.match(cmakeBuild?.command ?? "", /-DCMAKE_EXPORT_COMPILE_COMMANDS=ON/);
+  assert.match(cmakeBuild?.command ?? "", /cmake --build build/);
+  assert.equal(cmakeBuild?.diagnostic, true);
+
+  const meson = detectChecks({ files: ["meson.build"] }).map((check) => check.id);
+  assert.deepEqual(meson, ["meson:build", "meson:test"]);
+  const mesonBuild = detectChecks({ files: ["meson.build"] }).find((check) => check.id === "meson:build");
+  assert.match(mesonBuild?.command ?? "", /meson setup builddir && meson compile -C builddir/);
+
+  const ninja = detectChecks({ files: ["build.ninja"] }).map((check) => check.id);
+  assert.deepEqual(ninja, ["ninja:build"]);
+
+  const make = detectChecks({
+    files: ["Makefile"],
+    makefileContent: "all:\n\techo build\n\ntest:\n\techo test\n\ncheck:\n\techo check\n",
+  });
+  const makeIds = make.map((check) => check.id);
+  assert.deepEqual(makeIds, ["make:build", "make:test", "make:check"]);
+  assert.equal(make.find((check) => check.id === "make:build")?.command, "make");
+  assert.equal(make.find((check) => check.id === "make:test")?.command, "make test");
+
+  const generated = detectChecks({
+    files: ["CMakeLists.txt", "Makefile"],
+    makefileContent: "all:\n\techo build\n",
+  }).map((check) => check.id);
+  assert.ok(!generated.includes("make:build"));
+});
+
 test("auto detects package scripts, cargo, nix, make and python checks", () => {
   const checks = detectChecks({
     files: ["package.json", "pnpm-lock.yaml", "Cargo.toml", "flake.nix", "Makefile", "tests", "test_x.py"],

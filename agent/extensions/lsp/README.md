@@ -6,7 +6,7 @@ Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes di
 
 | Language | Files | Default server | Markers |
 |---|---|---|---|
-| C/C++ | `.c .h .cc .cpp .cxx .hh .hpp .hxx` | `clangd` | `compile_commands.json`, `.clangd`, `CMakeLists.txt`, `meson.build`, `Makefile` |
+| C/C++ | `.c .h .cc .cpp .cxx .hh .hpp .hxx` | `clangd` | `compile_commands.json`, `.clangd`, `CMakeLists.txt`, `CMakePresets.json`, `meson.build`, `build.ninja`, `Makefile`, `GNUmakefile` |
 | Rust | `.rs` | `rust-analyzer` | `Cargo.toml` |
 | Zig | `.zig .zon` | `zls` | `build.zig`, `build.zig.zon`, `.zls.json` |
 | Python | `.py .pyi` | `pyright-langserver` (fallback `basedpyright-langserver`) | `pyproject.toml`, `pyrightconfig.json`, `setup.py`, `setup.cfg`, `requirements.txt` |
@@ -17,7 +17,15 @@ Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes di
 | Bash | `.sh .bash .zsh` | `bash-language-server` | `.shellcheckrc` |
 | Nix | `.nix` | `nixd` (fallback `nil`) | `flake.nix`, `default.nix`, `shell.nix` |
 
-Servers are selected by file extension; the project root is the nearest ancestor containing one of the preset markers (falling back to the workspace). Install the server binaries you need through your platform's package manager (Rust uses `rustup`, several JS servers use `npm`, and clangd ships with LLVM/clang-tools):
+Servers are selected by file extension; the project root is the nearest ancestor containing one of the preset markers (falling back to the workspace). Install the server binaries you need through your platform's package manager (Rust uses `rustup`, several JS servers use `npm`, and clangd ships with LLVM/clang-tools).
+
+The clangd preset runs with background indexing, `--clang-tidy`, `.clangd`
+project config, all-scope/detailed completions, IWYU header insertion, argument
+placeholders and an in-memory PCH cache. CMake and Meson normally write
+`compile_commands.json` into `build/` or `builddir/`; the extension detects that
+file (or the build markers) and passes `--compile-commands-dir`, so clangd works
+without a symlink in the source tree. A root-level `compile_commands.json` or an
+explicit `--compile-commands-dir` in `agent/lsp.json` takes precedence.
 
 | Preset | Install hint |
 |---|---|

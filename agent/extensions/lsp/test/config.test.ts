@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { detectPlatform } from "../../shared/platform.ts";
 import {
   DEFAULT_LSP_SERVERS,
+  clangdCompileCommandsArgs,
   findRoot,
   isWithinWorkspace,
   languageIdForPath,
@@ -35,6 +36,11 @@ test("default presets cover the supported languages", () => {
   assert.equal(serverForPath(config, "/p/a.md")?.id, "markdown");
   assert.equal(serverForPath(config, "/p/a.sh")?.id, "bash");
   assert.equal(serverForPath(config, "/p/a.nix")?.id, "nix");
+  const clangd = config.servers.find((s) => s.id === "clangd");
+  assert.ok(clangd);
+  assert.ok(clangd.args.includes("--background-index"));
+  assert.ok(clangd.args.includes("--clang-tidy"));
+  assert.ok(clangd.args.includes("--enable-config"));
 });
 
 test("config overrides and custom servers", () => {
@@ -132,5 +138,38 @@ test("invalid lsp config reports an error while falling back to defaults", async
     assert.match(loaded.error ?? "", /lsp\.json/);
   } finally {
     await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+test("clangd points at generated compile_commands.json files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lsp-clangd-"));
+  try {
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), []);
+    await mkdir(join(root, "build"));
+    await writeFile(join(root, "build", "compile_commands.json"), "[]", "utf8");
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), [
+      "--compile-commands-dir=build",
+    ]);
+    await writeFile(join(root, "compile_commands.json"), "[]", "utf8");
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), []);
+    assert.deepEqual(
+      clangdCompileCommandsArgs({ id: "clangd", args: ["--compile-commands-dir=other"] }, root),
+      [],
+    );
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "rust-analyzer", args: [] }, root), []);
+    const cmakeRoot = join(root, "cmake-project");
+    await mkdir(cmakeRoot);
+    await writeFile(join(cmakeRoot, "CMakeLists.txt"), "", "utf8");
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, cmakeRoot), [
+      "--compile-commands-dir=build",
+    ]);
+    const mesonRoot = join(root, "meson-project");
+    await mkdir(mesonRoot);
+    await writeFile(join(mesonRoot, "meson.build"), "", "utf8");
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, mesonRoot), [
+      "--compile-commands-dir=builddir",
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

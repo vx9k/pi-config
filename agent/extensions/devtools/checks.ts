@@ -207,6 +207,69 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       diagnostic: false,
     });
   }
+  const hasCMake = files.has("CMakeLists.txt");
+  const hasMeson = files.has("meson.build");
+  if (hasCMake) {
+    checks.push(
+      {
+        id: "cmake:build",
+        name: "cmake build",
+        kind: "build",
+        command: "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build build --parallel",
+        description: "Configure and build with CMake; exports build/compile_commands.json for clangd",
+        source: "auto",
+        enabled: true,
+        diagnostic: true,
+      },
+      {
+        id: "cmake:test",
+        name: "ctest",
+        kind: "test",
+        command:
+          "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build build --parallel && ctest --test-dir build --output-on-failure",
+        description: "Configure and run the CMake/CTest test suite",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+    );
+  }
+  if (hasMeson) {
+    checks.push(
+      {
+        id: "meson:build",
+        name: "meson build",
+        kind: "build",
+        command: "meson setup builddir && meson compile -C builddir",
+        description: "Configure and build with Meson; writes builddir/compile_commands.json",
+        source: "auto",
+        enabled: true,
+        diagnostic: true,
+      },
+      {
+        id: "meson:test",
+        name: "meson test",
+        kind: "test",
+        command: "meson setup builddir && meson test -C builddir --print-errorlogs",
+        description: "Configure and run the Meson test suite",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+    );
+  }
+  if (files.has("build.ninja") && !hasCMake && !hasMeson) {
+    checks.push({
+      id: "ninja:build",
+      name: "ninja",
+      kind: "build",
+      command: "ninja",
+      description: "Build with the root build.ninja",
+      source: "auto",
+      enabled: true,
+      diagnostic: true,
+    });
+  }
   if (files.has("go.mod")) {
     checks.push(
       {
@@ -390,17 +453,43 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       diagnostic: true,
     });
   }
-  if (signals.makefileContent && /^check\s*:/m.test(signals.makefileContent)) {
-    checks.push({
-      id: "make:check",
-      name: "make check",
-      kind: "check",
-      command: "make check",
-      description: "Run the Makefile check target",
-      source: "auto",
-      enabled: true,
-      diagnostic: true,
-    });
+  if (signals.makefileContent) {
+    if (!hasCMake && !hasMeson && /^all\s*:/m.test(signals.makefileContent)) {
+      checks.push({
+        id: "make:build",
+        name: "make",
+        kind: "build",
+        command: "make",
+        description: "Build the default Makefile target",
+        source: "auto",
+        enabled: true,
+        diagnostic: true,
+      });
+    }
+    if (!hasCMake && !hasMeson && /^test\s*:/m.test(signals.makefileContent)) {
+      checks.push({
+        id: "make:test",
+        name: "make test",
+        kind: "test",
+        command: "make test",
+        description: "Run the Makefile test target",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      });
+    }
+    if (/^check\s*:/m.test(signals.makefileContent)) {
+      checks.push({
+        id: "make:check",
+        name: "make check",
+        kind: "check",
+        command: "make check",
+        description: "Run the Makefile check target",
+        source: "auto",
+        enabled: true,
+        diagnostic: true,
+      });
+    }
   }
   return checks;
 }
@@ -490,9 +579,10 @@ export async function discoverChecks(
   const packages = config.checks.auto ? await collectPackages(workspace) : [];
   const packageJson = packages.find((pkg) => pkg.dir === ".")?.packageJson;
   let makefileContent: string | undefined;
-  if (files.includes("Makefile") || files.includes("makefile")) {
+  const makefileName = ["GNUmakefile", "Makefile", "makefile"].find((name) => files.includes(name));
+  if (makefileName !== undefined) {
     try {
-      makefileContent = await readFile(join(workspace, files.includes("Makefile") ? "Makefile" : "makefile"), "utf8");
+      makefileContent = await readFile(join(workspace, makefileName), "utf8");
     } catch {
       makefileContent = undefined;
     }
