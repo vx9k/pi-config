@@ -45,7 +45,32 @@ function extensionOf(path: string): string {
   return index === -1 ? "" : path.slice(index).toLowerCase();
 }
 
-const CLike = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".java", ".kt", ".kts", ".cs", ".swift", ".zig"];
+const CLike = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".go",
+  ".rs",
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".hh",
+  ".hpp",
+  ".hxx",
+  ".java",
+  ".kt",
+  ".kts",
+  ".cs",
+  ".swift",
+  ".zig",
+];
 const Python = [".py", ".pyi"];
 const Ruby = [".rb", ".rake"];
 const Shell = [".sh", ".bash", ".zsh"];
@@ -148,9 +173,9 @@ export function maskNoise(text: string, language: "c" | "hash" | "nix" = "c"): s
       continue;
     }
     if (char === "\\") {
-        chars[index] = " ";
-        if (next !== "\n" && index + 1 < chars.length) chars[index + 1] = " ";
-        index += 1;
+      chars[index] = " ";
+      if (next !== "\n" && index + 1 < chars.length) chars[index + 1] = " ";
+      index += 1;
     } else if (char === "`") {
       mode = "code";
       chars[index] = " ";
@@ -176,11 +201,7 @@ function identifierCounts(masked: string): Record<string, number> {
     if (name.length < 3) continue;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return Object.fromEntries(
-    [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 96),
-  );
+  return Object.fromEntries([...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 96));
 }
 
 interface DepthState {
@@ -239,7 +260,13 @@ function parseBraceLanguage(text: string, masked: string, language: string): Par
         containers.push({ depth: depthBefore + 1, name: declare.name, kind: declare.kind });
       }
     } else if (declare && depthBefore === 1 && container) {
-      const methodKind: SymbolKind = container.kind === "class" || container.kind === "struct" || container.kind === "trait" || container.kind === "interface" ? "method" : declare.kind;
+      const methodKind: SymbolKind =
+        container.kind === "class" ||
+        container.kind === "struct" ||
+        container.kind === "trait" ||
+        container.kind === "interface"
+          ? "method"
+          : declare.kind;
       symbols.push({
         name: declare.name,
         kind: methodKind,
@@ -286,7 +313,10 @@ function inclusiveDeclaration(trimmed: string, language: string): Declaration | 
     );
   } else if (language === "rust") {
     patterns.push(
-      { kind: "function", re: /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+([A-Za-z_][\w]*)/ },
+      {
+        kind: "function",
+        re: /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+([A-Za-z_][\w]*)/,
+      },
       { kind: "struct", re: /^(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][\w]*)/ },
       { kind: "enum", re: /^(?:pub(?:\([^)]*\))?\s+)?enum\s+([A-Za-z_][\w]*)/ },
       { kind: "trait", re: /^(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?trait\s+([A-Za-z_][\w]*)/ },
@@ -315,7 +345,10 @@ function inclusiveDeclaration(trimmed: string, language: string): Declaration | 
     );
   } else if (language === "java" || language === "kotlin" || language === "csharp" || language === "swift") {
     patterns.push(
-      { kind: "class", re: /^(?:export\s+)?(?:public\s+|private\s+|protected\s+|internal\s+|open\s+|data\s+|final\s+|abstract\s+)*class\s+([A-Za-z_][\w]*)/ },
+      {
+        kind: "class",
+        re: /^(?:export\s+)?(?:public\s+|private\s+|protected\s+|internal\s+|open\s+|data\s+|final\s+|abstract\s+)*class\s+([A-Za-z_][\w]*)/,
+      },
       { kind: "interface", re: /^(?:public\s+|private\s+|protected\s+)?interface\s+([A-Za-z_][\w]*)/ },
       { kind: "enum", re: /^(?:public\s+|private\s+|protected\s+)?enum\s+([A-Za-z_][\w]*)/ },
       { kind: "type", re: /^(?:public\s+|private\s+|protected\s+)?(?:record|struct)\s+([A-Za-z_][\w]*)/ },
@@ -334,7 +367,15 @@ function inclusiveDeclaration(trimmed: string, language: string): Declaration | 
   for (const pattern of patterns) {
     const match = pattern.re.exec(trimmed);
     const name = match?.[1];
-    if (!name || name === "if" || name === "for" || name === "while" || name === "switch" || name === "return" || name === "constructor") {
+    if (
+      !name ||
+      name === "if" ||
+      name === "for" ||
+      name === "while" ||
+      name === "switch" ||
+      name === "return" ||
+      name === "constructor"
+    ) {
       continue;
     }
     return { name, kind: pattern.kind, exported, opensBlock: opensBlock || trimmed.includes("{") };
@@ -342,7 +383,11 @@ function inclusiveDeclaration(trimmed: string, language: string): Declaration | 
   return undefined;
 }
 
-function parseIndentLanguage(text: string, masked: string, language: "python" | "ruby" | "shell" | "nix" | "markdown"): ParsedFile {
+function parseIndentLanguage(
+  text: string,
+  masked: string,
+  language: "python" | "ruby" | "shell" | "nix" | "markdown",
+): ParsedFile {
   const symbols: ParsedSymbol[] = [];
   const imports: string[] = [];
   const lines = masked.split("\n");
@@ -362,7 +407,13 @@ function parseIndentLanguage(text: string, masked: string, language: "python" | 
       const cls = /^\s*class\s+([A-Za-z_]\w*)/.exec(line);
       const def = /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/.exec(line);
       if (cls?.[1]) {
-        symbols.push({ name: cls[1], kind: "class", line: index + 1, signature: normalizeSignature(original), exported: !cls[1].startsWith("_") });
+        symbols.push({
+          name: cls[1],
+          kind: "class",
+          line: index + 1,
+          signature: normalizeSignature(original),
+          exported: !cls[1].startsWith("_"),
+        });
         if (indent === 0) {
           container = cls[1];
           containerIndent = indent;
@@ -386,9 +437,21 @@ function parseIndentLanguage(text: string, masked: string, language: "python" | 
       const module = /^\s*(?:class|module)\s+([A-Za-z_]\w*)/.exec(line);
       const def = /^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!=]?)/.exec(line);
       if (module?.[1]) {
-        symbols.push({ name: module[1], kind: "class", line: index + 1, signature: normalizeSignature(original), exported: true });
+        symbols.push({
+          name: module[1],
+          kind: "class",
+          line: index + 1,
+          signature: normalizeSignature(original),
+          exported: true,
+        });
       } else if (def?.[1]) {
-        symbols.push({ name: def[1], kind: indent > 0 ? "method" : "function", line: index + 1, signature: normalizeSignature(original), exported: true });
+        symbols.push({
+          name: def[1],
+          kind: indent > 0 ? "method" : "function",
+          line: index + 1,
+          signature: normalizeSignature(original),
+          exported: true,
+        });
       }
       continue;
     }
@@ -397,7 +460,13 @@ function parseIndentLanguage(text: string, masked: string, language: "python" | 
       const source = /^\s*(?:source|\.)\s+["']?([^"'\s]+)/.exec(original);
       if (source?.[1]) imports.push(source[1]);
       if (fn?.[1]) {
-        symbols.push({ name: fn[1], kind: "function", line: index + 1, signature: normalizeSignature(original), exported: true });
+        symbols.push({
+          name: fn[1],
+          kind: "function",
+          line: index + 1,
+          signature: normalizeSignature(original),
+          exported: true,
+        });
       }
       continue;
     }
@@ -408,7 +477,14 @@ function parseIndentLanguage(text: string, masked: string, language: "python" | 
       const fn = /^\s*([A-Za-z_][\w'-]*)\s*=\s*(?:args\s*:\s*)?\{?/.exec(line);
       if (attr?.[1] || fn?.[1]) {
         const name = attr?.[1] ?? fn?.[1] ?? "";
-        if (name !== "") symbols.push({ name, kind: "const", line: index + 1, signature: normalizeSignature(original), exported: true });
+        if (name !== "")
+          symbols.push({
+            name,
+            kind: "const",
+            line: index + 1,
+            signature: normalizeSignature(original),
+            exported: true,
+          });
       }
       continue;
     }
@@ -432,7 +508,8 @@ function languageFor(path: string): { id: string; noise: "c" | "hash" | "nix" } 
     if (ext === ".rs") return { id: "rust", noise: "c" };
     if (ext === ".go") return { id: "go", noise: "c" };
     if ([".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"].includes(ext)) return { id: "cpp", noise: "c" };
-    if ([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"].includes(ext)) return { id: "typescript", noise: "c" };
+    if ([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"].includes(ext))
+      return { id: "typescript", noise: "c" };
     if (ext === ".java") return { id: "java", noise: "c" };
     if (ext === ".kt" || ext === ".kts") return { id: "kotlin", noise: "c" };
     if (ext === ".cs") return { id: "csharp", noise: "c" };
@@ -455,7 +532,13 @@ export const builtinAdapter: ParserAdapter = {
     const language = languageFor(path);
     if (!language) return { symbols: [], imports: [], refs: {} };
     const masked = maskNoise(text, language.noise);
-    if (language.id === "python" || language.id === "ruby" || language.id === "shell" || language.id === "nix" || language.id === "markdown") {
+    if (
+      language.id === "python" ||
+      language.id === "ruby" ||
+      language.id === "shell" ||
+      language.id === "nix" ||
+      language.id === "markdown"
+    ) {
       return parseIndentLanguage(text, masked, language.id);
     }
     return parseBraceLanguage(text, masked, language.id);

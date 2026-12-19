@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TaskFailedError, TaskTimeoutError, parseTaskSnapshot, pollTask, supportsTasks, taskHandleFromResult } from "../tasks.ts";
+import {
+  TaskFailedError,
+  TaskTimeoutError,
+  parseTaskSnapshot,
+  pollTask,
+  supportsTasks,
+  taskHandleFromResult,
+} from "../tasks.ts";
 import { EXT_TASKS } from "../protocol.ts";
 import { setTelemetrySink, startTelemetrySpan } from "../../shared/telemetry.ts";
 import { LineRingBuffer, RingBuffer } from "../../shared/ringbuffer.ts";
@@ -27,7 +34,11 @@ test("tasks extension capability and snapshots", () => {
   assert.ok(snapshot);
   assert.equal(snapshot.terminal, false);
   assert.equal(snapshot.pollIntervalMs, 10);
-  assert.equal(parseTaskSnapshot({ taskId: "t", status: "done" })?.terminal, false, "unknown status stays non-terminal");
+  assert.equal(
+    parseTaskSnapshot({ taskId: "t", status: "done" })?.terminal,
+    false,
+    "unknown status stays non-terminal",
+  );
   assert.equal(parseTaskSnapshot({ status: "completed" }), undefined);
 });
 
@@ -40,7 +51,11 @@ test("pollTask returns the final result and reports every update", async () => {
     getTask: () => {
       calls += 1;
       if (calls < 3) return Promise.resolve({ taskId: "t", status: "working" });
-      return Promise.resolve({ taskId: "t", status: "completed", result: { content: [{ type: "text", text: "done" }] } });
+      return Promise.resolve({
+        taskId: "t",
+        status: "completed",
+        result: { content: [{ type: "text", text: "done" }] },
+      });
     },
     onUpdate: (snapshot) => {
       statuses.push(snapshot.status);
@@ -87,7 +102,11 @@ test("pollTask surfaces failure, timeout and input-required states", async () =>
 test("telemetry emits spans to a sink and detaches a faulty sink", () => {
   const events: { name: string; outcome?: string; durationMs?: number }[] = [];
   const previous = setTelemetrySink((event) => {
-    events.push({ name: event.name, ...(event.outcome ? { outcome: event.outcome } : {}), ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}) });
+    events.push({
+      name: event.name,
+      ...(event.outcome ? { outcome: event.outcome } : {}),
+      ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+    });
   });
   try {
     const span = startTelemetrySpan("mcp.request", { server: "mock" });

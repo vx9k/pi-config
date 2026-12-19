@@ -47,7 +47,27 @@ function candidatePaths(fromPath: string, specifier: string): string[] {
     else base.push(part);
   }
   const joined = base.join("/");
-  const extensions = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py", ".rs", ".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".zig", ".nix", ".rb"];
+  const extensions = [
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".mts",
+    ".cts",
+    ".py",
+    ".rs",
+    ".go",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".hpp",
+    ".zig",
+    ".nix",
+    ".rb",
+  ];
   return [
     joined,
     ...extensions.map((ext) => `${joined}${ext}`),
@@ -66,7 +86,10 @@ function tokenizeFocus(text: string | undefined): Set<string> {
   for (const match of text.matchAll(/[A-Za-z_$][A-Za-z0-9_$./-]{2,}/g)) {
     const term = match[0].toLowerCase().replace(/\/+$/, "");
     terms.add(term);
-    const base = term.split("/").at(-1)?.replace(/\.[a-z0-9]+$/, "");
+    const base = term
+      .split("/")
+      .at(-1)
+      ?.replace(/\.[a-z0-9]+$/, "");
     if (base && base.length >= 3) terms.add(base);
   }
   return terms;
@@ -75,7 +98,11 @@ function tokenizeFocus(text: string | undefined): Set<string> {
 function pathMatches(path: string, terms: ReadonlySet<string>): boolean {
   const lower = path.toLowerCase();
   for (const term of terms) {
-    if (term.includes("/") ? lower.includes(term) : lower.split("/").some((part) => part === term || part.startsWith(term))) {
+    if (
+      term.includes("/")
+        ? lower.includes(term)
+        : lower.split("/").some((part) => part === term || part.startsWith(term))
+    ) {
       return true;
     }
   }
@@ -122,7 +149,8 @@ export function rankRepoMap(files: readonly FileSummary[], options: RankOptions 
     for (const [path, targets] of edges) {
       const current = ranks.get(path) ?? 0;
       if (targets.length === 0) {
-        for (const candidate of paths) next.set(candidate, (next.get(candidate) ?? 0) + (damping * current) / paths.length);
+        for (const candidate of paths)
+          next.set(candidate, (next.get(candidate) ?? 0) + (damping * current) / paths.length);
         continue;
       }
       for (const target of targets) {
@@ -163,10 +191,6 @@ export function rankRepoMap(files: readonly FileSummary[], options: RankOptions 
     return { summary, score, symbols };
   });
 
-  ranked.sort(
-    (a, b) =>
-      b.score - a.score ||
-      a.summary.path.localeCompare(b.summary.path),
-  );
+  ranked.sort((a, b) => b.score - a.score || a.summary.path.localeCompare(b.summary.path));
   return options.maxFiles !== undefined ? ranked.slice(0, options.maxFiles) : ranked;
 }

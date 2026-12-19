@@ -53,9 +53,15 @@ test("proxy target validation enforces allowlist, deny list, ports and private I
   await assert.rejects(() => evaluateProxyTarget("github.com", 8080, config(), fakeLookup), /port not allowed/);
   await assert.rejects(() => evaluateProxyTarget("140.82.112.3", 443, config(), fakeLookup), /IP literal/);
   await assert.rejects(() => evaluateProxyTarget("internal.github.com", 443, config(), fakeLookup), /blocked address/);
-  await assert.rejects(() => evaluateProxyTarget("missing.example", 443, config({ allowDomains: ["*.example"] }), fakeLookup), /DNS resolution failed/);
   await assert.rejects(
-    () => evaluateProxyTarget("metadata.internal", 443, config({ allowDomains: ["*.internal"] }), () => Promise.resolve([{ address: "1.1.1.1", family: 4 }])),
+    () => evaluateProxyTarget("missing.example", 443, config({ allowDomains: ["*.example"] }), fakeLookup),
+    /DNS resolution failed/,
+  );
+  await assert.rejects(
+    () =>
+      evaluateProxyTarget("metadata.internal", 443, config({ allowDomains: ["*.internal"] }), () =>
+        Promise.resolve([{ address: "1.1.1.1", family: 4 }]),
+      ),
     /domain not allowed/,
   );
 });
@@ -85,7 +91,9 @@ function canConnect(socketPath: string): Promise<boolean> {
       socket.destroy();
       resolve(true);
     });
-    socket.once("error", () => { resolve(false); });
+    socket.once("error", () => {
+      resolve(false);
+    });
   });
 }
 

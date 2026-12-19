@@ -101,7 +101,8 @@ export function parseJsonlOutput(output: string): ParsedSubagentOutput {
       usage.output += typeof usageRecord["output"] === "number" ? usageRecord["output"] : 0;
       usage.cacheRead += typeof usageRecord["cacheRead"] === "number" ? usageRecord["cacheRead"] : 0;
       usage.cacheWrite += typeof usageRecord["cacheWrite"] === "number" ? usageRecord["cacheWrite"] : 0;
-      usage.contextTokens = typeof usageRecord["totalTokens"] === "number" ? usageRecord["totalTokens"] : usage.contextTokens;
+      usage.contextTokens =
+        typeof usageRecord["totalTokens"] === "number" ? usageRecord["totalTokens"] : usage.contextTokens;
       if (isRecord(usageRecord["cost"]) && typeof usageRecord["cost"]["total"] === "number") {
         usage.cost += usageRecord["cost"]["total"];
       }
@@ -136,9 +137,7 @@ export interface SubagentProcessResult {
  * Run a child pi process with a timeout, turn cap and output cap. SIGTERM is
  * sent first, SIGKILL after a short grace period.
  */
-export async function runSubagentProcess(
-  options: SubagentProcessOptions,
-): Promise<SubagentProcessResult> {
+export async function runSubagentProcess(options: SubagentProcessOptions): Promise<SubagentProcessResult> {
   return await new Promise<SubagentProcessResult>((resolvePromise) => {
     const stderr = new LineRingBuffer(200, 64 * 1024);
     let stdout = "";
@@ -190,10 +189,13 @@ export async function runSubagentProcess(
       stop();
     };
 
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, Math.max(1000, options.timeoutMs));
+    const timeout = setTimeout(
+      () => {
+        timedOut = true;
+        stop();
+      },
+      Math.max(1000, options.timeoutMs),
+    );
 
     try {
       child = spawn(options.command, options.args, {

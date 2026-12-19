@@ -42,7 +42,11 @@ function options(platform: PlatformInfo, overrides: Partial<DesktopOptions> = {}
     pwsh: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
     powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     clip: "C:\\Windows\\System32\\clip.exe",
-    opener: platform.isWindows ? "C:\\Windows\\System32\\explorer.exe" : platform.isMacOS ? "/usr/bin/open" : "/usr/bin/xdg-open",
+    opener: platform.isWindows
+      ? "C:\\Windows\\System32\\explorer.exe"
+      : platform.isMacOS
+        ? "/usr/bin/open"
+        : "/usr/bin/xdg-open",
     ...overrides,
   };
 }
@@ -59,7 +63,9 @@ test("clipboard plans are platform-specific and never interpolate text", () => {
   assert.deepEqual(macPlan, { argv: ["pbcopy"], stdin: "hi" });
   assert.deepEqual(planClipboardRead({ platform: mac() }), { argv: ["pbpaste"] });
 
-  assert.deepEqual(planClipboardRead({ platform: lin(), clipboard: "wayland" }), { argv: ["wl-paste", "--no-newline"] });
+  assert.deepEqual(planClipboardRead({ platform: lin(), clipboard: "wayland" }), {
+    argv: ["wl-paste", "--no-newline"],
+  });
   assert.deepEqual(planClipboardWrite({ platform: lin(), clipboard: "xclip", text: "x" }), {
     argv: ["xclip", "-selection", "clipboard", "-i"],
     stdin: "x",
@@ -131,7 +137,11 @@ test("drive plans and parsers", () => {
   assert.deepEqual(parsePsDriveJson("not json"), []);
 
   const df = parseDf(
-    ["Filesystem 1024-blocks Used Available Capacity Mounted on", "/dev/sda1 1000 400 600 40% /", "tmpfs 100 0 100 0% /run"].join("\n"),
+    [
+      "Filesystem 1024-blocks Used Available Capacity Mounted on",
+      "/dev/sda1 1000 400 600 40% /",
+      "tmpfs 100 0 100 0% /run",
+    ].join("\n"),
   );
   assert.deepEqual(df, [
     { name: "/dev/sda1", root: "/", usedBytes: 409_600, freeBytes: 614_400 },

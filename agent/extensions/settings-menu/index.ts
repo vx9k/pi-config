@@ -54,9 +54,10 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     const agentDir = getAgentDir();
-    const files = Object.fromEntries(
-      CONFIG_KEYS.map((key) => [key, join(agentDir, configFileName(key))]),
-    ) as Record<ConfigKey, string>;
+    const files = Object.fromEntries(CONFIG_KEYS.map((key) => [key, join(agentDir, configFileName(key))])) as Record<
+      ConfigKey,
+      string
+    >;
     const store = {} as Record<ConfigKey, Record<string, unknown>>;
     for (const key of CONFIG_KEYS) {
       try {
@@ -71,9 +72,7 @@ export default function (pi: ExtensionAPI) {
     }
     const mcpServers = store.mcp["mcpServers"];
     const mcpNames =
-      mcpServers && typeof mcpServers === "object" && !Array.isArray(mcpServers)
-        ? Object.keys(mcpServers)
-        : [];
+      mcpServers && typeof mcpServers === "object" && !Array.isArray(mcpServers) ? Object.keys(mcpServers) : [];
     const categories = buildCategories(mcpNames);
     const pendingWrites: Promise<void>[] = [];
 
@@ -140,7 +139,9 @@ export default function (pi: ExtensionAPI) {
             }
             tui.requestRender();
           },
-          () => { subDone(undefined); },
+          () => {
+            subDone(undefined);
+          },
           { enableSearch: true },
         );
         let subHeaderRows = 0;
@@ -173,8 +174,7 @@ export default function (pi: ExtensionAPI) {
         label: category.label,
         currentValue: `${category.settings.length} option${category.settings.length === 1 ? "" : "s"} ›`,
         description: category.description,
-        submenu: (_current: string, subDone: (value?: string) => void) =>
-          createSubmenuComponent(category, subDone),
+        submenu: (_current: string, subDone: (value?: string) => void) => createSubmenuComponent(category, subDone),
       }));
 
       const rootList = new SettingsList(
@@ -184,7 +184,9 @@ export default function (pi: ExtensionAPI) {
         () => {
           // root items open submenus; each submenu saves its own values
         },
-        () => { done(undefined); },
+        () => {
+          done(undefined);
+        },
         { enableSearch: true },
       );
 

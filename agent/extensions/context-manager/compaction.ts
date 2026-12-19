@@ -6,12 +6,7 @@
 
 export type AutoCompactMode = "off" | "auto" | "aggressive" | "conservative";
 
-export const AUTO_COMPACT_MODES: readonly AutoCompactMode[] = [
-  "off",
-  "auto",
-  "aggressive",
-  "conservative",
-];
+export const AUTO_COMPACT_MODES: readonly AutoCompactMode[] = ["off", "auto", "aggressive", "conservative"];
 
 export function isAutoCompactMode(value: unknown): value is AutoCompactMode {
   return typeof value === "string" && (AUTO_COMPACT_MODES as readonly string[]).includes(value);
@@ -83,7 +78,10 @@ function modeRatios(mode: Exclude<AutoCompactMode, "off">): { trigger: number; t
 }
 
 /** Tighter headroom on small windows; a hard latency/cost ceiling on huge ones. */
-function windowAdjustments(window: number, windowKind: CompactionPlan["windowClass"]): {
+function windowAdjustments(
+  window: number,
+  windowKind: CompactionPlan["windowClass"],
+): {
   triggerDelta: number;
   targetDelta: number;
   maxTrigger: number;
@@ -150,18 +148,14 @@ export function calculateCompactionPlan(input: CompactionPlanInput): CompactionP
   const rawDeadband = Math.max(MIN_DEADBAND, Math.min(triggerTokens * 0.12, window * 0.08));
   const targetCeiling = Math.max(outputReserve + MIN_DEADBAND, triggerTokens - rawDeadband);
   const targetTokens = roundTokens(clamp(rawTarget, outputReserve + MIN_DEADBAND, targetCeiling));
-  const deadbandTokens = roundTokens(
-    Math.max(MIN_DEADBAND, Math.min(triggerTokens - targetTokens, window * 0.08)),
-  );
+  const deadbandTokens = roundTokens(Math.max(MIN_DEADBAND, Math.min(triggerTokens - targetTokens, window * 0.08)));
   const growth = Math.max(0, input.growthTokensPerTurn ?? 0);
   const cooldownTurns = clamp(
     Math.ceil((triggerTokens - targetTokens) / Math.max(1_024, growth)),
     MIN_COOLDOWN_TURNS,
     MAX_COOLDOWN_TURNS,
   );
-  const summarizeAtTokens = roundTokens(
-    Math.min(triggerTokens, targetTokens + Math.max(MIN_DEADBAND, deadbandTokens)),
-  );
+  const summarizeAtTokens = roundTokens(Math.min(triggerTokens, targetTokens + Math.max(MIN_DEADBAND, deadbandTokens)));
 
   return {
     mode: input.mode,
@@ -179,11 +173,7 @@ export function calculateCompactionPlan(input: CompactionPlanInput): CompactionP
 }
 
 /** Pre-flight: projected usage includes the observed growth for the next turn. */
-export function projectedTokens(
-  usageTokens: number,
-  growthTokensPerTurn: number,
-  planningHorizon = 1,
-): number {
+export function projectedTokens(usageTokens: number, growthTokensPerTurn: number, planningHorizon = 1): number {
   return Math.max(0, usageTokens) + Math.max(0, growthTokensPerTurn) * Math.max(0, planningHorizon);
 }
 
@@ -211,9 +201,7 @@ export function evaluatePressure(input: {
   }
   const cooldown = input.cooldownOverride ?? plan.cooldownTurns;
   const cooldownRemaining =
-    input.lastCompactionTurn === null
-      ? 0
-      : Math.max(0, input.lastCompactionTurn + cooldown - input.turnIndex);
+    input.lastCompactionTurn === null ? 0 : Math.max(0, input.lastCompactionTurn + cooldown - input.turnIndex);
   if (cooldownRemaining > 0) {
     return {
       triggered: false,

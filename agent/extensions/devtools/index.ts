@@ -3,11 +3,7 @@ import { stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { relative, resolve, sep } from "node:path";
 import { StringEnum } from "@earendil-works/pi-ai";
-import {
-  getAgentDir,
-  type ExtensionAPI,
-  type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createSandboxRuntime, findExecutable, type SandboxRuntime } from "../shared/sandbox.ts";
 import { loadDevtoolsConfig, loadDevtoolsConfigResult, devtoolsConfigPath } from "./config.ts";
@@ -150,10 +146,7 @@ async function gitRepoViewFallback(ctx: GitContext): Promise<{ text: string; det
   };
 }
 
-function convertLspDiagnostics(
-  raw: unknown,
-  workspace: string,
-): ProjectDiagnostic[] {
+function convertLspDiagnostics(raw: unknown, workspace: string): ProjectDiagnostic[] {
   if (!Array.isArray(raw)) return [];
   const out: ProjectDiagnostic[] = [];
   for (const item of raw) {
@@ -211,10 +204,7 @@ function dedupeDiagnostics(diagnostics: readonly ProjectDiagnostic[]): ProjectDi
   }
   out.sort(
     (a, b) =>
-      a.file.localeCompare(b.file) ||
-      a.line - b.line ||
-      a.column - b.column ||
-      a.severity.localeCompare(b.severity),
+      a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || a.severity.localeCompare(b.severity),
   );
   return out;
 }
@@ -229,7 +219,7 @@ export default function (pi: ExtensionAPI) {
     promptGuidelines: [
       "Use git status/diff/log/show/branches instead of raw bash git for common inspection; use git add/commit/push when asked to commit or publish changes.",
       "Use git run for subcommands not covered by structured actions (clone, switch, restore, reset, merge, rebase, blame, reflog, worktree, …). Omit command to pass a full argv including global options. run is non-interactive, changes apply immediately, and network availability follows git.network.",
-      "Use git help with a command (e.g. \"stash push\") or without a topic to list commands, and git version to check the installed git, before relying on unfamiliar flags. Use web_search for upstream release notes.",
+      'Use git help with a command (e.g. "stash push") or without a topic to list commands, and git version to check the installed git, before relying on unfamiliar flags. Use web_search for upstream release notes.',
       "The git tool is sandboxed: network is disabled in agent/devtools.json unless git.network is true; enable sandbox.json ssh for SSH signing/agent forwarding.",
     ],
     parameters: Type.Object({
@@ -252,8 +242,8 @@ export default function (pi: ExtensionAPI) {
         "help",
         "run",
       ] as const),
-      topic: Type.Optional(Type.String({ description: "Command/subcommand for help, e.g. \"stash push\"" })),
-      command: Type.Optional(Type.String({ description: "Top-level git command for action=run, e.g. \"rebase\"" })),
+      topic: Type.Optional(Type.String({ description: 'Command/subcommand for help, e.g. "stash push"' })),
+      command: Type.Optional(Type.String({ description: 'Top-level git command for action=run, e.g. "rebase"' })),
       args: Type.Optional(
         Type.Array(Type.String({ description: "Arguments for action=run (full argv when command is omitted)" })),
       ),
@@ -277,9 +267,7 @@ export default function (pi: ExtensionAPI) {
       annotated: Type.Optional(Type.Boolean({ description: "Create an annotated tag" })),
       allowEmpty: Type.Optional(Type.Boolean({ description: "Commit --allow-empty" })),
       noEdit: Type.Optional(Type.Boolean({ description: "Commit/amend without editing the message" })),
-      stashAction: Type.Optional(
-        StringEnum(["push", "list", "pop", "apply", "drop", "show"] as const),
-      ),
+      stashAction: Type.Optional(StringEnum(["push", "list", "pop", "apply", "drop", "show"] as const)),
       includeUntracked: Type.Optional(Type.Boolean({ description: "Stash push -u" })),
       stashRef: Type.Optional(Type.String({ description: "Stash ref like stash@{0}" })),
       message: Type.Optional(Type.String({ description: "Commit/tag/stash message" })),
@@ -389,7 +377,9 @@ export default function (pi: ExtensionAPI) {
         const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec });
         if (!isGitOk(result)) throw gitFailure(result, action);
         return {
-          content: [{ type: "text" as const, text: `${action === "add" ? "Staged" : "Unstaged"}: ${safePaths.join(", ")}` }],
+          content: [
+            { type: "text" as const, text: `${action === "add" ? "Staged" : "Unstaged"}: ${safePaths.join(", ")}` },
+          ],
           details: { action, paths: safePaths },
         };
       }
@@ -545,9 +535,7 @@ export default function (pi: ExtensionAPI) {
       ] as const),
       host: Type.Optional(Type.String({ description: "GitHub hostname for auth_status" })),
       repo: Type.Optional(Type.String({ description: "GitHub repo (owner/repo)" })),
-      target: Type.Optional(
-        Type.Union([Type.String(), Type.Number()], { description: "PR/issue/run number or URL" }),
-      ),
+      target: Type.Optional(Type.Union([Type.String(), Type.Number()], { description: "PR/issue/run number or URL" })),
       state: Type.Optional(Type.String({ description: "List state: open, closed, merged, all" })),
       limit: Type.Optional(Type.Number({ description: "List limit (1-100)" })),
       search: Type.Optional(Type.String({ description: "Search query for list actions" })),
@@ -564,18 +552,18 @@ export default function (pi: ExtensionAPI) {
       method: Type.Optional(StringEnum(["GET", "POST", "PATCH", "PUT", "DELETE"] as const)),
       endpoint: Type.Optional(Type.String({ description: "GitHub REST endpoint path for api" })),
       fields: Type.Optional(
-        Type.Record(
-          Type.String(),
-          Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]),
-          { description: "API fields (-f strings / -F typed values)" },
-        ),
+        Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]), {
+          description: "API fields (-f strings / -F typed values)",
+        }),
       ),
       headers: Type.Optional(Type.Array(Type.String({ description: "Extra HTTP header (Name: value)" }))),
       log: Type.Optional(Type.Boolean({ description: "run_view --log" })),
       logFailed: Type.Optional(Type.Boolean({ description: "run_view --log-failed" })),
       args: Type.Optional(Type.Array(Type.String({ description: "Arguments for action=raw or action=run" }))),
-      command: Type.Optional(Type.String({ description: "gh command for action=run, e.g. \"release\"" })),
-      topic: Type.Optional(Type.String({ description: "Help topic/command path for action=help, e.g. \"release create\"" })),
+      command: Type.Optional(Type.String({ description: 'gh command for action=run, e.g. "release"' })),
+      topic: Type.Optional(
+        Type.String({ description: 'Help topic/command path for action=help, e.g. "release create"' }),
+      ),
       timeoutSec: Type.Optional(Type.Number({ description: "Timeout override in seconds" })),
     }),
     executionMode: "sequential",
@@ -703,7 +691,9 @@ export default function (pi: ExtensionAPI) {
       if (requested.length > 0) {
         const missing = requested.filter((id) => !checks.some((c) => c.id === id));
         if (missing.length > 0) {
-          throw new Error(`Unknown check id(s): ${missing.join(", ")}. Available: ${checks.map((c) => c.id).join(", ")}`);
+          throw new Error(
+            `Unknown check id(s): ${missing.join(", ")}. Available: ${checks.map((c) => c.id).join(", ")}`,
+          );
         }
         selected = checks.filter((c) => requested.includes(c.id));
       }
@@ -735,7 +725,9 @@ export default function (pi: ExtensionAPI) {
         const missing = selected.filter((check) => check.available === false);
         selected = selected.filter((check) => check.available !== false);
         if (selected.length === 0) {
-          const detail = missing.map((check) => `${check.id} (${check.requiredExecutable ?? "missing tool"})`).join(", ");
+          const detail = missing
+            .map((check) => `${check.id} (${check.requiredExecutable ?? "missing tool"})`)
+            .join(", ");
           return {
             content: [{ type: "text" as const, text: `No runnable checks; missing: ${detail}` }],
             details: { action: "run", results: [] },
@@ -904,7 +896,9 @@ export default function (pi: ExtensionAPI) {
               if (fromDetails.length > 0) diagnostics.push(...fromDetails);
               else {
                 const text = nestedText(nested);
-                diagnostics.push(...parseDiagnostics(text, "lsp", workspace, { patterns: config.diagnostics.patterns }));
+                diagnostics.push(
+                  ...parseDiagnostics(text, "lsp", workspace, { patterns: config.diagnostics.patterns }),
+                );
               }
             } else {
               lspInfo["ok"] = false;
@@ -951,7 +945,11 @@ export default function (pi: ExtensionAPI) {
             timedOut: result.timedOut,
             durationMs: result.durationMs,
           });
-          diagnostics.push(...parseDiagnostics(result.combined, `check:${check.id}`, workspace, { patterns: config.diagnostics.patterns }));
+          diagnostics.push(
+            ...parseDiagnostics(result.combined, `check:${check.id}`, workspace, {
+              patterns: config.diagnostics.patterns,
+            }),
+          );
         }
       }
 
@@ -959,9 +957,7 @@ export default function (pi: ExtensionAPI) {
       const limited = filtered.slice(0, config.diagnostics.maxItems);
       const checkSummaryText =
         checkSummaries.length > 0
-          ? `Checks: ${checkSummaries
-              .map((c) => `${c.id}=${c.ok ? "ok" : `fail(${c.exitCode ?? "?"})`}`)
-              .join(", ")}`
+          ? `Checks: ${checkSummaries.map((c) => `${c.id}=${c.ok ? "ok" : `fail(${c.exitCode ?? "?"})`}`).join(", ")}`
           : "Checks: none run";
       const lspError = typeof lspInfo["error"] === "string" && !lspInfo["ok"] ? `\nLSP: ${lspInfo["error"]}` : "";
       const text = `${formatProjectDiagnostics(limited, workspace, config.diagnostics.maxItems)}\n${checkSummaryText}${lspError}`;
@@ -990,9 +986,7 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: Type.Object({
       action: StringEnum(["diff", "review"] as const),
-      base: Type.Optional(
-        Type.String({ description: "Base ref for branch review (merge-base .. HEAD), or \"auto\"" }),
-      ),
+      base: Type.Optional(Type.String({ description: 'Base ref for branch review (merge-base .. HEAD), or "auto"' })),
       staged: Type.Optional(Type.Boolean({ description: "Review staged changes only" })),
       path: Type.Optional(Type.String({ description: "Limit to a workspace path" })),
       maxBytes: Type.Optional(Type.Number({ description: "Max diff bytes (default from config)" })),
@@ -1013,15 +1007,9 @@ export default function (pi: ExtensionAPI) {
         config,
         signal: _signal,
       };
-      const maxBytes = Math.min(
-        512 * 1024,
-        Math.max(1024, params.maxBytes ?? config.review.maxDiffBytes),
-      );
-      const safePaths = params.path
-        ? await validateGitPaths([params.path], { workspace, runtime })
-        : [];
-      const requestedBase =
-        params.base === "auto" ? await detectDefaultBase(gitCtx) : params.base;
+      const maxBytes = Math.min(512 * 1024, Math.max(1024, params.maxBytes ?? config.review.maxDiffBytes));
+      const safePaths = params.path ? await validateGitPaths([params.path], { workspace, runtime }) : [];
+      const requestedBase = params.base === "auto" ? await detectDefaultBase(gitCtx) : params.base;
       if (params.base === "auto" && !requestedBase) {
         throw new Error("Could not detect a default base branch; pass base explicitly.");
       }
@@ -1079,7 +1067,9 @@ export default function (pi: ExtensionAPI) {
       }
       const risks: DiffRisk[] = scanDiffRisks(diffText);
       for (const file of files) {
-        if (/(^|\/)(\.env(\.|$)|id_rsa|id_ed25519|credentials|secrets?\.(json|ya?ml)|.*\.(pem|key))$/i.test(file.path)) {
+        if (
+          /(^|\/)(\.env(\.|$)|id_rsa|id_ed25519|credentials|secrets?\.(json|ya?ml)|.*\.(pem|key))$/i.test(file.path)
+        ) {
           risks.push({
             kind: "sensitive-file",
             message: `Changed file may contain secrets: ${file.path}`,
@@ -1107,12 +1097,12 @@ export default function (pi: ExtensionAPI) {
         `${files.length} file(s) changed, +${insertions} -${deletions}${binaryCount ? `, ${binaryCount} binary` : ""}`,
       );
       for (const file of files) {
-        lines.push(
-          `  ${file.binary ? "BIN" : `+${file.insertions} -${file.deletions}`} ${file.path}`,
-        );
+        lines.push(`  ${file.binary ? "BIN" : `+${file.insertions} -${file.deletions}`} ${file.path}`);
       }
       if (untracked.length > 0 && !hasBase) {
-        lines.push(`Untracked (${untracked.length}): ${untracked.slice(0, 30).join(", ")}${untracked.length > 30 ? " ..." : ""}`);
+        lines.push(
+          `Untracked (${untracked.length}): ${untracked.slice(0, 30).join(", ")}${untracked.length > 30 ? " ..." : ""}`,
+        );
       }
       if (testFiles.length > 0) lines.push(`Tests touched: ${testFiles.join(", ")}`);
       else lines.push("Tests touched: none");

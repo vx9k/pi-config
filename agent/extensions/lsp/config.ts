@@ -253,9 +253,7 @@ export function lspConfigPath(agentDir: string): string {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function cloneServer(s: LspServerConfig): LspServerConfig {
@@ -329,7 +327,9 @@ function mergeServer(base: LspServerConfig | undefined, id: string, raw: unknown
     env: stringRecord(r["env"], defaults.env),
     extraReadOnly: stringArray(r["extraReadOnly"], defaults.extraReadOnly),
     extraWritable: stringArray(r["extraWritable"], defaults.extraWritable),
-    ...(r["initializationOptions"] && typeof r["initializationOptions"] === "object" && !Array.isArray(r["initializationOptions"])
+    ...(r["initializationOptions"] &&
+    typeof r["initializationOptions"] === "object" &&
+    !Array.isArray(r["initializationOptions"])
       ? { initializationOptions: { ...(r["initializationOptions"] as Record<string, unknown>) } }
       : defaults.initializationOptions
         ? { initializationOptions: { ...defaults.initializationOptions } }
@@ -377,12 +377,7 @@ function finalize(root: Record<string, unknown>, servers: LspServerConfig[]): Ls
     timeoutSec: clamp(root["timeoutSec"], DEFAULT_LSP_CONFIG.timeoutSec, 1, 300),
     diagnosticsWaitMs: clamp(root["diagnosticsWaitMs"], DEFAULT_LSP_CONFIG.diagnosticsWaitMs, 0, 30000),
     pullDiagnostics: bool(root["pullDiagnostics"], DEFAULT_LSP_CONFIG.pullDiagnostics),
-    diagnosticsDebounceMs: clamp(
-      root["diagnosticsDebounceMs"],
-      DEFAULT_LSP_CONFIG.diagnosticsDebounceMs,
-      0,
-      10000,
-    ),
+    diagnosticsDebounceMs: clamp(root["diagnosticsDebounceMs"], DEFAULT_LSP_CONFIG.diagnosticsDebounceMs, 0, 10000),
     diagnosticsOnEdit: onEdit === "always" || onEdit === "off" ? onEdit : DEFAULT_LSP_CONFIG.diagnosticsOnEdit,
     autoRestart: bool(root["autoRestart"], DEFAULT_LSP_CONFIG.autoRestart),
     maxRestartsPerMinute: clamp(root["maxRestartsPerMinute"], DEFAULT_LSP_CONFIG.maxRestartsPerMinute, 0, 20),
@@ -484,10 +479,7 @@ const COMPILE_COMMANDS_DIRS = [
  * it when one is present. An explicit --compile-commands-dir wins, and a
  * root-level compile_commands.json keeps clangd's default behaviour.
  */
-export function clangdCompileCommandsArgs(
-  server: Pick<LspServerConfig, "id" | "args">,
-  root: string,
-): string[] {
+export function clangdCompileCommandsArgs(server: Pick<LspServerConfig, "id" | "args">, root: string): string[] {
   if (server.id !== "clangd") return [];
   if (server.args.some((arg) => arg.startsWith("--compile-commands-dir"))) return [];
   if (existsSync(join(root, "compile_commands.json"))) return [];

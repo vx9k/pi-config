@@ -50,7 +50,9 @@ export function parseSubagentResult(text: string): SubagentResult {
   if (!isRecord(parsed)) {
     return {
       findings: [],
-      uncertainties: [bounded(text === "" ? "sub-agent returned no structured findings" : `no structured findings: `, 800)],
+      uncertainties: [
+        bounded(text === "" ? "sub-agent returned no structured findings" : `no structured findings: `, 800),
+      ],
       files: [],
       structured: false,
       raw: text,
@@ -75,9 +77,7 @@ export function parseSubagentResult(text: string): SubagentResult {
         .map((entry) => bounded(entry, 400))
     : [];
   const files = Array.isArray(parsed["files"])
-    ? parsed["files"]
-        .filter((entry): entry is string => typeof entry === "string")
-        .slice(0, 50)
+    ? parsed["files"].filter((entry): entry is string => typeof entry === "string").slice(0, 50)
     : [];
   return { findings, uncertainties, files, structured: true, raw: text };
 }

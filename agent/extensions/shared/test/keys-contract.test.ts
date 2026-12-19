@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  canonicalJson,
-  canonicalKey,
-  keyString,
-  normalizeRemoteUrl,
-  repoIdentity,
-} from "../keys.ts";
+import { canonicalJson, canonicalKey, keyString, normalizeRemoteUrl, repoIdentity } from "../keys.ts";
 
 test("remotes collapse to one canonical namespace across URL forms", () => {
   const forms = [
@@ -30,7 +24,10 @@ test("canonicalKey/keyString compose the five-part cache identity", () => {
   assert.equal(text.split("|").length, 5);
   assert.match(text, /deadbeef/);
   assert.match(text, /src\/a\.ts/);
-  assert.equal(keyString(canonicalKey(identity, "src/a.ts")), `${identity.namespace}|${identity.worktreeId}|deadbeef|src/a.ts|-`);
+  assert.equal(
+    keyString(canonicalKey(identity, "src/a.ts")),
+    `${identity.namespace}|${identity.worktreeId}|deadbeef|src/a.ts|-`,
+  );
 });
 
 test("normalizeRemoteUrl trims, strips .git and lowercases", () => {

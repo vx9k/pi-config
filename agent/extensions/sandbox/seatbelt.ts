@@ -93,7 +93,11 @@ export function buildSeatbeltProfile(options: SeatbeltProfileOptions): string {
 }
 
 /** argv for `sandbox-exec` running `argv` under `profile`. */
-export function buildSeatbeltArgs(profile: string, argv: readonly string[], sandboxExec = "/usr/bin/sandbox-exec"): string[] {
+export function buildSeatbeltArgs(
+  profile: string,
+  argv: readonly string[],
+  sandboxExec = "/usr/bin/sandbox-exec",
+): string[] {
   return [sandboxExec, "-p", profile, ...argv];
 }
 

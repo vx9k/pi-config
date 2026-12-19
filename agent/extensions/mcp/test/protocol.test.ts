@@ -70,7 +70,10 @@ test("x-mcp-header annotations are validated and mirrored from arguments", () =>
   };
   const collected = collectMcpHeaderParams(schema);
   assert.equal(collected.error, undefined);
-  assert.deepEqual(collected.params.map((param) => param.name), ["Region", "Tenant"]);
+  assert.deepEqual(
+    collected.params.map((param) => param.name),
+    ["Region", "Tenant"],
+  );
   const headers = buildStreamableHttpHeaders({
     protocolVersion: PROTOCOL_2026,
     method: "tools/call",
@@ -92,8 +95,15 @@ test("x-mcp-header annotations are validated and mirrored from arguments", () =>
 });
 
 test("invalid x-mcp-header annotations invalidate the tool definition", () => {
-  assert.match(collectMcpHeaderParams({ type: "object", properties: { a: { type: "number", "x-mcp-header": "A" } } }).error ?? "", /string, integer or boolean/);
-  assert.match(collectMcpHeaderParams({ type: "object", properties: { a: { type: "string", "x-mcp-header": "bad name" } } }).error ?? "", /valid HTTP field name/);
+  assert.match(
+    collectMcpHeaderParams({ type: "object", properties: { a: { type: "number", "x-mcp-header": "A" } } }).error ?? "",
+    /string, integer or boolean/,
+  );
+  assert.match(
+    collectMcpHeaderParams({ type: "object", properties: { a: { type: "string", "x-mcp-header": "bad name" } } })
+      .error ?? "",
+    /valid HTTP field name/,
+  );
   assert.match(
     collectMcpHeaderParams({
       type: "object",
@@ -133,7 +143,10 @@ test("content blocks parse into typed variants, including unknown blocks", () =>
   assert.equal(link?.type, "resource_link");
   const embedded = parseContentBlock({ type: "resource", resource: { uri: "file:///a", blob: "AA==" } });
   assert.equal(embedded?.type, "resource");
-  assert.deepEqual(parseContentBlock({ type: "hologram", data: 1 }), { type: "unknown", raw: { type: "hologram", data: 1 } });
+  assert.deepEqual(parseContentBlock({ type: "hologram", data: 1 }), {
+    type: "unknown",
+    raw: { type: "hologram", data: 1 },
+  });
 });
 
 test("tool results distinguish isError from protocol errors", () => {
@@ -166,7 +179,9 @@ test("structuredContent validation finds actionable issues", () => {
   assert.match(text, /\$\.tags\[0\]: expected string/);
   assert.match(text, /\$\.extra: additional properties are not allowed/);
   assert.match(
-    validateStructuredContent({ type: "object", required: ["id"] }, {}).map((issue) => issue.path).join(","),
+    validateStructuredContent({ type: "object", required: ["id"] }, {})
+      .map((issue) => issue.path)
+      .join(","),
     /\$\.id/,
   );
 });

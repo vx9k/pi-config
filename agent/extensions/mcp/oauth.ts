@@ -130,8 +130,7 @@ export function parseAuthorizationServerMetadata(
       typeof value["registration_endpoint"] === "string" ? value["registration_endpoint"] : undefined,
     scopesSupported: stringArrayOf(value["scopes_supported"]),
     codeChallengeMethods: stringArrayOf(value["code_challenge_methods_supported"]),
-    authorizationResponseIssParameterSupported:
-      value["authorization_response_iss_parameter_supported"] === true,
+    authorizationResponseIssParameterSupported: value["authorization_response_iss_parameter_supported"] === true,
     clientIdMetadataDocumentSupported: value["client_id_metadata_document_supported"] === true,
   };
 }
@@ -435,7 +434,7 @@ export class TokenStore {
 
   constructor(options: TokenStoreOptions) {
     this.options = options;
-    this.keychain = options.keychain === null ? undefined : options.keychain ?? systemKeychain();
+    this.keychain = options.keychain === null ? undefined : (options.keychain ?? systemKeychain());
   }
 
   describeBackend(): string {
@@ -656,9 +655,7 @@ export class OAuthClient {
     }
     const callback = new URL(callbackUrl);
     const defaultCimdAllowed =
-      configured?.clientName === undefined &&
-      isLoopbackHost(callback.hostname) &&
-      callback.pathname === "/callback";
+      configured?.clientName === undefined && isLoopbackHost(callback.hostname) && callback.pathname === "/callback";
     if (metadata.clientIdMetadataDocumentSupported && defaultCimdAllowed) {
       // CIMD is the preferred registration mechanism for public clients; the
       // document URL doubles as the client id.
@@ -709,7 +706,9 @@ export class OAuthClient {
     });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
-      throw new OAuthError(`token endpoint returned HTTP ${response.status}${text === "" ? "" : `: ${text.slice(0, 200)}`}`);
+      throw new OAuthError(
+        `token endpoint returned HTTP ${response.status}${text === "" ? "" : `: ${text.slice(0, 200)}`}`,
+      );
     }
     const tokenBody: unknown = await response.json().catch(() => undefined);
     return parseTokenResponse(tokenBody, {

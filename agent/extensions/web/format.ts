@@ -159,7 +159,11 @@ export function normalizeDomains(values: readonly unknown[]): string[] {
   const out: string[] = [];
   for (const value of values) {
     if (typeof value !== "string") continue;
-    const domain = value.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+    const domain = value
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
     if (domain === "" || seen.has(domain)) continue;
     seen.add(domain);
     out.push(domain);

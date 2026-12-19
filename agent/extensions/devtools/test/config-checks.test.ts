@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_DEVTOOLS_CONFIG, loadDevtoolsConfigResult, parseDevtoolsConfig } from "../config.ts";
-import { detectChecks, discoverChecks, formatCheckList, resolveChecks, checkAvailability, checkTouchesChanges } from "../checks.ts";
+import {
+  detectChecks,
+  discoverChecks,
+  formatCheckList,
+  resolveChecks,
+  checkAvailability,
+  checkTouchesChanges,
+} from "../checks.ts";
 
 test("devtools config defaults and validation", () => {
   assert.deepEqual(parseDevtoolsConfig(undefined), DEFAULT_DEVTOOLS_CONFIG);
@@ -189,7 +196,10 @@ test("the repo self-check is discovered only in the config repo", async () => {
     assert.ok(repoChecks.some((check) => check.id === "pi:extensions-ci"));
     assert.ok(repoChecks.some((check) => check.id === "packages/app:pnpm:test"));
     const plainChecks = await discoverChecks(plain, config);
-    assert.equal(plainChecks.some((check) => check.id === "pi:extensions-ci"), false);
+    assert.equal(
+      plainChecks.some((check) => check.id === "pi:extensions-ci"),
+      false,
+    );
   } finally {
     await rm(repo, { recursive: true, force: true });
     await rm(plain, { recursive: true, force: true });
@@ -239,7 +249,10 @@ test("check availability marks missing tools and changed filtering respects cwd"
     assert.equal(checkTouchesChanges({ cwd: "packages/app" }, ["packages/other/src/main.zig"]), false);
     assert.equal(checkTouchesChanges({}, ["README.md"]), true);
     const checks = detectChecks({ files: ["package.json"], packageJson: { scripts: { test: "node --test" } } });
-    assert.match(formatCheckList(checks.map((check) => ({ ...check, available: false, requiredExecutable: "npm" }))), /\[missing: npm\]/);
+    assert.match(
+      formatCheckList(checks.map((check) => ({ ...check, available: false, requiredExecutable: "npm" }))),
+      /\[missing: npm\]/,
+    );
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

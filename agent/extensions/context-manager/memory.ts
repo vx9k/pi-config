@@ -195,8 +195,6 @@ export function formatMemoryForPrompt(snapshot: MemorySnapshot, maxChars: number
 
 export function formatNotesList(snapshot: MemorySnapshot): string {
   const render = (label: string, notes: MemoryNote[]): string[] =>
-    notes.length === 0
-      ? [`${label}: (none)`]
-      : [`${label}:`, ...notes.map((n) => `- [${n.id}] ${oneLine(n.text)}`)];
+    notes.length === 0 ? [`${label}: (none)`] : [`${label}:`, ...notes.map((n) => `- [${n.id}] ${oneLine(n.text)}`)];
   return [...render("Project", snapshot.project), ...render("Global", snapshot.global)].join("\n");
 }

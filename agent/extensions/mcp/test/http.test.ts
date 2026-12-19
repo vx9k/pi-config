@@ -223,10 +223,7 @@ test("Streamable HTTP sends metadata headers, _meta and reads JSON responses", a
     assert.equal("mcp-session-id" in recorded.headers, false);
     assert.equal("last-event-id" in recorded.headers, false);
     const params = recorded.body["params"] as Record<string, unknown>;
-    assert.equal(
-      (params["_meta"] as Record<string, unknown>)["io.modelcontextprotocol/protocolVersion"],
-      "2026-07-28",
-    );
+    assert.equal((params["_meta"] as Record<string, unknown>)["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
   } finally {
     await mock.close();
   }

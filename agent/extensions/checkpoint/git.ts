@@ -95,13 +95,12 @@ export async function createCheckpoint(
     await text(runner, ["add", "-A", "--", ".", ":(exclude).pi/**"], env);
     const tree = await text(runner, ["write-tree"], env);
     const message = `pi checkpoint: ${label}`;
-    const commit = await text(
-      runner,
-      ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", message],
-      identityEnv,
-    );
+    const commit = await text(runner, ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", message], identityEnv);
     const createdAt = Date.now();
-    const id = `${createdAt.toString(36)}-${slug(label)}-${createHash("sha1").update(`${tree}:${String(createdAt)}`).digest("hex").slice(0, 6)}`;
+    const id = `${createdAt.toString(36)}-${slug(label)}-${createHash("sha1")
+      .update(`${tree}:${String(createdAt)}`)
+      .digest("hex")
+      .slice(0, 6)}`;
     const ref = `refs/pi/checkpoints/${worktreeId}/${id}`;
     await text(runner, ["update-ref", ref, commit]);
     return { id, ref, commit, tree, label, createdAt, worktreeId };
@@ -144,19 +143,23 @@ export async function listCheckpoints(
   return entries.sort((a, b) => b.createdAt - a.createdAt).slice(0, max);
 }
 
-export async function checkpointDiff(
-  runner: CheckpointRunner,
-  ref: string,
-  maxBytes = 20000,
-): Promise<string> {
+export async function checkpointDiff(runner: CheckpointRunner, ref: string, maxBytes = 20000): Promise<string> {
   const result = await runner.run(["diff", ref, "--", "."]);
   if (!result.ok) throw failure(result, ["diff", ref]);
   const combined = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}`.trim();
-  return combined.length > maxBytes ? `${combined.slice(0, maxBytes)}\n… diff truncated` : combined || "(no changes since checkpoint)";
+  return combined.length > maxBytes
+    ? `${combined.slice(0, maxBytes)}\n… diff truncated`
+    : combined || "(no changes since checkpoint)";
 }
 
 function safeRelative(path: string): boolean {
-  return path !== "" && !path.startsWith("/") && !path.startsWith("../") && !path.includes("\u0000") && !/^[A-Za-z]:\//.test(path);
+  return (
+    path !== "" &&
+    !path.startsWith("/") &&
+    !path.startsWith("../") &&
+    !path.includes("\u0000") &&
+    !/^[A-Za-z]:\//.test(path)
+  );
 }
 
 async function removeFile(workspace: string, relPath: string): Promise<boolean> {

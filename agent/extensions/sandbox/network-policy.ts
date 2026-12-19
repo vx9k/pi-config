@@ -123,8 +123,7 @@ export const DEFAULT_DENY_DOMAINS: readonly string[] = [
   "metadata.aws.internal",
 ];
 
-const DOMAIN_PATTERN =
-  /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const DOMAIN_PATTERN = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 export function normalizeDomain(input: string): string {
   let host = input.trim().toLowerCase();
@@ -196,7 +195,7 @@ function ipv4Blocked(ip: string): boolean {
   if (value < 0) return true;
   return BLOCKED_V4.some(([network, prefix]) => {
     const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-    return ((value & mask) >>> 0) === ((network & mask) >>> 0);
+    return (value & mask) >>> 0 === (network & mask) >>> 0;
   });
 }
 
@@ -209,9 +208,7 @@ function ipv6Blocked(ip: string): boolean {
   if (lower.startsWith("64:ff9b:")) {
     const nat64Dotted = /^64:ff9b::(\d{1,3}(?:\.\d{1,3}){3})$/.exec(lower)?.[1];
     if (nat64Dotted !== undefined) return ipv4Blocked(nat64Dotted);
-    const tail = (lower.startsWith("64:ff9b::") ? lower.slice(9) : lower.slice(8))
-      .split(":")
-      .filter(Boolean);
+    const tail = (lower.startsWith("64:ff9b::") ? lower.slice(9) : lower.slice(8)).split(":").filter(Boolean);
     const [hiText, loText] = tail.slice(-2);
     if (hiText !== undefined && loText !== undefined) {
       const hi = parseInt(hiText, 16);

@@ -9,11 +9,7 @@
 
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import {
-  getAgentDir,
-  type ExtensionAPI,
-  type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createSandboxRuntime } from "../shared/sandbox.ts";
 import { createGitRunner, type GitRunner } from "../shared/git.ts";
@@ -151,12 +147,12 @@ export default function (pi: ExtensionAPI) {
     const runner = ensured.git;
     const runtime = await createSandboxRuntime(agentDir, workspace);
     if (runtime.policy.permissions.check(runtime.workspace, "read") !== "allowed") {
-      throw new Error(
-        `repo-map: folder is not trusted (${runtime.workspace}); trust it or grant read access first.`,
-      );
+      throw new Error(`repo-map: folder is not trusted (${runtime.workspace}); trust it or grant read access first.`);
     }
     const files = await listFiles(runner, workspace, config);
-    const cache = config.cache ? await RepoMapCache.load(agentDir, ensured.id.namespace, ensured.id.worktreeId) : undefined;
+    const cache = config.cache
+      ? await RepoMapCache.load(agentDir, ensured.id.namespace, ensured.id.worktreeId)
+      : undefined;
     const summaries: FileSummary[] = [];
     const seen = new Set<string>();
     for (const path of files) {
@@ -231,13 +227,19 @@ export default function (pi: ExtensionAPI) {
     return result;
   };
 
-  const promptText = (event: { messageType: "user" | "custom"; prompt?: string; message?: { content: unknown } }): string => {
+  const promptText = (event: {
+    messageType: "user" | "custom";
+    prompt?: string;
+    message?: { content: unknown };
+  }): string => {
     if (event.messageType === "user") return event.prompt ?? "";
     const content = event.message?.content;
     if (typeof content === "string") return content;
     if (Array.isArray(content)) {
       return content
-        .map((block) => (block && typeof block === "object" && "text" in block ? String((block as { text: unknown }).text) : ""))
+        .map((block) =>
+          block && typeof block === "object" && "text" in block ? String((block as { text: unknown }).text) : "",
+        )
         .join("\n");
     }
     return "";
@@ -291,10 +293,7 @@ export default function (pi: ExtensionAPI) {
       delete event.systemPromptOptions.sections["repo_map"];
       if (!injectWarningShown && ctx.hasUI) {
         injectWarningShown = true;
-        ctx.ui.notify(
-          `repo-map: injection skipped (${err instanceof Error ? err.message : String(err)})`,
-          "warning",
-        );
+        ctx.ui.notify(`repo-map: injection skipped (${err instanceof Error ? err.message : String(err)})`, "warning");
       }
     }
   });
@@ -310,9 +309,7 @@ export default function (pi: ExtensionAPI) {
       "Signatures are enough to choose targets; use read/grep for bodies.",
     ],
     parameters: Type.Object({
-      focus_paths: Type.Optional(
-        Type.Array(Type.String(), { description: "Workspace-relative paths to prioritize" }),
-      ),
+      focus_paths: Type.Optional(Type.Array(Type.String(), { description: "Workspace-relative paths to prioritize" })),
       token_budget: Type.Optional(Type.Number({ description: "Token budget (default from config)" })),
       refresh: Type.Optional(Type.Boolean({ description: "Ignore the parse cache and re-scan files" })),
     }),
@@ -366,11 +363,19 @@ export default function (pi: ExtensionAPI) {
             tokenBudget: Math.min(20000, Math.max(100, Math.trunc(value))),
             refresh: false,
           });
-          ctx.ui.notify(`repo-map: ~${String(result.tokens)} tokens, ${String(result.files)} file(s) (budget override only).`, "info");
+          ctx.ui.notify(
+            `repo-map: ~${String(result.tokens)} tokens, ${String(result.files)} file(s) (budget override only).`,
+            "info",
+          );
           return;
         }
         if (sub === "refresh") {
-          const result = await build(ctx, { focusPaths: [], focusText: "", tokenBudget: config.tokenBudget, refresh: true });
+          const result = await build(ctx, {
+            focusPaths: [],
+            focusText: "",
+            tokenBudget: config.tokenBudget,
+            refresh: true,
+          });
           ctx.ui.notify(
             `repo-map refreshed: ${String(result.files)} file(s), ${String(result.symbols)} symbol(s), ~${String(result.tokens)} tokens.`,
             "info",
@@ -389,7 +394,12 @@ export default function (pi: ExtensionAPI) {
           );
           return;
         }
-        const result = await build(ctx, { focusPaths: [], focusText: "", tokenBudget: config.tokenBudget, refresh: false });
+        const result = await build(ctx, {
+          focusPaths: [],
+          focusText: "",
+          tokenBudget: config.tokenBudget,
+          refresh: false,
+        });
         ctx.ui.notify(
           `repo-map: ${String(result.files)} file(s), ${String(result.symbols)} symbol(s), ~${String(result.tokens)} tokens (${config.inject}).`,
           "info",

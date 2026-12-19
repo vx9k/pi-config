@@ -61,7 +61,10 @@ test("prunes oldest bulky results, keeps recent ones, and respects the per-turn 
 
   const edits = planPruning({ contextEntries: entries, config: baseConfig });
   assert.equal(edits.length, 2);
-  assert.deepEqual(edits.map((e) => e.targetId), ["t1", "t2"]);
+  assert.deepEqual(
+    edits.map((e) => e.targetId),
+    ["t1", "t2"],
+  );
   const [first] = edits;
   assert.ok(first);
   assert.equal(first.toolName, "bash");
@@ -92,7 +95,10 @@ test("skips already edited, already pruned, tiny, and protected results", () => 
     config: { ...baseConfig, keepRecentToolResults: 1, maxPerTurn: 10 },
   });
   // t1 edited, t2 prunable, t3 already pruned, t4 protected (newest)
-  assert.deepEqual(edits.map((e) => e.targetId), ["t2"]);
+  assert.deepEqual(
+    edits.map((e) => e.targetId),
+    ["t2"],
+  );
 });
 
 test("prunes old image results even when text is short", () => {
@@ -117,13 +123,7 @@ test("prunes old image results even when text is short", () => {
 test("buildPrunedPlaceholder always respects maxChars", () => {
   const text = "line one\nline two " + "word ".repeat(100);
   for (const max of [80, 120, 300]) {
-    const placeholder = buildPrunedPlaceholder(
-      "bash",
-      { command: "cat ".repeat(100) },
-      text,
-      0,
-      max,
-    );
+    const placeholder = buildPrunedPlaceholder("bash", { command: "cat ".repeat(100) }, text, 0, max);
     assert.ok(placeholder.length <= max, `${placeholder.length} > ${max}`);
   }
   assert.ok(buildPrunedPlaceholder("bash", {}, "", 0, 100).length <= 100);

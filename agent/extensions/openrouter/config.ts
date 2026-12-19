@@ -142,9 +142,7 @@ export function configPath(agentDir: string): string {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -165,9 +163,7 @@ function strArray(value: unknown, fallback: string[]): string[] {
 
 function recordArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value)
-    ? value.filter(
-        (v): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v),
-      )
+    ? value.filter((v): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v))
     : [];
 }
 
@@ -217,10 +213,7 @@ export function parseConfig(value: unknown): OpenRouterConfig {
       fallbacks: {
         enabled: bool(fallbacks["enabled"], DEFAULT_CONFIG.routing.fallbacks.enabled),
         models: strArray(fallbacks["models"], DEFAULT_CONFIG.routing.fallbacks.models),
-        sortPartitionNone: bool(
-          fallbacks["sortPartitionNone"],
-          DEFAULT_CONFIG.routing.fallbacks.sortPartitionNone,
-        ),
+        sortPartitionNone: bool(fallbacks["sortPartitionNone"], DEFAULT_CONFIG.routing.fallbacks.sortPartitionNone),
       },
     },
     plugins: {
@@ -240,7 +233,8 @@ export function parseConfig(value: unknown): OpenRouterConfig {
     },
     promptCaching: {
       enabled: bool(promptCaching["enabled"], DEFAULT_CONFIG.promptCaching.enabled),
-      ttl: promptCaching["ttl"] === "1h" ? "1h" : promptCaching["ttl"] === "5m" ? "5m" : DEFAULT_CONFIG.promptCaching.ttl,
+      ttl:
+        promptCaching["ttl"] === "1h" ? "1h" : promptCaching["ttl"] === "5m" ? "5m" : DEFAULT_CONFIG.promptCaching.ttl,
       anthropic: bool(promptCaching["anthropic"], DEFAULT_CONFIG.promptCaching.anthropic),
       openaiExplicit: bool(promptCaching["openaiExplicit"], DEFAULT_CONFIG.promptCaching.openaiExplicit),
       cacheWrites: promptCaching["cacheWrites"] === "off" ? "off" : "auto",

@@ -107,16 +107,11 @@ test("routeSegments is empty without any routing information", () => {
   // `direct` is the default and adds no information.
   assert.deepEqual(routeSegments({ provider: null, strategy: "direct" }), []);
   // Strategy alone is still informative (no provider reported).
-  assert.deepEqual(routeSegments({ provider: null, strategy: "auto" }), [
-    { text: "⇄ auto", tone: "muted" },
-  ]);
+  assert.deepEqual(routeSegments({ provider: null, strategy: "auto" }), [{ text: "⇄ auto", tone: "muted" }]);
 });
 
 test("formatRouteLine joins segments; formatRouteCompact stays short", () => {
-  assert.equal(
-    formatRouteLine({ provider: "deepinfra", attempt: 1, cache: "MISS" }),
-    "⇄ deepinfra · cache MISS",
-  );
+  assert.equal(formatRouteLine({ provider: "deepinfra", attempt: 1, cache: "MISS" }), "⇄ deepinfra · cache MISS");
   assert.equal(formatRouteLine({ provider: null }), "");
   assert.equal(formatRouteCompact({ provider: "together" }), "⇄together");
   assert.equal(

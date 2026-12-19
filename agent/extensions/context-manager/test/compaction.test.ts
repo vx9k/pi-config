@@ -45,11 +45,7 @@ test("modes shift trigger/target deterministically", () => {
   assert.ok(auto.triggerTokens < conservative.triggerTokens);
   assert.equal(off.triggerTokens, off.contextWindow);
   assert.equal(off.cooldownTurns, 0);
-  assert.equal(
-    calculateCompactionPlan({ ...base, mode: "auto" })?.triggerTokens,
-    auto.triggerTokens,
-    "deterministic",
-  );
+  assert.equal(calculateCompactionPlan({ ...base, mode: "auto" })?.triggerTokens, auto.triggerTokens, "deterministic");
 });
 
 test("projected usage includes growth and respects cooldown", () => {

@@ -35,9 +35,17 @@ export interface ScanDiffInput {
 }
 
 const SUPPRESSION_RULES: readonly { rule: ViolationRule; re: RegExp; label: string }[] = [
-  { rule: "ts-suppression", re: /@ts-(?:ignore|expect-error|nocheck)\b/g, label: "@ts-ignore/@ts-expect-error/@ts-nocheck" },
+  {
+    rule: "ts-suppression",
+    re: /@ts-(?:ignore|expect-error|nocheck)\b/g,
+    label: "@ts-ignore/@ts-expect-error/@ts-nocheck",
+  },
   { rule: "lint-suppression", re: /\beslint-disable(?:-next-line|-line)?\b/g, label: "eslint-disable" },
-  { rule: "lint-suppression", re: /\b(?:biome-ignore|oxlint-disable(?:-next-line|-line)?)\b/g, label: "biome/oxlint ignore" },
+  {
+    rule: "lint-suppression",
+    re: /\b(?:biome-ignore|oxlint-disable(?:-next-line|-line)?)\b/g,
+    label: "biome/oxlint ignore",
+  },
   { rule: "formatter-suppression", re: /\bprettier-ignore\b/g, label: "prettier-ignore" },
 ];
 
@@ -199,14 +207,7 @@ export function scanDiff(input: ScanDiffInput): Violation[] {
     DOUBLE_CAST_RE,
     "`as unknown as` double cast is prohibited",
   );
-  pushMatches(
-    violations,
-    path,
-    numbered,
-    "non-null-assertion",
-    NON_NULL_RE,
-    "non-null assertion is prohibited",
-  );
+  pushMatches(violations, path, numbered, "non-null-assertion", NON_NULL_RE, "non-null assertion is prohibited");
   pushMatches(violations, path, numbered, "empty-catch", EMPTY_CATCH_RE, "empty catch block swallows errors");
 
   if (input.testFile === true || isTestPath(path)) {
@@ -227,10 +228,7 @@ export function scanDiff(input: ScanDiffInput): Violation[] {
 
   return violations.sort(
     (a, b) =>
-      a.line - b.line ||
-      a.column - b.column ||
-      a.rule.localeCompare(b.rule) ||
-      a.message.localeCompare(b.message),
+      a.line - b.line || a.column - b.column || a.rule.localeCompare(b.rule) || a.message.localeCompare(b.message),
   );
 }
 
@@ -238,13 +236,14 @@ export function scanDiff(input: ScanDiffInput): Violation[] {
 export function scanCommand(command: string, path = "<bash>"): Violation[] {
   // Searches and printf-only invocations are inspection, not mutation. Only
   // scan commands that can write the matched text to a file.
-  const writes = /(?:>>?|\btee\b|\bsed\s+-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\bpatch\b|\bgit\s+apply\b)/.test(
-    command,
-  );
+  const writes = /(?:>>?|\btee\b|\bsed\s+-[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i|\bpatch\b|\bgit\s+apply\b)/.test(command);
   if (!writes) return [];
   const violations: Violation[] = [];
   for (const suppression of SUPPRESSION_RULES) {
-    const matcher = new RegExp(suppression.re.source, suppression.re.flags.includes("g") ? suppression.re.flags : `${suppression.re.flags}g`);
+    const matcher = new RegExp(
+      suppression.re.source,
+      suppression.re.flags.includes("g") ? suppression.re.flags : `${suppression.re.flags}g`,
+    );
     for (const match of command.matchAll(matcher)) {
       violations.push({
         path,

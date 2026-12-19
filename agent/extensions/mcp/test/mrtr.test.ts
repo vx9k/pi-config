@@ -81,10 +81,12 @@ test("MRTR stops at the configured round cap", async () => {
 test("MRTR fails clearly when no handler is registered or the handler declines", async () => {
   await assert.rejects(
     () =>
-      resolveInputRequired(
-        () => resolved({ resultType: "input_required", inputRequests: { q: elicitation } }),
-        { server: "mock", method: "tools/call", maxRounds: 2, handlers: {} },
-      ),
+      resolveInputRequired(() => resolved({ resultType: "input_required", inputRequests: { q: elicitation } }), {
+        server: "mock",
+        method: "tools/call",
+        maxRounds: 2,
+        handlers: {},
+      }),
     (err: unknown) =>
       err instanceof InputRequiredError && err.message.includes("no handler registered for elicitation/create"),
   );
@@ -108,10 +110,13 @@ test("MRTR aborts when the caller signal is aborted", async () => {
   controller.abort();
   await assert.rejects(
     () =>
-      resolveInputRequired(
-        () => resolved({ resultType: "complete" }),
-        { server: "mock", method: "tools/call", maxRounds: 2, handlers: {}, signal: controller.signal },
-      ),
+      resolveInputRequired(() => resolved({ resultType: "complete" }), {
+        server: "mock",
+        method: "tools/call",
+        maxRounds: 2,
+        handlers: {},
+        signal: controller.signal,
+      }),
     /aborted/,
   );
 });

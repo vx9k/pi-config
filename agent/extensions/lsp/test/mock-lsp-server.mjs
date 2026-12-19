@@ -125,7 +125,13 @@ function handle(msg) {
   }
   if (msg.method === "textDocument/prepareCallHierarchy") {
     const uri = msg.params.textDocument.uri;
-    const item = { name: "main", kind: 12, uri, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } }, selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } } };
+    const item = {
+      name: "main",
+      kind: 12,
+      uri,
+      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } },
+      selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } },
+    };
     send({ jsonrpc: "2.0", id: msg.id, result: [item] });
     return;
   }
@@ -150,7 +156,12 @@ function handle(msg) {
     send({
       jsonrpc: "2.0",
       id: msg.id,
-      result: [{ to: { name: "callee", kind: 12, uri: "file:///callee.ts", range, selectionRange: range }, fromRanges: [range] }],
+      result: [
+        {
+          to: { name: "callee", kind: 12, uri: "file:///callee.ts", range, selectionRange: range },
+          fromRanges: [range],
+        },
+      ],
     });
     return;
   }

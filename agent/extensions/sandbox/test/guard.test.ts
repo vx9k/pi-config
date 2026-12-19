@@ -264,15 +264,24 @@ test("symlink and dangling-link escapes are blocked", async (t) => {
     // A link that resolves outside the trusted root is a permission denial;
     // a dangling link is refused outright.
     if (dirLink) {
-      await assert.rejects(() => resolveReadPath(join(workspace, "escape/secret.txt"), policy), /blocked|no permission grant/);
-      await assert.rejects(() => resolveWritePath(join(workspace, "escape/new.txt"), policy), /blocked|no permission grant/);
+      await assert.rejects(
+        () => resolveReadPath(join(workspace, "escape/secret.txt"), policy),
+        /blocked|no permission grant/,
+      );
+      await assert.rejects(
+        () => resolveWritePath(join(workspace, "escape/new.txt"), policy),
+        /blocked|no permission grant/,
+      );
       await assert.rejects(
         () => resolveWritableDir(join(workspace, "escape", "sub"), policy),
         /blocked|no permission grant/,
       );
     }
     if (fileLink) {
-      await assert.rejects(() => resolveReadPath(join(workspace, "escape-file"), policy), /blocked|no permission grant/);
+      await assert.rejects(
+        () => resolveReadPath(join(workspace, "escape-file"), policy),
+        /blocked|no permission grant/,
+      );
     }
     if (dangling) {
       await assert.rejects(() => resolveWritePath(join(workspace, "dangling"), policy), /blocked/);
@@ -328,7 +337,13 @@ test("Windows policies compare paths case-insensitively", async () => {
     permissions,
     platform: win,
   };
-  await ensureAccess("c:\\users\\tester\\proj\\src\\a.ts", "c:\\users\\tester\\proj\\src\\a.ts", "write", "file", policy);
+  await ensureAccess(
+    "c:\\users\\tester\\proj\\src\\a.ts",
+    "c:\\users\\tester\\proj\\src\\a.ts",
+    "write",
+    "file",
+    policy,
+  );
   await assert.rejects(
     () => ensureAccess("C:\\Windows\\System32\\x.dll", "C:\\Windows\\System32\\x.dll", "read", "file", policy),
     /no permission grant/,

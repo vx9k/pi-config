@@ -7,7 +7,13 @@
 
 import { relative, resolve } from "node:path";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createSandboxRuntime, findExecutable, runSandboxed, type RunResult, type SandboxRuntime } from "../shared/sandbox.ts";
+import {
+  createSandboxRuntime,
+  findExecutable,
+  runSandboxed,
+  type RunResult,
+  type SandboxRuntime,
+} from "../shared/sandbox.ts";
 import { createGitRunner } from "../shared/git.ts";
 import { repoIdentity, type RepoIdentity } from "../shared/keys.ts";
 import { emitPipelineEvent } from "../shared/events.ts";
@@ -39,9 +45,7 @@ function relativePath(workspace: string, absolute: string): string | undefined {
 
 function shellFor(runtime: SandboxRuntime): string {
   const shell =
-    findExecutable("bash", runtime.user) ??
-    findExecutable("sh", runtime.user) ??
-    findExecutable("zsh", runtime.user);
+    findExecutable("bash", runtime.user) ?? findExecutable("sh", runtime.user) ?? findExecutable("zsh", runtime.user);
   if (!shell) throw new Error("verify: no POSIX shell found for check execution.");
   return shell;
 }
@@ -94,10 +98,7 @@ export default function (pi: ExtensionAPI) {
     return selectChecks(detected, files);
   };
 
-  const runChecks = async (
-    ctx: ExtensionContext,
-    files: readonly string[],
-  ): Promise<RunOutcome> => {
+  const runChecks = async (ctx: ExtensionContext, files: readonly string[]): Promise<RunOutcome> => {
     if (activeRun) return await activeRun;
     const run = (async (): Promise<RunOutcome> => {
       const started = Date.now();
@@ -118,7 +119,8 @@ export default function (pi: ExtensionAPI) {
         if (ctx.signal?.aborted) break;
         const checkStarted = Date.now();
         const file = files[0];
-        const command = file !== undefined ? check.command.replaceAll("{file}", file) : check.command.replaceAll("{file}", ".");
+        const command =
+          file !== undefined ? check.command.replaceAll("{file}", file) : check.command.replaceAll("{file}", ".");
         const result = await runSandboxed({
           agentDir,
           workspace,

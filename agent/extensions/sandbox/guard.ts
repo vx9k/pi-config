@@ -85,11 +85,7 @@ export function expandHomeAndEnv(
 }
 
 /** Is `candidate` inside `root` (or equal), using platform case rules? */
-export function isInside(
-  candidate: string,
-  root: string,
-  platform: PlatformInfo = hostPlatform(),
-): boolean {
+export function isInside(candidate: string, root: string, platform: PlatformInfo = hostPlatform()): boolean {
   return isInsidePath(candidate, root, platform);
 }
 
@@ -107,7 +103,9 @@ async function canonicalOrResolved(path: string): Promise<string> {
 
 function resolveFrom(base: string, path: string, home: string, platform: PlatformInfo): string {
   const expanded = expandTilde(path, home, platform);
-  return isAbsolutePath(expanded, platform) ? toAbsolutePath(expanded, platform) : toAbsolutePath(expanded, platform, base);
+  return isAbsolutePath(expanded, platform)
+    ? toAbsolutePath(expanded, platform)
+    : toAbsolutePath(expanded, platform, base);
 }
 
 /**
@@ -122,7 +120,11 @@ export async function createPathPolicy(options: PathPolicyOptions): Promise<Sand
   const permissions =
     options.permissions ??
     new PermissionStore({
-      platform: { isWindows: platform.isWindows, caseInsensitive: platform.caseInsensitive, pathSeparator: platform.pathSeparator },
+      platform: {
+        isWindows: platform.isWindows,
+        caseInsensitive: platform.caseInsensitive,
+        pathSeparator: platform.pathSeparator,
+      },
       home,
       protectedPaths: [],
     });

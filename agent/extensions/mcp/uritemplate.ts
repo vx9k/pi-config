@@ -89,7 +89,8 @@ function expandSimple(operator: string, spec: VariableSpec, value: TemplateValue
   };
   if (isList(value)) {
     if (spec.explode) {
-      const separator = operator === "" ? "," : operator === "#" ? "," : operator === "." ? "." : operator === "/" ? "/" : ",";
+      const separator =
+        operator === "" ? "," : operator === "#" ? "," : operator === "." ? "." : operator === "/" ? "/" : ",";
       return value.map((entry) => encoded(scalarText(entry))).join(separator);
     }
     return value.map((entry) => encoded(scalarText(entry))).join(",");
@@ -157,7 +158,9 @@ function expandVariable(operator: string, spec: VariableSpec, value: TemplateVal
         if (spec.explode) {
           for (const [key, entry] of entries) parts.push(`${encoded(key)}=${encoded(scalarText(entry))}`);
         } else {
-          parts.push(`${encodedKey}=${entries.map(([key, entry]) => `${encoded(key)},${encoded(scalarText(entry))}`).join(",")}`);
+          parts.push(
+            `${encodedKey}=${entries.map(([key, entry]) => `${encoded(key)},${encoded(scalarText(entry))}`).join(",")}`,
+          );
         }
       } else {
         parts.push(`${encodedKey}=${scalar}`);

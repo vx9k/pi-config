@@ -578,11 +578,7 @@ function matchesType(type: string, value: unknown): boolean {
  * returns actionable issues, bounded so a pathological schema cannot flood
  * the model. An absent or non-object schema is treated as "no constraints".
  */
-export function validateStructuredContent(
-  schema: unknown,
-  value: unknown,
-  maxIssues = 12,
-): SchemaIssue[] {
+export function validateStructuredContent(schema: unknown, value: unknown, maxIssues = 12): SchemaIssue[] {
   if (!isRecord(schema) || Object.keys(schema).length === 0) return [];
   const state: ValidationState = { issues: [], maxIssues, depth: 0, root: schema };
   validateNode(schema, value, "$", state);
@@ -677,14 +673,17 @@ function validateNode(schema: unknown, value: unknown, path: string, state: Vali
       }
       const minItems = schema["minItems"];
       const maxItems = schema["maxItems"];
-      if (typeof minItems === "number" && value.length < minItems) addIssue(state, path, `array has fewer than ${minItems} items`);
-      if (typeof maxItems === "number" && value.length > maxItems) addIssue(state, path, `array has more than ${maxItems} items`);
+      if (typeof minItems === "number" && value.length < minItems)
+        addIssue(state, path, `array has fewer than ${minItems} items`);
+      if (typeof maxItems === "number" && value.length > maxItems)
+        addIssue(state, path, `array has more than ${maxItems} items`);
     }
     if (isRecord(value)) {
       const required = schema["required"];
       if (Array.isArray(required)) {
         for (const key of required) {
-          if (typeof key === "string" && !(key in value)) addIssue(state, `${path}.${key}`, "required property is missing");
+          if (typeof key === "string" && !(key in value))
+            addIssue(state, `${path}.${key}`, "required property is missing");
         }
       }
       const properties = schema["properties"];

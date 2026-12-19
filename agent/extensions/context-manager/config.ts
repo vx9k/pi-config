@@ -90,9 +90,7 @@ export function configPath(agentDir: string): string {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -123,9 +121,7 @@ export function parseConfig(raw: unknown): ContextManagerConfig {
     );
   }
   if ("autoCompact" in root && !isAutoCompactMode(root["autoCompact"])) {
-    warnings.push(
-      `autoCompact must be one of off|auto|aggressive|conservative; using "${d.autoCompact}".`,
-    );
+    warnings.push(`autoCompact must be one of off|auto|aggressive|conservative; using "${d.autoCompact}".`);
   }
 
   return {
@@ -146,12 +142,7 @@ export function parseConfig(raw: unknown): ContextManagerConfig {
     },
     mask: {
       enabled: bool(mask["enabled"], d.mask.enabled),
-      keepRecentToolResults: integer(
-        mask["keepRecentToolResults"],
-        d.mask.keepRecentToolResults,
-        0,
-        1000,
-      ),
+      keepRecentToolResults: integer(mask["keepRecentToolResults"], d.mask.keepRecentToolResults, 0, 1000),
       minChars: integer(mask["minChars"], d.mask.minChars, 40, 10_000_000),
       maxPerTurn: integer(mask["maxPerTurn"], d.mask.maxPerTurn, 1, 100),
       maxTombstoneChars: integer(mask["maxTombstoneChars"], d.mask.maxTombstoneChars, 80, 2000),
@@ -181,7 +172,8 @@ export function loadConfigResult(agentDir: string): LoadedContextManagerConfig {
     const code = (err as NodeJS.ErrnoException).code;
     return {
       config: parseConfig(undefined),
-      error: code === "ENOENT" ? undefined : `${configPath(agentDir)}: ${err instanceof Error ? err.message : String(err)}`,
+      error:
+        code === "ENOENT" ? undefined : `${configPath(agentDir)}: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }

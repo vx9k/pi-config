@@ -140,16 +140,13 @@ test("buildBodyPatch assembles the chat-completions body", () => {
     plugins: { contextCompression: true },
     sessionId: true,
   });
-  assert.deepEqual(
-    buildBodyPatch({ config: cfg, model: CHAT, thinkingLevel: null, sessionId: "sess-1" }),
-    {
-      provider: { zdr: true, require_parameters: true },
-      models: [CHAT.id, "moonshot/kimi-k2"],
-      plugins: [{ id: "context-compression" }],
-      service_tier: "flex",
-      session_id: "sess-1",
-    },
-  );
+  assert.deepEqual(buildBodyPatch({ config: cfg, model: CHAT, thinkingLevel: null, sessionId: "sess-1" }), {
+    provider: { zdr: true, require_parameters: true },
+    models: [CHAT.id, "moonshot/kimi-k2"],
+    plugins: [{ id: "context-compression" }],
+    service_tier: "flex",
+    session_id: "sess-1",
+  });
 });
 
 test("buildBodyPatch omits plugins and body session_id for the Messages API", () => {

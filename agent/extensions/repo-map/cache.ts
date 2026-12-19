@@ -30,7 +30,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseSymbol(value: unknown): ParsedSymbol | undefined {
   if (!isRecord(value)) return undefined;
-  if (typeof value["name"] !== "string" || typeof value["kind"] !== "string" || typeof value["signature"] !== "string") {
+  if (
+    typeof value["name"] !== "string" ||
+    typeof value["kind"] !== "string" ||
+    typeof value["signature"] !== "string"
+  ) {
     return undefined;
   }
   if (typeof value["line"] !== "number") return undefined;
@@ -78,11 +82,7 @@ export class RepoMapCache {
     this.entries = entries;
   }
 
-  static async load(
-    agentDir: string,
-    namespace: string,
-    worktreeId: string,
-  ): Promise<RepoMapCache> {
+  static async load(agentDir: string, namespace: string, worktreeId: string): Promise<RepoMapCache> {
     const filePath = repoMapCachePath(agentDir, namespace, worktreeId);
     try {
       const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;

@@ -72,12 +72,24 @@ export function detectPlatform(options: DetectPlatformOptions = {}): PlatformInf
   const isLinuxHost = raw === "linux";
   const isWsl = isLinuxHost && detectWsl(env);
   const isMacOS = raw === "darwin";
-  const os: OsName = isWindows ? "windows" : isMacOS ? "macos" : isWsl ? "wsl" : isLinuxHost ? "linux" : raw.endsWith("bsd") ? "bsd" : "other";
+  const os: OsName = isWindows
+    ? "windows"
+    : isMacOS
+      ? "macos"
+      : isWsl
+        ? "wsl"
+        : isLinuxHost
+          ? "linux"
+          : raw.endsWith("bsd")
+            ? "bsd"
+            : "other";
   const home =
     firstNonEmpty(
       isWindows ? env["USERPROFILE"] : env["HOME"],
       isWindows ? joinWin(env["HOMEDRIVE"], env["HOMEPATH"]) : undefined,
-    ) ?? options.home ?? homedir();
+    ) ??
+    options.home ??
+    homedir();
   const tempDir =
     firstNonEmpty(
       isWindows ? env["TEMP"] : undefined,
@@ -146,7 +158,9 @@ export function isAbsolutePath(value: string, info: Pick<PlatformInfo, "isWindow
 
 /** Strip the Windows extended-length prefix (`\\?\`, `\\.\`) for comparison/spawning. */
 export function stripWindowsLongPathPrefix(value: string): string {
-  return value.replace(/^\\\\\?\\(?:UNC\\)?/, (match) => (match.endsWith("UNC\\") ? "\\\\" : "")).replace(/^\\\\\.\\/, "");
+  return value
+    .replace(/^\\\\\?\\(?:UNC\\)?/, (match) => (match.endsWith("UNC\\") ? "\\\\" : ""))
+    .replace(/^\\\\\.\\/, "");
 }
 
 /**
@@ -201,7 +215,11 @@ export function expandEnvVars(
   env: Readonly<Record<string, string | undefined>> = info.env,
 ): string {
   const withHome =
-    value === "~" ? info.home : value.startsWith("~/") || value.startsWith("~\\") ? `${info.home}${info.pathSeparator}${value.slice(2)}` : value;
+    value === "~"
+      ? info.home
+      : value.startsWith("~/") || value.startsWith("~\\")
+        ? `${info.home}${info.pathSeparator}${value.slice(2)}`
+        : value;
   const withPercent = withHome.replace(/%([A-Za-z_][A-Za-z0-9_()]*?)%/g, (match, name: string) => {
     const resolved = env[name] ?? env[name.toUpperCase()];
     return typeof resolved === "string" && resolved !== "" ? resolved : match;
@@ -217,11 +235,7 @@ export function expandEnvVars(
 }
 
 /** Absolute path for the platform, resolving `~`/env and relative segments. */
-export function toAbsolutePath(
-  value: string,
-  info: PlatformInfo,
-  base: string = info.home,
-): string {
+export function toAbsolutePath(value: string, info: PlatformInfo, base: string = info.home): string {
   const expanded = expandEnvVars(value, info);
   const api = pathApi(info);
   return api.resolve(base, expanded);
@@ -587,7 +601,10 @@ export function resolveExecutable(
 
   const dirs = [
     ...(options.extraDirs ?? []),
-    ...splitPathList(options.env?.["PATH"] ?? options.env?.["Path"] ?? info.env["PATH"] ?? info.env["Path"] ?? "", info),
+    ...splitPathList(
+      options.env?.["PATH"] ?? options.env?.["Path"] ?? info.env["PATH"] ?? info.env["Path"] ?? "",
+      info,
+    ),
   ];
   for (const dir of dirs) {
     const base = isAbsolutePath(dir, info) ? dir : toAbsolutePath(dir, info, info.home);
@@ -736,10 +753,7 @@ export function shellInstallPaths(family: ShellFamily, info: PlatformInfo): stri
     case "powershell":
       return [win32.join(systemRoot, "System32\\WindowsPowerShell\\v1.0\\powershell.exe")];
     case "bash":
-      return [
-        win32.join(programFiles, "Git\\bin\\bash.exe"),
-        win32.join(programFilesX86, "Git\\bin\\bash.exe"),
-      ];
+      return [win32.join(programFiles, "Git\\bin\\bash.exe"), win32.join(programFilesX86, "Git\\bin\\bash.exe")];
     case "cmd":
       return [win32.join(systemRoot, "System32\\cmd.exe")];
     default:
@@ -996,9 +1010,7 @@ export function protectedSecretPaths(info: PlatformInfo, options: SecretPathOpti
 }
 
 function posixOrWinJoin(info: Pick<PlatformInfo, "isWindows">, base: string, leaf: string): string {
-  return info.isWindows
-    ? win32.join(base, leaf.replace(/\//g, "\\"))
-    : posix.join(base, leaf.replace(/\\/g, "/"));
+  return info.isWindows ? win32.join(base, leaf.replace(/\//g, "\\")) : posix.join(base, leaf.replace(/\\/g, "/"));
 }
 
 // --- capabilities ----------------------------------------------------------
@@ -1066,7 +1078,10 @@ export function detectCapabilities(
   const pwsh = firstResolved(["pwsh.exe", "pwsh", ...shellInstallPaths("pwsh", info)], info, lookup, options);
   const powershell = info.isWindows
     ? firstResolved(
-        ["powershell.exe", `${info.env["SystemRoot"] ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`],
+        [
+          "powershell.exe",
+          `${info.env["SystemRoot"] ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+        ],
         info,
         lookup,
         options,
@@ -1122,7 +1137,10 @@ export function detectCapabilities(
     platform: info.os,
     arch: info.arch,
     backend,
-    shell: findShell(info, lookup, { ...options, ...(options.shellPath !== undefined ? { path: options.shellPath } : {}) }),
+    shell: findShell(info, lookup, {
+      ...options,
+      ...(options.shellPath !== undefined ? { path: options.shellPath } : {}),
+    }),
     powershell,
     pwsh,
     bash: bash ?? gitBash,

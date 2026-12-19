@@ -175,7 +175,11 @@ function diagnosticFromRecord(
   workspace: string | undefined,
 ): ProjectDiagnostic | undefined {
   const location = locationFromRecord(rec);
-  const message = messageText(rec["message"]) ?? stringValue(rec["text"]) ?? stringValue(rec["Text"]) ?? stringValue(rec["description"]);
+  const message =
+    messageText(rec["message"]) ??
+    stringValue(rec["text"]) ??
+    stringValue(rec["Text"]) ??
+    stringValue(rec["description"]);
   if (!location || !message) return undefined;
   const code =
     stringValue(rec["code"]) ??
@@ -216,9 +220,7 @@ function sarifDiagnostics(
       const artifact = recordValue(physical?.["artifactLocation"]);
       const region = recordValue(physical?.["region"]);
       const file = stringValue(artifact?.["uri"]) ?? "<sarif>";
-      const ruleId =
-        stringValue(result["ruleId"]) ??
-        stringValue(recordValue(result["rule"])?.["id"]);
+      const ruleId = stringValue(result["ruleId"]) ?? stringValue(recordValue(result["rule"])?.["id"]);
       out.push({
         file: normalizeDiagnosticFile(file, workspace),
         line: Math.max(1, numberValue(region?.["startLine"]) ?? 1),
@@ -299,11 +301,7 @@ function lspJsonDiagnostics(
   return out.length > 0 ? out : undefined;
 }
 
-function jsonDiagnostics(
-  raw: unknown,
-  source: string,
-  workspace: string | undefined,
-): ProjectDiagnostic[] | undefined {
+function jsonDiagnostics(raw: unknown, source: string, workspace: string | undefined): ProjectDiagnostic[] | undefined {
   const sarif = sarifDiagnostics(raw, source, workspace);
   if (sarif) return sarif;
   const eslint = eslintJsonDiagnostics(raw, source, workspace);
@@ -405,14 +403,7 @@ export function parseDiagnostics(
   if (structured) return structured;
   const diagnostics: ProjectDiagnostic[] = [];
   const seen = new Set<string>();
-  const add = (
-    file: string,
-    line: number,
-    column: number,
-    severityRaw: string,
-    message: string,
-    code?: string,
-  ) => {
+  const add = (file: string, line: number, column: number, severityRaw: string, message: string, code?: string) => {
     const cleanFile = normalizeDiagnosticFile(file, workspace);
     const cleanMessage = message.trim();
     if (!cleanFile || !cleanMessage) return;
@@ -473,7 +464,14 @@ export function parseDiagnostics(
     }
     const rustLoc = /^\s*-->\s+(.+?):(\d+):(\d+)\s*$/.exec(line);
     if (rustLoc && pendingRust) {
-      add(group(rustLoc, 1), Number(group(rustLoc, 2)), Number(group(rustLoc, 3)), pendingRust.severity, pendingRust.message, pendingRust.code);
+      add(
+        group(rustLoc, 1),
+        Number(group(rustLoc, 2)),
+        Number(group(rustLoc, 3)),
+        pendingRust.severity,
+        pendingRust.message,
+        pendingRust.code,
+      );
       pendingRust = undefined;
       continue;
     }
@@ -543,16 +541,20 @@ export function parseDiagnostics(
     // eslint stylish-ish: "  12:4  error  message  rule"
     const eslint = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$/.exec(line);
     if (eslint) {
-      add("<eslint>", Number(group(eslint, 1)), Number(group(eslint, 2)), group(eslint, 3), group(eslint, 4), group(eslint, 5));
+      add(
+        "<eslint>",
+        Number(group(eslint, 1)),
+        Number(group(eslint, 2)),
+        group(eslint, 3),
+        group(eslint, 4),
+        group(eslint, 5),
+      );
       continue;
     }
   }
   diagnostics.sort(
     (a, b) =>
-      a.file.localeCompare(b.file) ||
-      a.line - b.line ||
-      a.column - b.column ||
-      a.severity.localeCompare(b.severity),
+      a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || a.severity.localeCompare(b.severity),
   );
   return diagnostics;
 }
@@ -598,7 +600,9 @@ export interface GitStatus {
   detached: boolean;
 }
 
-export function parseGitStatusBranch(line: string): Pick<GitStatus, "branch" | "upstream" | "ahead" | "behind" | "detached"> {
+export function parseGitStatusBranch(
+  line: string,
+): Pick<GitStatus, "branch" | "upstream" | "ahead" | "behind" | "detached"> {
   // Examples:
   // ## main...origin/main [ahead 1, behind 2]
   // ## HEAD (no branch)
@@ -725,7 +729,10 @@ const RISK_PATTERNS: { kind: string; regex: RegExp }[] = [
   { kind: "github-token", regex: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ },
   { kind: "aws-access-key", regex: /\bAKIA[0-9A-Z]{16}\b/ },
   { kind: "slack-token", regex: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/ },
-  { kind: "secret-assignment", regex: /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*["'][^"'\s]{6,}["']/i },
+  {
+    kind: "secret-assignment",
+    regex: /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*["'][^"'\s]{6,}["']/i,
+  },
 ];
 
 export function scanDiffRisks(diffText: string): DiffRisk[] {

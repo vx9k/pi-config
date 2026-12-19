@@ -11,10 +11,39 @@ import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext } from "@e
 import { createSandboxRuntime, findExecutable, runSandboxed } from "../shared/sandbox.ts";
 import { createGitRunner } from "../shared/git.ts";
 import { runSubagent, type SubagentProcessResult } from "../subagent/runner.ts";
-import { TDD_DIMENSIONS, abort as abortState, beginGreen, beginRefactor, createTddState, finish as finishState, formatTddStatus, recordAttempt, recordViolation, setRedFile, slugifySpec, startRed, type TddState } from "./state.ts";
-import { bashTouchesLocked, isLockedPath, lockTests, normalizeWorkspacePath, verifyTestLock, type LockChange, type TestLock } from "./lock.ts";
+import {
+  TDD_DIMENSIONS,
+  abort as abortState,
+  beginGreen,
+  beginRefactor,
+  createTddState,
+  finish as finishState,
+  formatTddStatus,
+  recordAttempt,
+  recordViolation,
+  setRedFile,
+  slugifySpec,
+  startRed,
+  type TddState,
+} from "./state.ts";
+import {
+  bashTouchesLocked,
+  isLockedPath,
+  lockTests,
+  normalizeWorkspacePath,
+  verifyTestLock,
+  type LockChange,
+  type TestLock,
+} from "./lock.ts";
 import { formatViolation, isConfigPath, isTestPath, scanCommand, scanDiff, type Violation } from "./scan.ts";
-import { classifyTestOutcome, compactCheckOutput, detectCommands, targetedTestCommand, validRedFile, type CommandSet } from "./verify.ts";
+import {
+  classifyTestOutcome,
+  compactCheckOutput,
+  detectCommands,
+  targetedTestCommand,
+  validRedFile,
+  type CommandSet,
+} from "./verify.ts";
 import { loadTddConfig, type TddConfig } from "./config.ts";
 import { setTddStatus } from "../shared/tdd-status.ts";
 
@@ -198,7 +227,9 @@ export default function (pi: ExtensionAPI) {
       const failures: string[] = [];
       for (const entry of results) {
         if (entry.result.exitCode !== 0 || entry.result.text.trim() === "") {
-          failures.push(`${entry.dimension.id}: test author failed (${entry.result.exitCode ?? "no exit"}): ${entry.result.text.slice(0, 500)}`);
+          failures.push(
+            `${entry.dimension.id}: test author failed (${entry.result.exitCode ?? "no exit"}): ${entry.result.text.slice(0, 500)}`,
+          );
           continue;
         }
         const content = await readRelative(entry.target);
@@ -225,7 +256,8 @@ export default function (pi: ExtensionAPI) {
       if (!testCommand) {
         state = { ...state, phase: "failed", lastFailure: "no test command detected" };
         publishTddStatus();
-        if (ctx.hasUI) ctx.ui.notify("tdd: no test command detected (configure testCommand in agent/tdd.json).", "error");
+        if (ctx.hasUI)
+          ctx.ui.notify("tdd: no test command detected (configure testCommand in agent/tdd.json).", "error");
         return undefined;
       }
 
@@ -236,13 +268,14 @@ export default function (pi: ExtensionAPI) {
         const outcome = await shell(targetedTestCommand(testCommand, [path]) ?? testCommand, config.redTimeoutSec);
         const classified = classifyTestOutcome(outcome);
         if (!classified.failed) {
-          state = { ...state, phase: "failed", lastFailure: `${path}: ${classified.reason}\n${classified.summary}`.slice(0, 1600) };
+          state = {
+            ...state,
+            phase: "failed",
+            lastFailure: `${path}: ${classified.reason}\n${classified.summary}`.slice(0, 1600),
+          };
           publishTddStatus();
           if (ctx.hasUI) {
-            ctx.ui.notify(
-              `tdd red rejected ${path}: ${classified.reason}\n${classified.summary}`,
-              "error",
-            );
+            ctx.ui.notify(`tdd red rejected ${path}: ${classified.reason}\n${classified.summary}`, "error");
           }
           return undefined;
         }
@@ -287,8 +320,11 @@ export default function (pi: ExtensionAPI) {
           reason: `tdd: locked test files are read-only during implementation.\n${command.slice(0, 300)}`,
         };
       }
-      if (active() && (state.phase === "failed")) {
-        return { block: true, reason: "tdd: retry cap reached; /tdd finish (repair) or /tdd abort before more mutations." };
+      if (active() && state.phase === "failed") {
+        return {
+          block: true,
+          reason: "tdd: retry cap reached; /tdd finish (repair) or /tdd abort before more mutations.",
+        };
       }
       const violations = scanCommand(command);
       if (violations.length > 0) {
@@ -310,7 +346,7 @@ export default function (pi: ExtensionAPI) {
     }
     if (state.lock && isLockedPath(state.lock, rel) && state.phase !== "red") {
       state = recordViolation(state);
-        publishTddStatus();
+      publishTddStatus();
       return {
         block: true,
         reason: `tdd: ${rel} is locked (SHA-256) after the red phase; test edits are prohibited during ${state.phase}.`,
@@ -318,7 +354,7 @@ export default function (pi: ExtensionAPI) {
     }
     if (active() && state.lock && isTestPath(rel) && state.phase !== "red" && !isLockedPath(state.lock, rel)) {
       state = recordViolation(state);
-        publishTddStatus();
+      publishTddStatus();
       return { block: true, reason: `tdd: test files are read-only during ${state.phase}: ${rel}` };
     }
 
@@ -354,7 +390,7 @@ export default function (pi: ExtensionAPI) {
     });
     if (violations.length > 0) {
       state = recordViolation(state);
-        publishTddStatus();
+      publishTddStatus();
       return {
         block: true,
         reason: `${renderViolations(violations)}\nHuman-only override for config files: /tdd allow-config-edit`,
@@ -370,7 +406,11 @@ export default function (pi: ExtensionAPI) {
     if (!state.lock) return undefined;
     const changes = await verifyLock();
     if (changes.length > 0) {
-      state = { ...recordViolation(state), lastFailure: `test lock changed: ${formatChanges(changes)}`, phase: "failed" };
+      state = {
+        ...recordViolation(state),
+        lastFailure: `test lock changed: ${formatChanges(changes)}`,
+        phase: "failed",
+      };
       return {
         content: [
           ...event.content,
@@ -405,7 +445,7 @@ export default function (pi: ExtensionAPI) {
     const changes = await verifyLock();
     if (changes.length > 0) {
       state = recordViolation(state);
-        publishTddStatus();
+      publishTddStatus();
       return {
         continue: false,
         entries: [
@@ -422,7 +462,7 @@ export default function (pi: ExtensionAPI) {
     const violations = await gitAntiCheatScan();
     if (violations.length > 0) {
       state = recordViolation(state);
-        publishTddStatus();
+      publishTddStatus();
       return {
         continue: false,
         entries: [

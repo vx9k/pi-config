@@ -48,12 +48,9 @@ export function createRateWindow(startedAt: number, windowMs = 1500): RateWindow
 /** Record a stream delta (characters) and/or an absolute provider output-token count. */
 export function addDeltaSample(window: RateWindow, sample: DeltaSample): void {
   const at = Number.isFinite(sample.at) ? sample.at : window.startedAt;
-  const chars =
-    typeof sample.chars === "number" && Number.isFinite(sample.chars) ? Math.max(0, sample.chars) : 0;
+  const chars = typeof sample.chars === "number" && Number.isFinite(sample.chars) ? Math.max(0, sample.chars) : 0;
   const tokens =
-    typeof sample.tokens === "number" && Number.isFinite(sample.tokens)
-      ? Math.max(0, sample.tokens)
-      : undefined;
+    typeof sample.tokens === "number" && Number.isFinite(sample.tokens) ? Math.max(0, sample.tokens) : undefined;
   if (chars <= 0 && tokens === undefined) return;
   window.samples.push({
     at,

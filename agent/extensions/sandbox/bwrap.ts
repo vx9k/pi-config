@@ -41,13 +41,7 @@ const SPECIAL_ROOTS = new Set(["/proc", "/sys", "/dev", "/tmp", "/var/tmp", "/de
 
 /** Bubblewrap argv for a sandboxed command (binary not included). */
 export function buildBwrapArgs(options: BwrapArgsOptions): string[] {
-  const args: string[] = [
-    "--die-with-parent",
-    "--new-session",
-    "--clearenv",
-    "--unshare-user",
-    "--unshare-all",
-  ];
+  const args: string[] = ["--die-with-parent", "--new-session", "--clearenv", "--unshare-user", "--unshare-all"];
   if (options.network) args.push("--share-net");
   args.push("--disable-userns", "--cap-drop", "ALL", "--hostname", options.hostname ?? "pi-tool");
 

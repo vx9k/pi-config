@@ -130,10 +130,10 @@ test("MCP Apps default to save mode and can be dismissed or opened", () => {
     mode: "off",
     confirm: true,
   });
-  assert.deepEqual(
-    parse({ mcpServers: {} }, { settings: { apps: { mode: "open", confirm: false } } }).settings.apps,
-    { mode: "open", confirm: false },
-  );
+  assert.deepEqual(parse({ mcpServers: {} }, { settings: { apps: { mode: "open", confirm: false } } }).settings.apps, {
+    mode: "open",
+    confirm: false,
+  });
   assert.deepEqual(parse({ mcpServers: {} }, { settings: { apps: { mode: "bogus" } } }).settings.apps, {
     mode: "save",
     confirm: true,
@@ -155,7 +155,7 @@ test("server validation reports names, transports and invalid configs", () => {
   assert.ok(server);
   assert.equal(server.exposure, "deferred");
   assert.equal(effectiveExposure(server, "any"), "deferred");
-  const withTools: McpServerConfig = { ...server, toolExposure: { "get_*": "hidden", "get_me": "direct" } };
+  const withTools: McpServerConfig = { ...server, toolExposure: { "get_*": "hidden", get_me: "direct" } };
   assert.equal(effectiveExposure(withTools, "get_me"), "direct");
   assert.equal(effectiveExposure(withTools, "get_other"), "hidden");
   const keepAlive: McpServerConfig = { ...server, keepAlive: true };

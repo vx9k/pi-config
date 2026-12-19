@@ -12,11 +12,7 @@
 //
 // Only requests to the `openrouter` provider are touched; every hook returns
 // undefined (no-op) otherwise.
-import {
-  getAgentDir,
-  type ExtensionAPI,
-  type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { clearRoute, publishRoute } from "../shared/openrouter-route.ts";
 import { loadConfig, type OpenRouterConfig } from "./config.ts";
 import {
@@ -46,9 +42,7 @@ function emptyState(): RouteState {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function headerValue(headers: Record<string, unknown>, name: string): string | null {
@@ -172,9 +166,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
 
   const status = (ctx: ExtensionContext): string => {
     const lines = [
-      `openrouter: ${config.enabled ? "enabled" : "disabled in config"}${
-        sessionEnabled ? "" : " (session off)"
-      }`,
+      `openrouter: ${config.enabled ? "enabled" : "disabled in config"}${sessionEnabled ? "" : " (session off)"}`,
       `model: ${ctx.model?.provider ?? "?"}/${ctx.model?.id ?? "?"} api=${normalizeApi(
         (ctx.model as { api?: string } | undefined)?.api,
       )}`,
@@ -182,9 +174,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       `byThinkingLevel: ${Object.keys(config.routing.byThinkingLevel).join(",") || "none"}`,
       `serviceTier: ${config.routing.serviceTier ?? "default"}`,
       `fallbacks: ${
-        config.routing.fallbacks.enabled
-          ? (config.routing.fallbacks.models.join(" > ") || "(none listed)")
-          : "off"
+        config.routing.fallbacks.enabled ? config.routing.fallbacks.models.join(" > ") || "(none listed)" : "off"
       }`,
       `plugins: ${
         [
@@ -219,9 +209,7 @@ export default function openrouterExtension(pi: ExtensionAPI): void {
       }`,
       `sessionId: ${config.sessionId ? "on" : "off"} • promptCacheKey: ${
         config.promptCaching.promptCacheKey ? "on" : "off"
-      } • routerMetadata: ${
-        config.routerMetadata ? "on" : "off"
-      } • responseCache: ${
+      } • routerMetadata: ${config.routerMetadata ? "on" : "off"} • responseCache: ${
         config.responseCache.enabled ? `${config.responseCache.ttlSeconds}s` : "off"
       }`,
       `last route: ${state.route ? describeRoute(state.route) : "none captured"}`,

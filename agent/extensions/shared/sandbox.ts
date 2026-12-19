@@ -28,11 +28,7 @@ import { buildBwrapArgs, type MaskEntry } from "../sandbox/bwrap.ts";
 import { SEATBELT_RUNTIME_ROOTS, buildSeatbeltArgs, buildSeatbeltProfile } from "../sandbox/seatbelt.ts";
 import { buildWslLaunch } from "../sandbox/wsl.ts";
 import { loadSandboxConfig, type SandboxConfig } from "../sandbox/config.ts";
-import {
-  createPathPolicy,
-  type RequestAccess,
-  type SandboxPathPolicy,
-} from "../sandbox/guard.ts";
+import { createPathPolicy, type RequestAccess, type SandboxPathPolicy } from "../sandbox/guard.ts";
 import { PermissionStore, parsePermissionState, parsePermissionStateText } from "./permissions.ts";
 import {
   buildSandboxEnv,
@@ -111,11 +107,7 @@ export function activeSandboxRuntime(workspace?: string): SandboxRuntime | undef
 }
 
 /** Read the persisted grants for previews by tools that have no UI. */
-export function loadPermissionStore(
-  agentDir: string,
-  platform: PlatformInfo,
-  config: SandboxConfig,
-): PermissionStore {
+export function loadPermissionStore(agentDir: string, platform: PlatformInfo, config: SandboxConfig): PermissionStore {
   const protectedPaths = [
     ...protectedSecretPaths(platform, { agentDir, home: platform.home }),
     ...config.files.denyPaths.map((path) => expandConfiguredPath(path, platform.home, platform)),
@@ -303,11 +295,7 @@ export async function resolveProcessBackend(config: ProcessConfig | undefined): 
 }
 
 /** Terminate a process tree: process group on POSIX, `taskkill /T` on Windows. */
-export function killProcessTree(
-  pid: number | undefined,
-  platform: PlatformInfo,
-  signal: NodeJS.Signals,
-): void {
+export function killProcessTree(pid: number | undefined, platform: PlatformInfo, signal: NodeJS.Signals): void {
   if (pid === undefined || pid <= 0) return;
   if (platform.isWindows) {
     const args = ["/PID", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])];
@@ -400,10 +388,7 @@ function resolveExistingPaths(raw: readonly string[], home: string, platform: Pl
 }
 
 /** Deny paths that live under a mounted root, as bwrap/Seatbelt mask entries. */
-export function collectSandboxMasks(
-  runtime: SandboxRuntime,
-  mountedRoots: readonly string[],
-): MaskEntry[] {
+export function collectSandboxMasks(runtime: SandboxRuntime, mountedRoots: readonly string[]): MaskEntry[] {
   const masks: MaskEntry[] = [];
   const seen = new Set<string>();
   for (const raw of runtime.config.files.denyPaths) {
@@ -638,9 +623,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
       sourceEnv,
       overrides: {
         [platform.isWindows ? "Path" : "PATH"]: platform.isLinux ? linuxSandboxPath(runtime) : hostSandboxPath(runtime),
-        ...(platform.isWindows
-          ? {}
-          : { SHELL: resolveShell(runtime)?.path ?? "/bin/sh" }),
+        ...(platform.isWindows ? {} : { SHELL: resolveShell(runtime)?.path ?? "/bin/sh" }),
       },
     }),
   );
@@ -667,7 +650,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
         : platform.isWindows
           ? [platform.env["COMSPEC"] ?? "cmd.exe", "/d", "/s", "/c", options.shellCommand]
           : ["/bin/sh", "-c", options.shellCommand]
-      : options.argv ?? [];
+      : (options.argv ?? []);
 
   const masks = collectSandboxMasks(runtime, [runtime.workspace, ...readOnly, ...grantedWritable]);
   const sshConfigTarget = sshPlan.maskSystemSshConfig
@@ -764,7 +747,10 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
       systemRoots: [...SEATBELT_RUNTIME_ROOTS, ...systemRoots],
       readableRoots: readOnly,
       writableRoots: grantedWritable,
-      denyPaths: [...masks.map((mask) => mask.path), ...protectedSecretPaths(platform, { agentDir: options.agentDir, home: runtime.home })],
+      denyPaths: [
+        ...masks.map((mask) => mask.path),
+        ...protectedSecretPaths(platform, { agentDir: options.agentDir, home: runtime.home }),
+      ],
       tempDir,
       network: networkAllowed,
     });
@@ -934,7 +920,7 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
       stdio: ["ignore", "pipe", "pipe"],
       detached: !platform.isWindows,
       env: launch.spawnEnv,
-      cwd: platform.isWindows ? options.cwd ?? launch.runtime.workspace : undefined,
+      cwd: platform.isWindows ? (options.cwd ?? launch.runtime.workspace) : undefined,
       windowsHide: platform.isWindows,
       windowsVerbatimArguments: launch.verbatim,
     });
@@ -969,9 +955,12 @@ export async function runSandboxed(options: RunSandboxOptions): Promise<RunResul
           exitWaiters.delete(waiter);
           resolveWait(value);
         };
-        const timer = setTimeout(() => {
-          waiter(false);
-        }, Math.max(0, ms));
+        const timer = setTimeout(
+          () => {
+            waiter(false);
+          },
+          Math.max(0, ms),
+        );
         exitWaiters.add(waiter);
       });
     };
@@ -1114,7 +1103,7 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
     detached: !platform.isWindows,
     env: launch.spawnEnv,
     windowsHide: platform.isWindows,
-    cwd: platform.isWindows ? options.cwd ?? launch.runtime.workspace : undefined,
+    cwd: platform.isWindows ? (options.cwd ?? launch.runtime.workspace) : undefined,
     windowsVerbatimArguments: launch.verbatim,
   });
   const graceMs = launch.runtime.config.process.graceMs;
@@ -1134,9 +1123,12 @@ export async function spawnSandboxedProcess(options: SandboxLaunchOptions): Prom
         exitWaiters.delete(waiter);
         resolveWait(value);
       };
-      const timer = setTimeout(() => {
-        waiter(false);
-      }, Math.max(0, ms));
+      const timer = setTimeout(
+        () => {
+          waiter(false);
+        },
+        Math.max(0, ms),
+      );
       exitWaiters.add(waiter);
     });
   };

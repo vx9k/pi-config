@@ -52,7 +52,13 @@ test("add, list, replace, and remove notes", async () => {
     assert.equal(notes.length, 2);
     assert.equal(notes[0]?.text, "User prefers NixOS");
 
-    const replaced = await replaceNote(file, first.id.slice(0, 4), "User prefers NixOS unstable", limits, new Date("2026-01-03T00:00:00Z"));
+    const replaced = await replaceNote(
+      file,
+      first.id.slice(0, 4),
+      "User prefers NixOS unstable",
+      limits,
+      new Date("2026-01-03T00:00:00Z"),
+    );
     assert.ok(replaced);
     assert.equal(replaced.id, first.id);
     assert.equal(replaced.text, "User prefers NixOS unstable");

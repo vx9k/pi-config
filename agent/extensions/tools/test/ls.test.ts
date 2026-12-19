@@ -51,10 +51,7 @@ test("buildLsArgs: hidden, ignored, git status and no-default flags", () => {
 test("formatLs caps entries with a footer", () => {
   const listing = ["a/", "b.ts", "c.md", "d.json", ""].join("\n");
   assert.equal(formatLs(listing, { maxEntries: 10, maxBytes: 10_000 }), "a/\nb.ts\nc.md\nd.json");
-  assert.equal(
-    formatLs(listing, { maxEntries: 2, maxBytes: 10_000 }),
-    "a/\nb.ts\n… 2 more entries (limit 2)",
-  );
+  assert.equal(formatLs(listing, { maxEntries: 2, maxBytes: 10_000 }), "a/\nb.ts\n… 2 more entries (limit 2)");
 });
 
 test("formatLs truncates by bytes and handles empty output", () => {

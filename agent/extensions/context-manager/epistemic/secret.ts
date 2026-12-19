@@ -6,7 +6,10 @@
 const VALUE = "[A-Za-z0-9_./+=-]{8,}";
 
 const PATTERNS: readonly RegExp[] = [
-  new RegExp(`\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|password|passwd|secret)\\b\\s*[:=]\\s*["']?${VALUE}`, "i"),
+  new RegExp(
+    `\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|password|passwd|secret)\\b\\s*[:=]\\s*["']?${VALUE}`,
+    "i",
+  ),
   new RegExp(`\\b(authorization)\\s*[:=]\\s*["']?(bearer|basic)\\s+${VALUE}`, "i"),
   /\bsk-[A-Za-z0-9_-]{16,}\b/,
   /\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/,

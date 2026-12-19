@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { resolveGhAuthToken, selectGhTokenFromEnv } from "../gh.ts";
 
 test("GH_TOKEN wins over GITHUB_TOKEN and is trimmed", () => {
-  assert.deepEqual(
-    selectGhTokenFromEnv({ GH_TOKEN: "  primary  ", GITHUB_TOKEN: "secondary" }),
-    { token: "primary", source: "env" },
-  );
+  assert.deepEqual(selectGhTokenFromEnv({ GH_TOKEN: "  primary  ", GITHUB_TOKEN: "secondary" }), {
+    token: "primary",
+    source: "env",
+  });
   assert.deepEqual(selectGhTokenFromEnv({ GITHUB_TOKEN: " fallback " }), {
     token: "fallback",
     source: "env",
@@ -47,10 +47,7 @@ test("gh auth token output is parsed from the first non-empty line", () => {
 
 test("missing gh, empty output, throw and failure are all non-fatal", () => {
   assert.equal(resolveGhAuthToken({ env: {}, findExecutable: () => undefined }), undefined);
-  assert.equal(
-    resolveGhAuthToken({ env: {}, findExecutable: () => "/gh", runCommand: () => undefined }),
-    undefined,
-  );
+  assert.equal(resolveGhAuthToken({ env: {}, findExecutable: () => "/gh", runCommand: () => undefined }), undefined);
   assert.equal(
     resolveGhAuthToken({
       env: {},

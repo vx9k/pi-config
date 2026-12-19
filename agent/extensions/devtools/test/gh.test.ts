@@ -35,18 +35,21 @@ test("gh token resolves from env then host gh auth token", () => {
     }),
     undefined,
   );
-  assert.equal(
-    resolveGhAuthToken({ env: {}, findExecutable: () => undefined, runCommand: () => "never" }),
-    undefined,
-  );
+  assert.equal(resolveGhAuthToken({ env: {}, findExecutable: () => undefined, runCommand: () => "never" }), undefined);
 });
 
 test("gh validators reject option-like/unsafe inputs", () => {
   assert.equal(validateGhRepo("octocat/Hello-World"), "octocat/Hello-World");
   assert.equal(validateGhTarget(42), "42");
-  assert.equal(validateGhTarget("https://github.com/octocat/Hello-World/pull/1"), "https://github.com/octocat/Hello-World/pull/1");
+  assert.equal(
+    validateGhTarget("https://github.com/octocat/Hello-World/pull/1"),
+    "https://github.com/octocat/Hello-World/pull/1",
+  );
   assert.equal(validateGhEndpoint("repos/octocat/Hello-World"), "/repos/octocat/Hello-World");
-  assert.equal(validateGhEndpoint("/search/issues?q=repo:octocat/Hello-World"), "/search/issues?q=repo:octocat/Hello-World");
+  assert.equal(
+    validateGhEndpoint("/search/issues?q=repo:octocat/Hello-World"),
+    "/search/issues?q=repo:octocat/Hello-World",
+  );
   assert.equal(validateGhFieldKey("body"), "body");
   assert.equal(validateGhHeader("Accept: application/vnd.github+json"), "Accept: application/vnd.github+json");
   assert.throws(() => validateGhRepo("-bad"), /Invalid/);
@@ -106,10 +109,18 @@ test("gh command builders cover structured actions without shell interpolation",
     buildGhArgs({ action: "pr_merge", target: 12, mergeMethod: "squash", auto: true, deleteBranch: true }),
     ["pr", "merge", "12", "--squash", "--auto", "--delete-branch"],
   );
-  assert.deepEqual(
-    buildGhArgs({ action: "issue_create", title: "Bug", body: "", labels: ["bug", "triage"] }),
-    ["issue", "create", "--title", "Bug", "--body", "", "--label", "bug", "--label", "triage"],
-  );
+  assert.deepEqual(buildGhArgs({ action: "issue_create", title: "Bug", body: "", labels: ["bug", "triage"] }), [
+    "issue",
+    "create",
+    "--title",
+    "Bug",
+    "--body",
+    "",
+    "--label",
+    "bug",
+    "--label",
+    "triage",
+  ]);
   assert.deepEqual(
     buildGhArgs({
       action: "api",

@@ -64,10 +64,7 @@ export async function saveAppFiles(
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const saved: SavedAppFile[] = [];
   for (const entry of contents) {
-    const data =
-      entry.text !== undefined
-        ? Buffer.from(entry.text, "utf8")
-        : Buffer.from(entry.blob ?? "", "base64");
+    const data = entry.text !== undefined ? Buffer.from(entry.text, "utf8") : Buffer.from(entry.blob ?? "", "base64");
     const path = join(directory, appFileName(server, entry.uri, entry.mimeType));
     await writeFile(path, data, { mode: 0o600 });
     saved.push({ uri: entry.uri, path, bytes: data.length, mimeType: entry.mimeType ?? "unknown" });
@@ -78,10 +75,7 @@ export async function saveAppFiles(
 /** Model-facing summary; the HTML itself never enters the context window. */
 export function appSummary(server: string, files: readonly SavedAppFile[], opened: boolean): string {
   if (files.length === 0) return `[MCP App from ${server}: no content]`;
-  const lines = files.map(
-    (file) =>
-      `- ${file.uri} (${file.mimeType}, ${String(file.bytes)} bytes) → ${file.path}`,
-  );
+  const lines = files.map((file) => `- ${file.uri} (${file.mimeType}, ${String(file.bytes)} bytes) → ${file.path}`);
   return [
     `[MCP App from ${server} saved to disk${opened ? " and opened in the host browser" : ""}]`,
     ...lines,

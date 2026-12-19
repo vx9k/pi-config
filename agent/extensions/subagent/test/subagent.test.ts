@@ -64,9 +64,26 @@ test("findings contract parses JSON, fenced JSON and falls back cleanly", () => 
 
 test("JSONL parsing sums assistant usage and keeps the last text", () => {
   const lines = [
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], usage: { input: 10, output: 5, cost: { total: 0.01 }, totalTokens: 100 }, model: "m" } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "final" }], usage: { input: 20, output: 7, cacheRead: 3, cacheWrite: 1, cost: { total: 0.02 }, totalTokens: 200 } } },
-  ].map((line) => JSON.stringify(line)).join("\n");
+    {
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "first" }],
+        usage: { input: 10, output: 5, cost: { total: 0.01 }, totalTokens: 100 },
+        model: "m",
+      },
+    },
+    {
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "final" }],
+        usage: { input: 20, output: 7, cacheRead: 3, cacheWrite: 1, cost: { total: 0.02 }, totalTokens: 200 },
+      },
+    },
+  ]
+    .map((line) => JSON.stringify(line))
+    .join("\n");
   const parsed = parseJsonlOutput(lines);
   assert.equal(parsed.text, "final");
   assert.equal(parsed.usage.turns, 2);

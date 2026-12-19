@@ -79,7 +79,7 @@ function toNumber(value: unknown): number {
 }
 
 function addUsage(totals: UsageTotals, usage: UsageNumbers): void {
-  const cost = (usage.cost ?? {});
+  const cost = usage.cost ?? {};
   totals.input += toNumber(usage.input);
   totals.output += toNumber(usage.output);
   totals.cacheRead += toNumber(usage.cacheRead);
@@ -92,7 +92,9 @@ function addUsage(totals: UsageTotals, usage: UsageNumbers): void {
   totals.costCacheWrite += toNumber(cost.cacheWrite);
 }
 
-function usageOf(entry: UsageEntryLike): { usage: UsageNumbers; provider: string; model: string; isRequest: boolean } | null {
+function usageOf(
+  entry: UsageEntryLike,
+): { usage: UsageNumbers; provider: string; model: string; isRequest: boolean } | null {
   if (entry.type === "usage") {
     if (!entry.usage) return null;
     return {
@@ -228,9 +230,7 @@ export function formatCacheLine(summary: CacheSummary): string | null {
   const share = summary.readShare ?? 0;
   const parts = [`${Math.round(share * 100)}% of prompt tokens from cache`];
   if (summary.cacheRead > 0 || summary.cacheWrite > 0) {
-    parts.push(
-      `${formatTokenCount(summary.cacheRead)} read / ${formatTokenCount(summary.cacheWrite)} written`,
-    );
+    parts.push(`${formatTokenCount(summary.cacheRead)} read / ${formatTokenCount(summary.cacheWrite)} written`);
   }
   if (summary.savedUsd !== null) parts.push(`saved ~${formatUsd(summary.savedUsd)}`);
   return `Cache: ${parts.join(" · ")}`;
@@ -253,4 +253,3 @@ export function formatUsageLines(report: UsageReport, summary: CacheSummary): st
   if (cache) lines.push(cache);
   return lines;
 }
-

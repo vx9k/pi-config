@@ -16,16 +16,11 @@ test("stableSortBy preserves input order for ties", () => {
 
 test("canonical key ordering is total and independent of insertion order", () => {
   const identity = repoIdentity({ root: "/work", remoteUrl: "git@example.com:a/b.git", gitSha: "sha" });
-  const keys = [
-    canonicalKey(identity, "b.ts"),
-    canonicalKey(identity, "a.ts"),
-    canonicalKey(identity, "a.ts", "sym"),
-  ];
+  const keys = [canonicalKey(identity, "b.ts"), canonicalKey(identity, "a.ts"), canonicalKey(identity, "a.ts", "sym")];
   const sorted = [...keys].sort(compareCanonicalKeys);
-  assert.deepEqual(sorted.map((key) => `${key.filePath}:${key.symbolId ?? "-"}`), [
-    "a.ts:-",
-    "a.ts:sym",
-    "b.ts:-",
-  ]);
+  assert.deepEqual(
+    sorted.map((key) => `${key.filePath}:${key.symbolId ?? "-"}`),
+    ["a.ts:-", "a.ts:sym", "b.ts:-"],
+  );
   assert.deepEqual([...keys].reverse().sort(compareCanonicalKeys), sorted);
 });

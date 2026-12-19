@@ -53,14 +53,21 @@ test("pagination enforces the page cap", async () => {
 
 test("deterministic schema and tool ordering are stable across key order", () => {
   const first = { type: "object", properties: { b: { type: "string" }, a: { type: "integer" } }, required: ["b", "a"] };
-  const second = { required: ["b", "a"], properties: { a: { type: "integer" }, b: { type: "string" } }, type: "object" };
+  const second = {
+    required: ["b", "a"],
+    properties: { a: { type: "integer" }, b: { type: "string" } },
+    type: "object",
+  };
   assert.equal(stableStringify(first), stableStringify(second));
   assert.equal(
     stableStringify(sortJsonValue(first)),
     '{"properties":{"a":{"type":"integer"},"b":{"type":"string"}},"required":["b","a"],"type":"object"}',
   );
   const tools = [{ name: "zeta" }, { name: "alpha" }, { name: "beta" }];
-  assert.deepEqual(stableNamedOrder(tools).map((tool) => tool.name), ["alpha", "beta", "zeta"]);
+  assert.deepEqual(
+    stableNamedOrder(tools).map((tool) => tool.name),
+    ["alpha", "beta", "zeta"],
+  );
   assert.equal(mcpToolName("my-server", "get.weather/v2"), "mcp__my_server__get_weather_v2");
 });
 

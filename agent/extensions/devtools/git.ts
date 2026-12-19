@@ -28,7 +28,11 @@ export interface GitRunOptions {
   argsPrefix?: string[];
 }
 
-export async function runGit(ctx: GitContext, args: readonly string[], options: GitRunOptions = {}): Promise<RunResult> {
+export async function runGit(
+  ctx: GitContext,
+  args: readonly string[],
+  options: GitRunOptions = {},
+): Promise<RunResult> {
   const git = findExecutable("git", ctx.runtime.user);
   if (!git) throw new Error("git executable not found on PATH.");
   const cfg = ctx.config.git;
@@ -218,10 +222,7 @@ export async function getChangedFiles(ctx: GitContext, runner: typeof runGit = r
 }
 
 /** Best-effort default review base: upstream, origin/HEAD, then origin/main|master|local main|master. */
-export async function detectDefaultBase(
-  ctx: GitContext,
-  runner: typeof runGit = runGit,
-): Promise<string | undefined> {
+export async function detectDefaultBase(ctx: GitContext, runner: typeof runGit = runGit): Promise<string | undefined> {
   const upstream = await runner(ctx, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], {
     network: false,
   });
@@ -338,7 +339,13 @@ export async function probeGit(ctx: GitContext, options: { force?: boolean } = {
 
 export function validateRef(ref: string): string {
   const clean = ref.trim();
-  if (!clean || clean.startsWith("-") || /[\s\0;`$|&<>]/.test(clean) || /[:?*[\\]/.test(clean) || clean.includes("..")) {
+  if (
+    !clean ||
+    clean.startsWith("-") ||
+    /[\s\0;`$|&<>]/.test(clean) ||
+    /[:?*[\\]/.test(clean) ||
+    clean.includes("..")
+  ) {
     throw new Error(`Invalid git ref: ${JSON.stringify(ref)}`);
   }
   return clean;

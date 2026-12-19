@@ -33,9 +33,7 @@ export interface PreviewView {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function str(value: unknown): string {
@@ -62,11 +60,7 @@ export function truncate(text: string, max: number): string {
   return text.slice(0, max - 1).trimEnd() + "…";
 }
 
-export function previewFromArgs(
-  toolCallId: string,
-  toolName: string,
-  args: unknown,
-): CodePreview | undefined {
+export function previewFromArgs(toolCallId: string, toolName: string, args: unknown): CodePreview | undefined {
   if (toolName !== "write" && toolName !== "edit") return undefined;
   const a = asRecord(args);
   const path = str(a["file_path"]) || str(a["path"]);
@@ -124,12 +118,7 @@ export function withPreviewPhase(
   return { ...preview, phase, ...extra };
 }
 
-export function summarizeToolCall(
-  toolName: string,
-  args: unknown,
-  cwd = "",
-  home = process.env["HOME"],
-): string {
+export function summarizeToolCall(toolName: string, args: unknown, cwd = "", home = process.env["HOME"]): string {
   const a = asRecord(args);
   const path = str(a["file_path"]) || str(a["path"]);
   const shownPath = path ? displayPath(path, cwd, home) : "";
@@ -292,10 +281,7 @@ export function previewDisplayLines(
   const total = all.length;
   const maxStart = Math.max(0, total - limit);
   const defaultStart = following ? maxStart : 0;
-  const start =
-    startOverride === undefined
-      ? defaultStart
-      : Math.max(0, Math.min(maxStart, Math.trunc(startOverride)));
+  const start = startOverride === undefined ? defaultStart : Math.max(0, Math.min(maxStart, Math.trunc(startOverride)));
   const slice = all.slice(start, start + limit);
 
   let info: string;

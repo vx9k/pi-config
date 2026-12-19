@@ -104,7 +104,10 @@ test("document versions increase monotonically with didOpen/didChange/didSave", 
     assert.equal(changeParams.textDocument?.version, 2);
     const saves = logs.filter((message) => method(message) === "textDocument/didSave");
     assert.equal(saves.length, 1);
-    assert.deepEqual(h.client.documentVersions().map((document) => document.version), [2]);
+    assert.deepEqual(
+      h.client.documentVersions().map((document) => document.version),
+      [2],
+    );
 
     // Same content again: no extra didChange/didSave.
     await h.client.getDiagnosticsForFile(file, "const value = 2;\n", "typescript", 500);
@@ -140,7 +143,10 @@ test("pull diagnostics are preferred when the server advertises them", async () 
     const logs = await h.logs();
     assert.equal(logs.filter((message) => method(message) === "textDocument/diagnostic").length, 1);
     const updated = await h.client.getDiagnosticsForFile(file, "const bad = 1;\n", "typescript", 500);
-    assert.equal(updated.some((entry) => entry.message === "pull: bad"), true);
+    assert.equal(
+      updated.some((entry) => entry.message === "pull: bad"),
+      true,
+    );
   } finally {
     await h.cleanup();
   }

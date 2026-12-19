@@ -89,10 +89,7 @@ export function phaseColor(phase: DisplayPhase, enabled = true): PhaseColor {
 }
 
 /** `thinking · 4s`, or `reading main.ts · 4s` when a detail is known. */
-export function formatPhaseStatus(
-  phase: DisplayPhase,
-  options: { elapsed?: string; detail?: string } = {},
-): string {
+export function formatPhaseStatus(phase: DisplayPhase, options: { elapsed?: string; detail?: string } = {}): string {
   const parts = [phaseLabel(phase) || "idle"];
   if (options.detail) parts.push(options.detail);
   if (options.elapsed) parts.push(options.elapsed);

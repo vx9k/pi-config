@@ -51,8 +51,8 @@ export const fsLookup: ExecutableLookup = {
 export function currentUser(): string {
   const platform = hostPlatform();
   const fromEnv = platform.isWindows
-    ? platform.env["USERNAME"] ?? platform.env["USER"]
-    : platform.env["USER"] ?? platform.env["LOGNAME"];
+    ? (platform.env["USERNAME"] ?? platform.env["USER"])
+    : (platform.env["USER"] ?? platform.env["LOGNAME"]);
   if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
   try {
     return userInfo().username;
@@ -75,11 +75,7 @@ export interface FindExecutableOptions extends ResolveExecutableOptions {
  * Resolve a command to an absolute path using PATH, PATHEXT, and the bundled
  * `agent/bin` directory. Returns undefined when the command is not installed.
  */
-export function findExecutable(
-  name: string,
-  _user?: string,
-  options: FindExecutableOptions = {},
-): string | undefined {
+export function findExecutable(name: string, _user?: string, options: FindExecutableOptions = {}): string | undefined {
   const platform = hostPlatform();
   const extraDirs = [
     ...(options.agentDir !== undefined ? bundledBinDirs(options.agentDir) : []),
@@ -130,11 +126,12 @@ export function probeHostExecutable(name: string): string | undefined {
   const cached = probeCache.get(name);
   if (cached !== undefined || probeCache.has(name)) return cached;
   const base = name.toLowerCase();
-  const args = base.startsWith("pwsh") || base.startsWith("powershell")
-    ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "exit 0"]
-    : base.startsWith("bash")
-      ? ["-c", "exit 0"]
-      : undefined;
+  const args =
+    base.startsWith("pwsh") || base.startsWith("powershell")
+      ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "exit 0"]
+      : base.startsWith("bash")
+        ? ["-c", "exit 0"]
+        : undefined;
   if (args === undefined) {
     probeCache.set(name, undefined);
     return undefined;

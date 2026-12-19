@@ -10,12 +10,7 @@
 //      bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows.
 //
 // Config: <agentDir>/sandbox.json. Runtime grants: <agentDir>/permissions-state.json.
-import {
-  constants as fsConstants,
-  createReadStream as fsCreateReadStream,
-  existsSync,
-  readFileSync,
-} from "node:fs";
+import { constants as fsConstants, createReadStream as fsCreateReadStream, existsSync, readFileSync } from "node:fs";
 import {
   access as fsAccess,
   lstat,
@@ -83,13 +78,7 @@ import {
   type GrantScope,
   type PermissionStateFile,
 } from "../shared/permissions.ts";
-import {
-  isInsidePath,
-  protectedSecretPaths,
-  samePath,
-  toAbsolutePath,
-  type ShellFamily,
-} from "../shared/platform.ts";
+import { isInsidePath, protectedSecretPaths, samePath, toAbsolutePath, type ShellFamily } from "../shared/platform.ts";
 import { hostPlatform } from "../shared/runtime.ts";
 
 interface ExecOptions {
@@ -370,12 +359,7 @@ export default function (pi: ExtensionAPI) {
 
   // --- bash sandbox execution ----------------------------------------------
 
-  const execSandboxShell = async (
-    command: string,
-    cwd: string,
-    options: ExecOptions,
-    family: ShellFamily,
-  ) => {
+  const execSandboxShell = async (command: string, cwd: string, options: ExecOptions, family: ShellFamily) => {
     // Re-read config on each bash call so sandbox.json edits apply without a
     // full /reload.
     await refreshRuntime(liveCtx);
@@ -388,7 +372,7 @@ export default function (pi: ExtensionAPI) {
         advisoryNotified = true;
         liveCtx?.ui.notify(
           "Sandbox: native Windows has no filesystem sandbox for child processes; commands run with a cleared " +
-            "environment under folder trust. Set windows.backend to \"wsl\" in agent/sandbox.json for a real boundary.",
+            'environment under folder trust. Set windows.backend to "wsl" in agent/sandbox.json for a real boundary.',
           "warning",
         );
       }
@@ -433,7 +417,7 @@ export default function (pi: ExtensionAPI) {
       advisoryNotified = true;
       liveCtx?.ui.notify(
         "Sandbox: this platform has no filesystem sandbox for child processes. " +
-          "Folder trust and the file-tool permission guard still apply; use windows.backend: \"wsl\" for a real boundary.",
+          'Folder trust and the file-tool permission guard still apply; use windows.backend: "wsl" for a real boundary.',
         "warning",
       );
     }
@@ -652,8 +636,7 @@ export default function (pi: ExtensionAPI) {
             })
             .catch(() => false);
         },
-        stat: async (absolutePath) =>
-          await fsStat(filesGuarded() ? await resolveRead(absolutePath) : absolutePath),
+        stat: async (absolutePath) => await fsStat(filesGuarded() ? await resolveRead(absolutePath) : absolutePath),
         readdir: async (absolutePath) =>
           await fsReaddir(filesGuarded() ? await resolveRead(absolutePath) : absolutePath),
       },
@@ -682,7 +665,8 @@ export default function (pi: ExtensionAPI) {
       if (!filesGuarded()) {
         return makeLsDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      const raw = typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
+      const raw =
+        typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
       return makeLsDef(baseCwd).execute(toolCallId, { ...params, path: await resolveRead(raw) }, signal, onUpdate, ctx);
     },
   });
@@ -712,8 +696,15 @@ export default function (pi: ExtensionAPI) {
       if (!filesGuarded()) {
         return makeFindDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      const raw = typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
-      return makeFindDef(baseCwd).execute(toolCallId, { ...params, path: await resolveRead(raw) }, signal, onUpdate, ctx);
+      const raw =
+        typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
+      return makeFindDef(baseCwd).execute(
+        toolCallId,
+        { ...params, path: await resolveRead(raw) },
+        signal,
+        onUpdate,
+        ctx,
+      );
     },
   });
 
@@ -742,8 +733,15 @@ export default function (pi: ExtensionAPI) {
       if (!filesGuarded()) {
         return makeGrepDef(baseCwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      const raw = typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
-      return makeGrepDef(baseCwd).execute(toolCallId, { ...params, path: await resolveRead(raw) }, signal, onUpdate, ctx);
+      const raw =
+        typeof params.path === "string" && params.path !== "" ? resolve(baseCwd, params.path) : resolve(baseCwd);
+      return makeGrepDef(baseCwd).execute(
+        toolCallId,
+        { ...params, path: await resolveRead(raw) },
+        signal,
+        onUpdate,
+        ctx,
+      );
     },
   });
 
@@ -921,7 +919,7 @@ export default function (pi: ExtensionAPI) {
     if (platform.isWindows) {
       lines.push(
         `windows: ${runtime?.capabilities.wsl !== undefined ? "wsl.exe found" : "no wsl.exe"}`,
-        "note: native Windows has no filesystem sandbox; use windows.backend \"wsl\" for a real boundary",
+        'note: native Windows has no filesystem sandbox; use windows.backend "wsl" for a real boundary',
       );
     }
     if (platform.isMacOS) lines.push(`sandbox-exec: ${runtime?.capabilities.sandboxExec ?? "(not found)"}`);
@@ -961,7 +959,9 @@ export default function (pi: ExtensionAPI) {
         case "":
         case "list":
         case "status": {
-          const folders = store.folders().map((folder) => `folder ${folder.access.padEnd(5)} ${folder.path} (${folder.source})`);
+          const folders = store
+            .folders()
+            .map((folder) => `folder ${folder.access.padEnd(5)} ${folder.path} (${folder.source})`);
           const grants = store.grants().map(describeGrant);
           ctx.ui.notify(
             [
@@ -1040,10 +1040,7 @@ export default function (pi: ExtensionAPI) {
           return;
         }
         default:
-          ctx.ui.notify(
-            "Usage: /permissions [list|allow|revoke|remember|trust|reset]",
-            "warning",
-          );
+          ctx.ui.notify("Usage: /permissions [list|allow|revoke|remember|trust|reset]", "warning");
       }
     },
   });

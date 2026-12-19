@@ -22,12 +22,7 @@ import {
   type LocationLike,
   type SymbolLike,
 } from "./format.ts";
-import {
-  formatCompactDiagnostics,
-  formatNewProblems,
-  newProblems,
-  type DiagnosticEntry,
-} from "./diagnostics.ts";
+import { formatCompactDiagnostics, formatNewProblems, newProblems, type DiagnosticEntry } from "./diagnostics.ts";
 import { formatCallHierarchy, parseCallEdges, parseCallHierarchyItems } from "./calls.ts";
 import {
   isWithinWorkspace,
@@ -81,9 +76,7 @@ function collectWorkspaceEdits(edit: unknown): Map<string, LspTextEdit[]> {
       if (!change || typeof change !== "object") continue;
       const docEdit = change as { textDocument?: { uri?: string }; edits?: unknown[] };
       if (typeof docEdit.textDocument?.uri === "string" && Array.isArray(docEdit.edits)) {
-        const edits = docEdit.edits
-          .filter(isLspTextEdit)
-          .map((e) => ({ range: e.range, newText: e.newText }));
+        const edits = docEdit.edits.filter(isLspTextEdit).map((e) => ({ range: e.range, newText: e.newText }));
         if (edits.length > 0) out.set(docEdit.textDocument.uri, edits);
       }
     }
@@ -178,10 +171,14 @@ function normalizeSymbols(result: unknown): SymbolLike[] {
     if (!raw || typeof raw !== "object") continue;
     const sym = raw as Record<string, unknown>;
     if (typeof sym["name"] !== "string") continue;
-    const location = sym["location"] && typeof sym["location"] === "object" ? (sym["location"] as LocationLike) : undefined;
+    const location =
+      sym["location"] && typeof sym["location"] === "object" ? (sym["location"] as LocationLike) : undefined;
     const selectionRange =
       sym["selectionRange"] && typeof sym["selectionRange"] === "object"
-        ? (sym["selectionRange"] as { start: { line: number; character: number }; end: { line: number; character: number } })
+        ? (sym["selectionRange"] as {
+            start: { line: number; character: number };
+            end: { line: number; character: number };
+          })
         : undefined;
     let children: SymbolLike[] | undefined;
     if (Array.isArray(sym["children"])) {
@@ -307,8 +304,11 @@ export default function (pi: ExtensionAPI) {
       lines.push("Active servers:");
       for (const entry of active) {
         const capabilities = entry.client.capabilities;
-        const features = ["hover", "definition", "references", "documentSymbol", "rename", "diagnostic"]
-          .filter((name) => capabilities[`${name}Provider`] !== undefined || (name === "diagnostic" && capabilities["diagnosticProvider"] !== undefined));
+        const features = ["hover", "definition", "references", "documentSymbol", "rename", "diagnostic"].filter(
+          (name) =>
+            capabilities[`${name}Provider`] !== undefined ||
+            (name === "diagnostic" && capabilities["diagnosticProvider"] !== undefined),
+        );
         const idle = Math.round((Date.now() - entry.lastUsedAt) / 1000);
         lines.push(
           `- ${entry.server.id} @ ${entry.root}${entry.client.info?.name ? ` (${entry.client.info.name})` : ""} · ` +
@@ -361,7 +361,9 @@ export default function (pi: ExtensionAPI) {
     newName: Type.Optional(Type.String({ description: "New symbol name for rename" })),
     query: Type.Optional(Type.String({ description: "Workspace symbol query" })),
     server: Type.Optional(Type.String({ description: "Explicit server id (workspace_symbols/restart/logs/status)" })),
-    includeDeclaration: Type.Optional(Type.Boolean({ description: "Include declaration in references (default true)" })),
+    includeDeclaration: Type.Optional(
+      Type.Boolean({ description: "Include declaration in references (default true)" }),
+    ),
     apply: Type.Optional(Type.Boolean({ description: "Apply format/rename edits (default true; false = dry run)" })),
     direction: Type.Optional(
       StringEnum(["incoming", "outgoing"] as const, { description: "Call hierarchy direction" }),
@@ -405,7 +407,9 @@ export default function (pi: ExtensionAPI) {
         for (const active of mgr.activeClients()) {
           if (params.server && active.server.id !== params.server) continue;
           const tail = active.client.stderrLines().slice(-config.logLines);
-          lines.push(`[${active.server.id}] ${tail.length > 0 ? `stderr (${tail.length} line(s)):\n${tail.join("\n")}` : "no stderr"}`);
+          lines.push(
+            `[${active.server.id}] ${tail.length > 0 ? `stderr (${tail.length} line(s)):\n${tail.join("\n")}` : "no stderr"}`,
+          );
         }
         lines.push(`manager log:\n${mgr.logTailFor(params.server, config.logLines) || "empty"}`);
         return {
@@ -439,13 +443,7 @@ export default function (pi: ExtensionAPI) {
         const text = await readFile(file, "utf8");
         const diagnostics = await mgr.withClientForFile(file, signal, async (active) => {
           const languageId = languageIdForPath(file, active.server);
-          return await active.client.getDiagnosticsForFile(
-            file,
-            text,
-            languageId,
-            config.diagnosticsWaitMs,
-            signal,
-          );
+          return await active.client.getDiagnosticsForFile(file, text, languageId, config.diagnosticsWaitMs, signal);
         });
         return {
           content: [{ type: "text" as const, text: diagnosticsText(mgr, diagnostics) }],
@@ -485,8 +483,11 @@ export default function (pi: ExtensionAPI) {
       const position = toLspPosition(text, params.line, params.character);
 
       if (action === "format") {
-        const edits = await mgr.withClientForFile(file, signal, async (active) =>
-          await active.client.formatting(file, languageIdForPath(file, active.server), 2, true, signal),
+        const edits = await mgr.withClientForFile(
+          file,
+          signal,
+          async (active) =>
+            await active.client.formatting(file, languageIdForPath(file, active.server), 2, true, signal),
         );
         if (edits.length === 0) {
           return {
@@ -518,8 +519,17 @@ export default function (pi: ExtensionAPI) {
 
       if (action === "rename") {
         if (!params.newName) throw new Error("lsp rename requires newName.");
-        const result = await mgr.withClientForFile(file, signal, async (active) =>
-          await active.client.rename(file, position, params.newName ?? "", languageIdForPath(file, active.server), signal),
+        const result = await mgr.withClientForFile(
+          file,
+          signal,
+          async (active) =>
+            await active.client.rename(
+              file,
+              position,
+              params.newName ?? "",
+              languageIdForPath(file, active.server),
+              signal,
+            ),
         );
         if (!result) {
           return {
@@ -529,9 +539,7 @@ export default function (pi: ExtensionAPI) {
         }
         if (params.apply === false) {
           const preview = await previewWorkspaceEdit(result, cwd, runtime);
-          const summary = preview
-            .map((entry) => `- ${entry.path}: ${entry.edits} edit(s)\n${entry.lines}`)
-            .join("\n");
+          const summary = preview.map((entry) => `- ${entry.path}: ${entry.edits} edit(s)\n${entry.lines}`).join("\n");
           return {
             content: [
               {
@@ -591,7 +599,12 @@ export default function (pi: ExtensionAPI) {
 
       if (action === "inlay_hints") {
         const hints = await mgr.withClientForFile(file, signal, async (active) => {
-          const result = await active.client.inlayHints(file, documentRange(text), languageIdForPath(file, active.server), signal);
+          const result = await active.client.inlayHints(
+            file,
+            documentRange(text),
+            languageIdForPath(file, active.server),
+            signal,
+          );
           return Array.isArray(result) ? result.map((entry: unknown) => entry) : [];
         });
         return {
@@ -600,8 +613,11 @@ export default function (pi: ExtensionAPI) {
         };
       }
       if (action === "signature_help") {
-        const result = await mgr.withClientForFile(file, signal, async (active) =>
-          await active.client.signatureHelp(file, position, languageIdForPath(file, active.server), signal),
+        const result = await mgr.withClientForFile(
+          file,
+          signal,
+          async (active) =>
+            await active.client.signatureHelp(file, position, languageIdForPath(file, active.server), signal),
         );
         return {
           content: [{ type: "text" as const, text: formatSignatureHelp(result) }],
@@ -609,8 +625,10 @@ export default function (pi: ExtensionAPI) {
         };
       }
       if (action === "hover") {
-        const result = await mgr.withClientForFile(file, signal, async (active) =>
-          await active.client.hover(file, position, languageIdForPath(file, active.server), signal),
+        const result = await mgr.withClientForFile(
+          file,
+          signal,
+          async (active) => await active.client.hover(file, position, languageIdForPath(file, active.server), signal),
         );
         return {
           content: [{ type: "text" as const, text: formatHover(result as HoverLike | null) }],
@@ -622,13 +640,7 @@ export default function (pi: ExtensionAPI) {
           const languageId = languageIdForPath(file, active.server);
           return action === "definition"
             ? await active.client.definition(file, position, languageId, signal)
-            : await active.client.references(
-                file,
-                position,
-                languageId,
-                params.includeDeclaration ?? true,
-                signal,
-              );
+            : await active.client.references(file, position, languageId, params.includeDeclaration ?? true, signal);
         });
         return {
           content: [{ type: "text" as const, text: formatLocations(locations, config.maxReferences) }],
@@ -637,9 +649,7 @@ export default function (pi: ExtensionAPI) {
       }
       if (action === "document_symbols") {
         const symbols = await mgr.withClientForFile(file, signal, async (active) =>
-          normalizeSymbols(
-            await active.client.documentSymbols(file, languageIdForPath(file, active.server), signal),
-          ),
+          normalizeSymbols(await active.client.documentSymbols(file, languageIdForPath(file, active.server), signal)),
         );
         return {
           content: [{ type: "text" as const, text: formatSymbols(symbols, config.maxSymbols) }],
@@ -667,21 +677,14 @@ export default function (pi: ExtensionAPI) {
           const range = {
             start: position,
             end:
-              endPos.line < position.line ||
-              (endPos.line === position.line && endPos.character < position.character)
+              endPos.line < position.line || (endPos.line === position.line && endPos.character < position.character)
                 ? position
                 : endPos,
           };
           const uri = pathToUri(file);
           const diagnostics = active.client.cachedDiagnostics(uri);
           return normalizeActions(
-            await active.client.codeActions(
-              file,
-              range,
-              languageIdForPath(file, active.server),
-              diagnostics,
-              signal,
-            ),
+            await active.client.codeActions(file, range, languageIdForPath(file, active.server), diagnostics, signal),
           );
         });
         return {
@@ -724,14 +727,17 @@ export default function (pi: ExtensionAPI) {
           if (target) {
             const file = await allowedLspPath(ctx.cwd, target, runtime);
             const text = await readFile(file, "utf8");
-            const diagnostics = await mgr.withClientForFile(file, ctx.signal, async (active) =>
-              await active.client.getDiagnosticsForFile(
-                file,
-                text,
-                languageIdForPath(file, active.server),
-                config.diagnosticsWaitMs,
-                ctx.signal,
-              ),
+            const diagnostics = await mgr.withClientForFile(
+              file,
+              ctx.signal,
+              async (active) =>
+                await active.client.getDiagnosticsForFile(
+                  file,
+                  text,
+                  languageIdForPath(file, active.server),
+                  config.diagnosticsWaitMs,
+                  ctx.signal,
+                ),
             );
             ctx.ui.notify(diagnosticsText(mgr, diagnostics), "info");
             return;
@@ -791,14 +797,17 @@ export default function (pi: ExtensionAPI) {
     const safe = await resolveReadPath(pending.path, runtime.policy).catch(() => undefined);
     if (!safe) return;
     const diagnostics = await mgr
-      .withClientForFile(safe, ctx.signal, async (active) =>
-        await active.client.getDiagnosticsForFile(
-          safe,
-          text,
-          languageIdForPath(safe, active.server),
-          config.diagnosticsWaitMs,
-          ctx.signal,
-        ),
+      .withClientForFile(
+        safe,
+        ctx.signal,
+        async (active) =>
+          await active.client.getDiagnosticsForFile(
+            safe,
+            text,
+            languageIdForPath(safe, active.server),
+            config.diagnosticsWaitMs,
+            ctx.signal,
+          ),
       )
       .catch(() => undefined);
     if (!diagnostics) return;

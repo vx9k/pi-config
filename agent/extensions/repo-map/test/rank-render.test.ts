@@ -33,7 +33,10 @@ test("import ranking favors depended-on files and resolves relative imports", ()
   assert.deepEqual(edges.get("src/leaf.ts"), ["src/a.ts", "src/b.ts"]);
   const ranked = rankRepoMap(files);
   assert.equal(ranked[0]?.summary.path, "src/core.ts");
-  assert.ok(ranked.findIndex((file) => file.summary.path === "src/core.ts") < ranked.findIndex((file) => file.summary.path === "src/leaf.ts"));
+  assert.ok(
+    ranked.findIndex((file) => file.summary.path === "src/core.ts") <
+      ranked.findIndex((file) => file.summary.path === "src/leaf.ts"),
+  );
 });
 
 test("changed, recent and focus paths boost ranking deterministically", () => {

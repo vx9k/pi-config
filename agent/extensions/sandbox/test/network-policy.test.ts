@@ -31,7 +31,10 @@ test("domain matching supports exact and subdomain wildcards", () => {
 
 test("host policy allows listed domains, denies denylist and IP literals", () => {
   assert.equal(isHostAllowed("github.com", policy), true);
-  assert.equal(isHostAllowed("raw.githubusercontent.com", { allowDomains: ["*.githubusercontent.com"], denyDomains: [] }), true);
+  assert.equal(
+    isHostAllowed("raw.githubusercontent.com", { allowDomains: ["*.githubusercontent.com"], denyDomains: [] }),
+    true,
+  );
   assert.equal(isHostAllowed("api.cloudflare.com", policy), true);
   assert.equal(isHostAllowed("example.com", policy), false);
   assert.equal(isHostAllowed("localhost", policy), false);

@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  PHASE_COLORS,
-  displayPhase,
-  formatPhaseStatus,
-  phaseColor,
-  phaseLabel,
-  toolPhase,
-} from "../phases.ts";
+import { PHASE_COLORS, displayPhase, formatPhaseStatus, phaseColor, phaseLabel, toolPhase } from "../phases.ts";
 
 test("toolPhase classifies reading, writing and other tools", () => {
   for (const name of ["read", "grep", "find", "ls", "web_fetch", "lsp"]) {

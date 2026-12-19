@@ -37,19 +37,35 @@ test("ranking puts edited files first, then severity", () => {
   const ranked = rankDiagnostics([errorOther, infoEdited, warning], {
     editedPaths: ["/work/src/edited.ts"],
   });
-  assert.deepEqual(ranked.map((item) => item.code), ["W", "I", "E"]);
+  assert.deepEqual(
+    ranked.map((item) => item.code),
+    ["W", "I", "E"],
+  );
   const bySeverity = rankDiagnostics([infoEdited, errorOther, warning]);
-  assert.deepEqual(bySeverity.map((item) => item.code), ["E", "W", "I"]);
+  assert.deepEqual(
+    bySeverity.map((item) => item.code),
+    ["E", "W", "I"],
+  );
 });
 
 test("delta and newProblems only report genuinely new entries", () => {
   const before = [entry({ message: "old" })];
-  const after = [entry({ message: "old" }), entry({ message: "new error" }), entry({ message: "new warning", severity: 2, code: "W" })];
+  const after = [
+    entry({ message: "old" }),
+    entry({ message: "new error" }),
+    entry({ message: "new warning", severity: 2, code: "W" }),
+  ];
   const delta = diagnosticDelta(before, after);
   assert.equal(delta.added.length, 2);
   assert.equal(delta.removed.length, 0);
-  assert.deepEqual(newProblems(before, after).map((item) => item.message), ["new error", "new warning"]);
-  assert.deepEqual(newProblems(before, after, [1]).map((item) => item.message), ["new error"]);
+  assert.deepEqual(
+    newProblems(before, after).map((item) => item.message),
+    ["new error", "new warning"],
+  );
+  assert.deepEqual(
+    newProblems(before, after, [1]).map((item) => item.message),
+    ["new error"],
+  );
   const removed = diagnosticDelta(after, before);
   assert.equal(removed.removed.length, 2);
   assert.equal(removed.added.length, 0);
@@ -57,7 +73,10 @@ test("delta and newProblems only report genuinely new entries", () => {
 
 test("compact output is relative, ranked, bounded and never silent about truncation", () => {
   const entries = Array.from({ length: 5 }, (_, index) =>
-    entry({ message: `problem ${String(index)}`, range: { start: { line: index, character: 0 }, end: { line: index, character: 1 } } }),
+    entry({
+      message: `problem ${String(index)}`,
+      range: { start: { line: index, character: 0 }, end: { line: index, character: 1 } },
+    }),
   );
   const output = formatCompactDiagnostics(entries, { maxItems: 3, baseDir: "/work" });
   assert.match(output, /src\/a\.ts:1:1 error \[TS1\]: problem 0/);
@@ -81,5 +100,8 @@ test("normalization drops malformed server entries", () => {
   assert.equal(normalized[0]?.code, 42);
   assert.equal(normalized[1]?.severity, 1);
   assert.equal(normalized[2]?.severity, 9);
-  assert.equal(normalized.every((item) => item.uri === "file:///a.ts"), true);
+  assert.equal(
+    normalized.every((item) => item.uri === "file:///a.ts"),
+    true,
+  );
 });

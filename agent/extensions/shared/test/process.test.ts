@@ -54,13 +54,7 @@ test("unit names are sanitized and scope args carry limits", () => {
     config: { memoryMaxMb: 2048, cpuQuotaPercent: 150, tasksMax: 256, graceMs: 1500 },
     argv: ["/bin/bwrap", "--", "true"],
   });
-  assert.deepEqual(args.slice(0, 5), [
-    "--user",
-    "--scope",
-    "--quiet",
-    "--collect",
-    `--unit=${unit}`,
-  ]);
+  assert.deepEqual(args.slice(0, 5), ["--user", "--scope", "--quiet", "--collect", `--unit=${unit}`]);
   assert.ok(args.includes("MemoryMax=2048M"));
   assert.ok(args.includes("CPUQuota=150%"));
   assert.ok(args.includes("TasksMax=256"));
@@ -102,16 +96,13 @@ test("systemctl kill and probe args", () => {
 
 test("systemd availability pre-check rejects private /tmp runtime dirs", () => {
   const all = { executableExists: () => true, pathExists: () => true };
+  assert.equal(canUseSystemdUserScope({ XDG_RUNTIME_DIR: "/run/user/1000" }, all), true);
+  assert.equal(canUseSystemdUserScope({ XDG_RUNTIME_DIR: "/tmp/pi-runtime" }, all), false);
   assert.equal(
-    canUseSystemdUserScope({ XDG_RUNTIME_DIR: "/run/user/1000" }, all),
-    true,
-  );
-  assert.equal(
-    canUseSystemdUserScope({ XDG_RUNTIME_DIR: "/tmp/pi-runtime" }, all),
-    false,
-  );
-  assert.equal(
-    canUseSystemdUserScope({ XDG_RUNTIME_DIR: "/run/user/1000" }, { ...all, executableExists: (n) => n === "systemd-run" }),
+    canUseSystemdUserScope(
+      { XDG_RUNTIME_DIR: "/run/user/1000" },
+      { ...all, executableExists: (n) => n === "systemd-run" },
+    ),
     false,
   );
   const socketMissing = {

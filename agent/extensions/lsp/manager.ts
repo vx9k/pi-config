@@ -61,9 +61,12 @@ export class LspManager {
   private startIdleTimer(): void {
     if (this.idleTimer) clearInterval(this.idleTimer);
     if (this.config.idleShutdownMs <= 0) return;
-    this.idleTimer = setInterval(() => {
-      void this.reapIdle();
-    }, Math.min(60_000, Math.max(5_000, Math.floor(this.config.idleShutdownMs / 2))));
+    this.idleTimer = setInterval(
+      () => {
+        void this.reapIdle();
+      },
+      Math.min(60_000, Math.max(5_000, Math.floor(this.config.idleShutdownMs / 2))),
+    );
     this.idleTimer.unref();
   }
 
@@ -75,9 +78,7 @@ export class LspManager {
     );
     for (const [key, active] of idle) {
       this.clients.delete(key);
-      this.log(
-        `${active.server.id}: idle shutdown after ${Math.round((now - active.lastUsedAt) / 1000)}s`,
-      );
+      this.log(`${active.server.id}: idle shutdown after ${Math.round((now - active.lastUsedAt) / 1000)}s`);
       await active.client.shutdown().catch(() => undefined);
     }
     return idle.length;
@@ -200,9 +201,12 @@ export class LspManager {
       }
       const pid = child.pid;
       killProcessTree(pid, platform, "SIGTERM");
-      const timer = setTimeout(() => {
-        killProcessTree(pid, platform, "SIGKILL");
-      }, Math.max(0, graceMs));
+      const timer = setTimeout(
+        () => {
+          killProcessTree(pid, platform, "SIGKILL");
+        },
+        Math.max(0, graceMs),
+      );
       timer.unref();
     };
     return { child, kill };
@@ -287,9 +291,7 @@ export class LspManager {
       return result;
     } catch (err) {
       if (!this.config.autoRestart || !isTransportFailure(err) || !this.canRestart(active.key)) throw err;
-      this.log(
-        `${active.server.id}: restarting after ${err instanceof Error ? err.message : String(err)}`,
-      );
+      this.log(`${active.server.id}: restarting after ${err instanceof Error ? err.message : String(err)}`);
       await this.shutdownKey(active.key);
       const fresh = await this.ensureClientForFile(filePath, signal);
       return await action(fresh);
@@ -338,9 +340,7 @@ export class LspManager {
         const enabled = this.config.servers.filter((s) => s.enabled);
         if (enabled.length === 0) throw new Error("No LSP servers are enabled in agent/lsp.json.");
         const names = enabled.map((s) => s.id).join(", ");
-        throw new Error(
-          `workspace_symbols needs a running server or a "server"/"path" argument (enabled: ${names}).`,
-        );
+        throw new Error(`workspace_symbols needs a running server or a "server"/"path" argument (enabled: ${names}).`);
       }
     }
     const results: { server: LspServerConfig; result: unknown }[] = [];

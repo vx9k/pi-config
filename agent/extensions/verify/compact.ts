@@ -32,9 +32,11 @@ export function stripAnsi(text: string): string {
 }
 
 function errorish(line: string): boolean {
-  return /\b(error|errors|failed|failure|fatal|panic|exception|warning|TS\d{3,5}|E\d{3,4})\b/i.test(line) ||
+  return (
+    /\b(error|errors|failed|failure|fatal|panic|exception|warning|TS\d{3,5}|E\d{3,4})\b/i.test(line) ||
     /^\s*[-+]{1,3}\s/.test(line) ||
-    /\b\d+:\d+\b/.test(line);
+    /\b\d+:\d+\b/.test(line)
+  );
 }
 
 function mentionsFile(line: string, files: readonly string[]): boolean {
@@ -46,15 +48,14 @@ function mentionsFile(line: string, files: readonly string[]): boolean {
   return false;
 }
 
-export function compactCheckOutput(
-  raw: string,
-  stderr: string,
-  options: CompactOptions,
-): CompactedCheckOutput {
+export function compactCheckOutput(raw: string, stderr: string, options: CompactOptions): CompactedCheckOutput {
   const maxLines = Math.max(5, options.maxLines ?? 60);
   const maxBytes = Math.max(512, options.maxBytes ?? 8192);
   const combined = stripAnsi(`${raw}${stderr ? `\n${stderr}` : ""}`).replace(/\r\n/g, "\n");
-  const all = combined.split("\n").map((line) => line.replace(/\s+$/, "")).filter((line) => line !== "");
+  const all = combined
+    .split("\n")
+    .map((line) => line.replace(/\s+$/, ""))
+    .filter((line) => line !== "");
   const relevant = all.filter((line) => errorish(line) || mentionsFile(line, options.filePaths));
   const selected = (relevant.length > 0 ? relevant : all).slice(-maxLines);
   let text = selected.map((line) => (line.length > 400 ? `${line.slice(0, 397)}...` : line)).join("\n");

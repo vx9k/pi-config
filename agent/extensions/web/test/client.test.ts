@@ -147,9 +147,7 @@ test("callResponses posts JSON with auth and parses the body", async () => {
 
 test("callResponses surfaces OpenRouter error messages", async () => {
   const fetchImpl: FetchLike = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ error: { message: "insufficient credits" } }), { status: 402 }),
-    );
+    Promise.resolve(new Response(JSON.stringify({ error: { message: "insufficient credits" } }), { status: 402 }));
   await assert.rejects(
     callResponses(AUTH, {}, { signal: undefined, timeoutMs: 1000, fetchImpl }),
     /HTTP 402\): insufficient credits/,

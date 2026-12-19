@@ -29,9 +29,14 @@ test("formatDiagnostics sorts, summarizes and caps", () => {
 
 test("formatHover, locations, symbols and completions", () => {
   assert.equal(formatHover(null), "No hover information.");
-  assert.match(formatHover({ contents: { kind: "markdown", value: "```ts\nconst x: number\n```" } }), /const x: number/);
   assert.match(
-    formatLocations([{ uri: "file:///p/a.ts", range: { start: { line: 2, character: 4 }, end: { line: 2, character: 8 } } }]),
+    formatHover({ contents: { kind: "markdown", value: "```ts\nconst x: number\n```" } }),
+    /const x: number/,
+  );
+  assert.match(
+    formatLocations([
+      { uri: "file:///p/a.ts", range: { start: { line: 2, character: 4 }, end: { line: 2, character: 8 } } },
+    ]),
     /\/p\/a\.ts:3:5/,
   );
   const symbols = formatSymbols([
@@ -45,13 +50,19 @@ test("formatHover, locations, symbols and completions", () => {
   assert.match(symbols, /foo \[Function\] — \(x: number\)/);
   assert.match(symbols, / {2}bar \[Variable\] \/p\/a\.ts:1:1/);
   assert.match(formatCompletions([{ label: "alpha", detail: "string" }, { label: "beta" }]), /- alpha — string/);
-  assert.match(formatCodeActions([{ title: "Fix", kind: "quickfix", isPreferred: true }]), /1\. Fix \(quickfix\) \[preferred\]/);
+  assert.match(
+    formatCodeActions([{ title: "Fix", kind: "quickfix", isPreferred: true }]),
+    /1\. Fix \(quickfix\) \[preferred\]/,
+  );
 });
 
 test("formatInlayHints and formatSignatureHelp handle server payloads", () => {
   const hints = formatInlayHints([
     { position: { line: 1, character: 4 }, label: ": u32" },
-    { position: { line: 0, character: 2 }, label: [{ value: "x", location: { uri: "file:///p/a.zig" } }, { value: ": i32" }] },
+    {
+      position: { line: 0, character: 2 },
+      label: [{ value: "x", location: { uri: "file:///p/a.zig" } }, { value: ": i32" }],
+    },
   ]);
   assert.match(hints, /1:3 x: i32/);
   assert.match(hints, /2:5 : u32/);

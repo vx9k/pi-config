@@ -49,7 +49,11 @@ function windows(): PlatformInfo {
 }
 
 function macos(): PlatformInfo {
-  return detectPlatform({ platform: "darwin", env: { HOME: "/Users/tester", PATH: "/usr/bin:/bin", TMPDIR: "/var/folders/x" }, arch: "arm64" });
+  return detectPlatform({
+    platform: "darwin",
+    env: { HOME: "/Users/tester", PATH: "/usr/bin:/bin", TMPDIR: "/var/folders/x" },
+    arch: "arm64",
+  });
 }
 
 function linux(): PlatformInfo {
@@ -214,10 +218,7 @@ test("resolveExecutable follows PATHEXT on Windows and exact names on POSIX", ()
   assert.equal(resolveExecutable("git.exe", lin, linLookup, { env: { PATH: "/usr/bin" } }), undefined);
 
   // Absolute paths and explicit directories work too.
-  assert.equal(
-    resolveExecutable("C:\\tools\\git.exe", win, winLookup, { env: winEnv })?.path,
-    "C:\\tools\\git.exe",
-  );
+  assert.equal(resolveExecutable("C:\\tools\\git.exe", win, winLookup, { env: winEnv })?.path, "C:\\tools\\git.exe");
 });
 
 test("planProcessLaunch wraps Windows .cmd shims in cmd.exe", () => {
@@ -295,7 +296,10 @@ test("systemReadRoots and protectedSecretPaths are platform-specific", () => {
   assert.ok(linRoots.includes("/usr"));
   assert.ok(linRoots.includes("/nix"));
 
-  const winSecrets = protectedSecretPaths(windows(), { agentDir: "C:\\Users\\tester\\.pi\\agent", home: "C:\\Users\\tester" });
+  const winSecrets = protectedSecretPaths(windows(), {
+    agentDir: "C:\\Users\\tester\\.pi\\agent",
+    home: "C:\\Users\\tester",
+  });
   assert.ok(
     winSecrets.some((path) => /gh[\\/]hosts\.yml$/i.test(path)),
     `expected a gh hosts.yml entry in ${winSecrets.join(", ")}`,

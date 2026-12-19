@@ -379,7 +379,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
     description:
       "OS detection plus platform-exclusive actions (clipboard, open/reveal, drives, WSL). Everything is detected at runtime: Windows uses clip.exe/PowerShell/explorer, macOS pbcopy/open, Linux wl-copy/xdg-open.",
     settings: [
-      bool("platform.enabled", "Platform tool", "Register the platform tool and /platform command.", "platform", ["enabled"], true),
+      bool(
+        "platform.enabled",
+        "Platform tool",
+        "Register the platform tool and /platform command.",
+        "platform",
+        ["enabled"],
+        true,
+      ),
       bool(
         "platform.clipboard",
         "Clipboard access",
@@ -388,7 +395,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
         ["clipboard"],
         true,
       ),
-      bool("platform.open", "Open targets", "Allow opening URLs and paths with the platform handler.", "platform", ["open"], true),
+      bool(
+        "platform.open",
+        "Open targets",
+        "Allow opening URLs and paths with the platform handler.",
+        "platform",
+        ["open"],
+        true,
+      ),
       bool(
         "platform.reveal",
         "Reveal in file manager",
@@ -397,7 +411,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
         ["reveal"],
         true,
       ),
-      bool("platform.drives", "List drives", "Allow listing filesystems/drives (Get-PSDrive or df).", "platform", ["drives"], true),
+      bool(
+        "platform.drives",
+        "List drives",
+        "Allow listing filesystems/drives (Get-PSDrive or df).",
+        "platform",
+        ["drives"],
+        true,
+      ),
       bool("platform.wsl", "WSL listing", "Allow listing WSL distributions (Windows only).", "platform", ["wsl"], true),
       numberSetting(
         "platform.timeoutMs",
@@ -416,7 +437,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
     description:
       "Deny-by-default permissions (folder trust + per-path prompts) and the platform process sandbox. Changes to sandbox.json apply on the next bash command or /sandbox reload.",
     settings: [
-      bool("sandbox.enabled", "Sandbox enabled", "Master switch for the tool sandbox extension.", "sandbox", ["enabled"], true),
+      bool(
+        "sandbox.enabled",
+        "Sandbox enabled",
+        "Master switch for the tool sandbox extension.",
+        "sandbox",
+        ["enabled"],
+        true,
+      ),
       bool(
         "sandbox.permissions.enabled",
         "Permission prompts",
@@ -437,7 +465,7 @@ const STATIC_CATEGORIES: CategoryDef[] = [
       bool(
         "sandbox.permissions.persist",
         "Remember grants",
-        "Persist \"always allow\" grants to agent/permissions-state.json (git-ignored).",
+        'Persist "always allow" grants to agent/permissions-state.json (git-ignored).',
         "sandbox",
         ["permissions", "persist"],
         true,
@@ -558,7 +586,8 @@ const STATIC_CATEGORIES: CategoryDef[] = [
   {
     id: "context",
     label: "Context manager",
-    description: "Persistent memory and stale tool-result pruning (context-manager.json; /context shows current usage).",
+    description:
+      "Persistent memory and stale tool-result pruning (context-manager.json; /context shows current usage).",
     settings: [
       bool(
         "context.memory.enabled",
@@ -635,10 +664,18 @@ const STATIC_CATEGORIES: CategoryDef[] = [
   {
     id: "pretty",
     label: "TUI polish (pretty)",
-    description: "Animated borders, titlebar spinner, compact tool rows and the full-height sidebar (pretty.json; /pretty reload applies some UI changes).",
+    description:
+      "Animated borders, titlebar spinner, compact tool rows and the full-height sidebar (pretty.json; /pretty reload applies some UI changes).",
     settings: [
       bool("pretty.enabled", "Pretty extension", "Enable the pretty TUI extension.", "pretty", ["enabled"], true),
-      bool("pretty.shimmer", "Shimmer border", "Animated shimmer along the editor top border while working.", "pretty", ["shimmer"], true),
+      bool(
+        "pretty.shimmer",
+        "Shimmer border",
+        "Animated shimmer along the editor top border while working.",
+        "pretty",
+        ["shimmer"],
+        true,
+      ),
       bool(
         "pretty.titlebarSpinner",
         "Titlebar spinner",
@@ -655,7 +692,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
         ["lockedIn"],
         false,
       ),
-      bool("pretty.hideFooter", "Hide built-in footer", "Move model/context/cwd into the editor bottom border.", "pretty", ["hideFooter"], true),
+      bool(
+        "pretty.hideFooter",
+        "Hide built-in footer",
+        "Move model/context/cwd into the editor bottom border.",
+        "pretty",
+        ["hideFooter"],
+        true,
+      ),
       bool(
         "pretty.hideWorkingRow",
         "Hide working row",
@@ -703,7 +747,8 @@ const STATIC_CATEGORIES: CategoryDef[] = [
   {
     id: "lsp",
     label: "Language servers (LSP)",
-    description: "Sandboxed language servers for C/C++, Rust, Zig, Python, JS/TS, CSS, HTML, Markdown, Bash and Nix (lsp.json).",
+    description:
+      "Sandboxed language servers for C/C++, Rust, Zig, Python, JS/TS, CSS, HTML, Markdown, Bash and Nix (lsp.json).",
     settings: [
       bool("lsp.enabled", "LSP extension", "Enable the LSP extension and its lsp tool.", "lsp", ["enabled"], true),
       bool(
@@ -738,9 +783,17 @@ const STATIC_CATEGORIES: CategoryDef[] = [
   {
     id: "devtools",
     label: "Devtools: git, gh, checks, review",
-    description: "Sandbox-aware git/gh tools, check runner, diagnostics aggregator and review/diff helper (devtools.json).",
+    description:
+      "Sandbox-aware git/gh tools, check runner, diagnostics aggregator and review/diff helper (devtools.json).",
     settings: [
-      bool("devtools.git.enabled", "Git tool", "Enable the sandbox-aware structured git tool.", "devtools", ["git", "enabled"], true),
+      bool(
+        "devtools.git.enabled",
+        "Git tool",
+        "Enable the sandbox-aware structured git tool.",
+        "devtools",
+        ["git", "enabled"],
+        true,
+      ),
       bool(
         "devtools.git.network",
         "Git tool network",
@@ -773,7 +826,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
         ["gh", "tokenFromHost"],
         true,
       ),
-      bool("devtools.checks.enabled", "Checks runner", "Enable the structured checks tool.", "devtools", ["checks", "enabled"], true),
+      bool(
+        "devtools.checks.enabled",
+        "Checks runner",
+        "Enable the structured checks tool.",
+        "devtools",
+        ["checks", "enabled"],
+        true,
+      ),
       bool(
         "devtools.checks.auto",
         "Auto-detect checks",
@@ -814,7 +874,14 @@ const STATIC_CATEGORIES: CategoryDef[] = [
         ["diagnostics", "includeChecks"],
         true,
       ),
-      bool("devtools.review.enabled", "Review/diff helper", "Enable the review/diff/risk helper tool.", "devtools", ["review", "enabled"], true),
+      bool(
+        "devtools.review.enabled",
+        "Review/diff helper",
+        "Enable the review/diff/risk helper tool.",
+        "devtools",
+        ["review", "enabled"],
+        true,
+      ),
       numberSetting(
         "devtools.review.maxDiffBytes",
         "Review max diff bytes",

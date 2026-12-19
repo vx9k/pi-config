@@ -40,7 +40,10 @@ test("detectBinaries reports absolute paths or null", () => {
     name === "rg" ? "/opt/tools/ripgrep/bin/rg" : name === "fd" ? "/opt/tools/fd/bin/fd" : undefined,
   );
   assert.deepEqual(found, { rg: "/opt/tools/ripgrep/bin/rg", fd: "/opt/tools/fd/bin/fd", fzf: null, eza: null });
-  assert.deepEqual(detectBinaries(() => undefined), { rg: null, fd: null, fzf: null, eza: null });
+  assert.deepEqual(
+    detectBinaries(() => undefined),
+    { rg: null, fd: null, fzf: null, eza: null },
+  );
 });
 
 test("chooseImplementation: auto needs the binary, builtin never overrides", () => {
@@ -56,5 +59,8 @@ test("describeImplementation names the active backend", () => {
   assert.equal(describeImplementation("find", "external", binaries), "external (/bin/fd)");
   assert.match(describeImplementation("find", "builtin", binaries), /builtin/);
   assert.equal(describeImplementation("ls", "external", binaries), "external (/bin/eza)");
-  assert.match(describeImplementation("grep", "external", { rg: null, fd: null, fzf: null, eza: null }), /not detected/);
+  assert.match(
+    describeImplementation("grep", "external", { rg: null, fd: null, fzf: null, eza: null }),
+    /not detected/,
+  );
 });

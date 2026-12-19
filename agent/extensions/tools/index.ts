@@ -44,9 +44,7 @@ export default function toolsExtension(pi: ExtensionAPI): void {
           ? chooseImplementation(config.find.implementation, binaries.fd)
           : "builtin";
       const lsActive =
-        config.enabled && config.ls.enabled
-          ? chooseImplementation(config.ls.implementation, binaries.eza)
-          : "builtin";
+        config.enabled && config.ls.enabled ? chooseImplementation(config.ls.implementation, binaries.eza) : "builtin";
       const lines = [
         `tools: ${config.enabled ? "enabled" : "disabled"}`,
         `binaries: rg=${binaries.rg ?? "missing"} fd=${binaries.fd ?? "missing"} fzf=${binaries.fzf ?? "missing"} eza=${binaries.eza ?? "missing"}`,

@@ -20,7 +20,14 @@ function options(overrides: Partial<BwrapArgsOptions> = {}): BwrapArgsOptions {
 
 test("bwrap args isolate namespaces, env, and capabilities", () => {
   const args = buildBwrapArgs(options());
-  for (const flag of ["--die-with-parent", "--new-session", "--clearenv", "--unshare-user", "--unshare-all", "--disable-userns"]) {
+  for (const flag of [
+    "--die-with-parent",
+    "--new-session",
+    "--clearenv",
+    "--unshare-user",
+    "--unshare-all",
+    "--disable-userns",
+  ]) {
     assert.ok(args.includes(flag), `missing ${flag}`);
   }
   const capIndex = args.indexOf("--cap-drop");
@@ -86,7 +93,13 @@ test("extra grants and masks are mounted", () => {
 
 test("env is applied with --setenv and the command follows --chdir --", () => {
   const args = buildBwrapArgs(
-    options({ writableRoots: ["/ws"], env: [["HOME", "/home/tester"], ["PATH", "/usr/bin"]] }),
+    options({
+      writableRoots: ["/ws"],
+      env: [
+        ["HOME", "/home/tester"],
+        ["PATH", "/usr/bin"],
+      ],
+    }),
   );
   const setenvIndex = args.indexOf("--setenv");
   assert.equal(args[setenvIndex + 1], "HOME");

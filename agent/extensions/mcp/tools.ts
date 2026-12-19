@@ -66,8 +66,12 @@ export function toPiTool(tool: McpToolDefinition, options: McpToolOptions): Tool
           annotations: {
             ...(tool.annotations.title !== undefined ? { title: tool.annotations.title } : {}),
             ...(tool.annotations.readOnlyHint !== undefined ? { readOnlyHint: tool.annotations.readOnlyHint } : {}),
-            ...(tool.annotations.destructiveHint !== undefined ? { destructiveHint: tool.annotations.destructiveHint } : {}),
-            ...(tool.annotations.idempotentHint !== undefined ? { idempotentHint: tool.annotations.idempotentHint } : {}),
+            ...(tool.annotations.destructiveHint !== undefined
+              ? { destructiveHint: tool.annotations.destructiveHint }
+              : {}),
+            ...(tool.annotations.idempotentHint !== undefined
+              ? { idempotentHint: tool.annotations.idempotentHint }
+              : {}),
             ...(tool.annotations.openWorldHint !== undefined ? { openWorldHint: tool.annotations.openWorldHint } : {}),
           },
         }
@@ -130,12 +134,13 @@ export function toPiTool(tool: McpToolDefinition, options: McpToolOptions): Tool
 
 /** Build all tool definitions for a server, sorted by pi tool name. */
 export function toPiTools(tools: readonly McpToolDefinition[], options: McpToolOptions): ToolDefinition[] {
-  return stableNamedOrder(tools.map((tool) => ({ ...tool, name: piToolName(options.backend.server.name, tool.name) })))
-    .map((tool) => {
-      const original = tools.find((entry) => piToolName(options.backend.server.name, entry.name) === tool.name);
-      if (!original) throw new Error(`internal: lost MCP tool ${tool.name}`);
-      return toPiTool(original, options);
-    });
+  return stableNamedOrder(
+    tools.map((tool) => ({ ...tool, name: piToolName(options.backend.server.name, tool.name) })),
+  ).map((tool) => {
+    const original = tools.find((entry) => piToolName(options.backend.server.name, entry.name) === tool.name);
+    if (!original) throw new Error(`internal: lost MCP tool ${tool.name}`);
+    return toPiTool(original, options);
+  });
 }
 
 /** Re-exported so the index can build a backend from a live connection. */

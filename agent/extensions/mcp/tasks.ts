@@ -77,9 +77,11 @@ export function parseTaskSnapshot(value: unknown): TaskSnapshot | undefined {
   const result = isRecord(value["result"]) ? value["result"] : undefined;
   const errorValue = value["error"];
   const error =
-    typeof errorValue === "string" ? errorValue : isRecord(errorValue) && typeof errorValue["message"] === "string"
-      ? errorValue["message"]
-      : undefined;
+    typeof errorValue === "string"
+      ? errorValue
+      : isRecord(errorValue) && typeof errorValue["message"] === "string"
+        ? errorValue["message"]
+        : undefined;
   const inputRequests = isRecord(value["inputRequests"]) ? value["inputRequests"] : undefined;
   return {
     taskId,

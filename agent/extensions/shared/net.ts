@@ -25,12 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NetworkConfig } from "../sandbox/config.ts";
-import {
-  domainMatches,
-  isBlockedAddress,
-  isHostAllowed,
-  normalizeDomain,
-} from "../sandbox/network-policy.ts";
+import { domainMatches, isBlockedAddress, isHostAllowed, normalizeDomain } from "../sandbox/network-policy.ts";
 
 const ALLOWED_PORTS = new Set([22, 80, 443]);
 const HOSTS_CACHE_TTL_MS = 60_000;
@@ -55,7 +50,9 @@ export async function defaultLookup(hostname: string): Promise<ResolvedAddress[]
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new Error(`timeout after ${ms}ms`)); }, ms);
+    const timer = setTimeout(() => {
+      reject(new Error(`timeout after ${ms}ms`));
+    }, ms);
     timer.unref();
     promise.then(
       (value) => {
@@ -107,16 +104,8 @@ export async function buildAllowlistHosts(
   lookup: LookupFn = defaultLookup,
 ): Promise<string> {
   const exact = [
-    ...new Set(
-      config.allowDomains
-        .map(normalizeDomain)
-        .filter((pattern) => pattern && !pattern.startsWith("*.")),
-    ),
-  ].filter(
-    (host) =>
-      !config.denyDomains.some((pattern) => domainMatches(host, pattern)) &&
-      !net.isIP(host),
-  );
+    ...new Set(config.allowDomains.map(normalizeDomain).filter((pattern) => pattern && !pattern.startsWith("*."))),
+  ].filter((host) => !config.denyDomains.some((pattern) => domainMatches(host, pattern)) && !net.isIP(host));
   const resolved = await Promise.all(
     exact.map(async (host) => {
       try {
@@ -316,7 +305,9 @@ async function handleHttpRequest(
         upstreamRes.pipe(res);
       },
     );
-    upstream.on("error", (err) => { proxyError(res, err); });
+    upstream.on("error", (err) => {
+      proxyError(res, err);
+    });
     req.on("error", () => upstream.destroy());
     res.on("close", () => upstream.destroy());
     req.pipe(upstream);
@@ -424,7 +415,9 @@ export async function ensureNetworkProxy(config: NetworkConfig, bridgeSourcePath
     const created = createProxyState(dir, socketPath, bridgeSourcePath, config);
     try {
       await new Promise<void>((resolve, reject) => {
-        const onError = (err: Error) => { reject(err); };
+        const onError = (err: Error) => {
+          reject(err);
+        };
         created.server.once("error", onError);
         created.server.listen(socketPath, () => {
           created.server.off("error", onError);
@@ -472,7 +465,9 @@ export async function shutdownNetworkProxy(): Promise<void> {
   }
   await new Promise<void>((resolve) => {
     try {
-      state.server.close(() => { resolve(); });
+      state.server.close(() => {
+        resolve();
+      });
     } catch {
       resolve();
     }
@@ -554,8 +549,8 @@ export async function prepareAllowlistNetwork(
   mkdirSync(binDir, { recursive: true, mode: 0o755 });
   const sshWrapper = [
     "#!/bin/sh",
-    "for arg in \"$@\"; do",
-    "  case \"$arg\" in",
+    'for arg in "$@"; do',
+    '  case "$arg" in',
     `    *ProxyCommand=*) exec ${shellQuote(sshPath)} "$@" ;;`,
     "  esac",
     "done",

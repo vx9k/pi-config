@@ -13,8 +13,7 @@ import { runSubagent } from "./runner.ts";
 type Action = "explore" | "review" | "triage";
 
 function actionInstruction(action: Action, task: string, paths: readonly string[]): string {
-  const focus =
-    paths.length > 0 ? `\nFocus paths:\n${paths.map((path) => `- ${path}`).join("\n")}` : "";
+  const focus = paths.length > 0 ? `\nFocus paths:\n${paths.map((path) => `- ${path}`).join("\n")}` : "";
   const role =
     action === "explore"
       ? "You are a read-only exploration sub-agent. Map the code relevant to the task: entry points, types, key functions and call sites."
@@ -30,7 +29,11 @@ function actionInstruction(action: Action, task: string, paths: readonly string[
   ].join("\n\n");
 }
 
-async function withSlot<T>(limit: number, queue: { active: number; waiters: (() => void)[] }, fn: () => Promise<T>): Promise<T> {
+async function withSlot<T>(
+  limit: number,
+  queue: { active: number; waiters: (() => void)[] },
+  fn: () => Promise<T>,
+): Promise<T> {
   if (queue.active >= limit) {
     await new Promise<void>((resolve) => queue.waiters.push(resolve));
   }
@@ -103,18 +106,21 @@ export default function (pi: ExtensionAPI) {
       const prompt = actionInstruction(action, task, paths);
       const tools = subagentToolList(config.allowedTools);
       const model = typeof params.model === "string" && params.model !== "" ? params.model : config.model;
-      const result = await withSlot(config.maxParallel, queue, async () =>
-        await runSubagent({
-          prompt,
-          tools,
-          cwd: ctx.cwd,
-          ...(model !== undefined ? { model } : {}),
-          ...(config.thinking !== undefined ? { thinking: config.thinking } : {}),
-          timeoutMs: config.timeoutSec * 1000,
-          maxTurns: config.maxTurns,
-          maxOutputBytes: config.maxOutputBytes,
-          ...(signal ? { signal } : {}),
-        }),
+      const result = await withSlot(
+        config.maxParallel,
+        queue,
+        async () =>
+          await runSubagent({
+            prompt,
+            tools,
+            cwd: ctx.cwd,
+            ...(model !== undefined ? { model } : {}),
+            ...(config.thinking !== undefined ? { thinking: config.thinking } : {}),
+            timeoutMs: config.timeoutSec * 1000,
+            maxTurns: config.maxTurns,
+            maxOutputBytes: config.maxOutputBytes,
+            ...(signal ? { signal } : {}),
+          }),
       );
       const parsed = parseSubagentResult(result.text);
       const notes: string[] = [];
@@ -193,24 +199,23 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "lsp_read",
     label: "LSP read",
-    description: "Read-only LSP queries (diagnostics, hover, definitions, references, symbols, call hierarchy, completion hints). Mutating actions are rejected.",
+    description:
+      "Read-only LSP queries (diagnostics, hover, definitions, references, symbols, call hierarchy, completion hints). Mutating actions are rejected.",
     promptSnippet: "Read-only LSP diagnostics/navigation",
     parameters: Type.Object({
-      action: StringEnum(
-        [
-          "diagnostics",
-          "hover",
-          "definition",
-          "references",
-          "document_symbols",
-          "workspace_symbols",
-          "call_hierarchy",
-          "inlay_hints",
-          "signature_help",
-          "status",
-          "logs",
-        ] as const,
-      ),
+      action: StringEnum([
+        "diagnostics",
+        "hover",
+        "definition",
+        "references",
+        "document_symbols",
+        "workspace_symbols",
+        "call_hierarchy",
+        "inlay_hints",
+        "signature_help",
+        "status",
+        "logs",
+      ] as const),
       path: Type.Optional(Type.String()),
       line: Type.Optional(Type.Number()),
       character: Type.Optional(Type.Number()),
@@ -238,23 +243,13 @@ export default function (pi: ExtensionAPI) {
       ]);
       if (!allowed.has(action)) throw new Error(`lsp_read: action ${action} is not read-only.`);
       const args: Record<string, unknown> = { action };
-      for (const key of [
-        "path",
-        "line",
-        "character",
-        "query",
-        "direction",
-        "server",
-        "includeDeclaration",
-      ] as const) {
+      for (const key of ["path", "line", "character", "query", "direction", "server", "includeDeclaration"] as const) {
         if (params[key] !== undefined) args[key] = params[key];
       }
       const outcome = await ctx.executeTool("lsp", args, { ...(signal ? { signal } : {}) });
       return {
         content:
-          outcome.result.content.length > 0
-            ? outcome.result.content
-            : [{ type: "text" as const, text: "(no output)" }],
+          outcome.result.content.length > 0 ? outcome.result.content : [{ type: "text" as const, text: "(no output)" }],
         details: { action },
       };
     },
@@ -267,20 +262,18 @@ export default function (pi: ExtensionAPI) {
       "Read-only GitHub queries through the devtools gh tool (auth status, repo, PR/issue lists/views, checks, runs). Mutating actions are rejected.",
     promptSnippet: "Read-only GitHub PR/issue/run queries",
     parameters: Type.Object({
-      action: StringEnum(
-        [
-          "auth_status",
-          "repo_view",
-          "pr_list",
-          "pr_view",
-          "pr_diff",
-          "pr_checks",
-          "issue_list",
-          "issue_view",
-          "run_list",
-          "run_view",
-        ] as const,
-      ),
+      action: StringEnum([
+        "auth_status",
+        "repo_view",
+        "pr_list",
+        "pr_view",
+        "pr_diff",
+        "pr_checks",
+        "issue_list",
+        "issue_view",
+        "run_list",
+        "run_view",
+      ] as const),
       target: Type.Optional(Type.String({ description: "PR/issue/run number or URL" })),
       repo: Type.Optional(Type.String({ description: "owner/repo" })),
       state: Type.Optional(Type.String({ description: "open/closed/merged/all" })),

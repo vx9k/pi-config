@@ -56,7 +56,10 @@ test("facts become stale on file hash change or git advance; episodes do not", a
       namespaces: ["repo:aaaa1111"],
       freshness: { fileHashes: { "src/api.ts": "hash-a" }, currentGitSha: "sha-1", now: clock.now },
     });
-    assert.equal(stable.nodes.every((node) => node.status === "active"), true);
+    assert.equal(
+      stable.nodes.every((node) => node.status === "active"),
+      true,
+    );
 
     const changed = store.query({
       namespaces: ["repo:aaaa1111"],
@@ -88,7 +91,10 @@ test("contradictions are linked and never overwrite", async () => {
     assert.equal(result.contradictions.length, 1);
     assert.ok(result.warnings.some((warning) => warning.startsWith("contradiction:")));
     const edges = store.edgesFor([first.node.id, second.node.id]);
-    assert.deepEqual(edges.map((edge) => edge.kind), ["contradicts"]);
+    assert.deepEqual(
+      edges.map((edge) => edge.kind),
+      ["contradicts"],
+    );
   });
 });
 
@@ -99,12 +105,18 @@ test("retrieval is deterministic and token-bounded", async () => {
     store.write({ namespace: "repo:aaaa1111", kind: "fact", title: "C", body: "medium", confidence: 0.5 });
     const first = store.query({ namespaces: ["repo:aaaa1111"], maxChars: 400, limit: 10 });
     const second = store.query({ namespaces: ["repo:aaaa1111"], maxChars: 400, limit: 10 });
-    assert.deepEqual(first.nodes.map((node) => node.title), second.nodes.map((node) => node.title));
+    assert.deepEqual(
+      first.nodes.map((node) => node.title),
+      second.nodes.map((node) => node.title),
+    );
     assert.equal(first.nodes[0]?.title, "B");
     assert.equal(first.truncated, true);
     assert.ok(first.nodes.length < 3);
     const filtered = store.query({ namespaces: ["repo:aaaa1111"], text: "medium", limit: 10 });
-    assert.deepEqual(filtered.nodes.map((node) => node.title), ["C"]);
+    assert.deepEqual(
+      filtered.nodes.map((node) => node.title),
+      ["C"],
+    );
   });
 });
 
@@ -121,7 +133,13 @@ test("secrets are rejected and replaceExisting updates episodes", async () => {
       MemorySecretError,
     );
     assert.throws(
-      () => store.write({ namespace: "repo:aaaa1111", kind: "fact", title: "Key", body: "-----BEGIN RSA PRIVATE KEY-----" }),
+      () =>
+        store.write({
+          namespace: "repo:aaaa1111",
+          kind: "fact",
+          title: "Key",
+          body: "-----BEGIN RSA PRIVATE KEY-----",
+        }),
       MemorySecretError,
     );
     store.write({

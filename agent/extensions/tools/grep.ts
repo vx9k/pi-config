@@ -242,7 +242,9 @@ function indentMultiline(text: string): string {
   const trimmed = text.endsWith("\n") ? text.slice(0, -1) : text;
   return trimmed
     .split("\n")
-    .map((part, index) => (part.length > MAX_LINE_CHARS ? `${part.slice(0, MAX_LINE_CHARS)}…` : index === 0 ? part : `  ${part}`))
+    .map((part, index) =>
+      part.length > MAX_LINE_CHARS ? `${part.slice(0, MAX_LINE_CHARS)}…` : index === 0 ? part : `  ${part}`,
+    )
     .join("\n");
 }
 

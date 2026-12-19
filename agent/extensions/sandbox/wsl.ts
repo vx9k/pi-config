@@ -61,7 +61,10 @@ export function parseWslDistros(output: string): string[] {
   const seen = new Set<string>();
   const distros: string[] = [];
   for (const raw of cleaned.split(/\r?\n/)) {
-    const line = raw.replace(/^\s*\*?\s*/, "").replace(/\s*\(Default\)\s*$/i, "").trim();
+    const line = raw
+      .replace(/^\s*\*?\s*/, "")
+      .replace(/\s*\(Default\)\s*$/i, "")
+      .trim();
     if (line === "" || /^name$/i.test(line) || /^version$/i.test(line)) continue;
     if (seen.has(line)) continue;
     seen.add(line);

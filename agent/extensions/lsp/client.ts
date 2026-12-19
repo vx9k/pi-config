@@ -41,7 +41,6 @@ interface PendingRequest {
   cleanup?: () => void;
 }
 
-
 export class LspClient {
   readonly server: LspServerConfig;
   readonly root: string;
@@ -104,7 +103,10 @@ export class LspClient {
   }
 
   async start(signal?: AbortSignal): Promise<void> {
-    if (this.startPromise) { await this.startPromise; return; }
+    if (this.startPromise) {
+      await this.startPromise;
+      return;
+    }
     this.startPromise = this.doStart(signal);
     try {
       await this.startPromise;
@@ -118,7 +120,9 @@ export class LspClient {
     const handle = await this.spawnProcess();
     this.processHandle = handle;
     this.child = handle.child;
-    this.child.stdout?.on("data", (chunk: Buffer) => { this.onStdout(chunk); });
+    this.child.stdout?.on("data", (chunk: Buffer) => {
+      this.onStdout(chunk);
+    });
     this.child.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       this.stderrBuffer.push(text);
@@ -126,9 +130,12 @@ export class LspClient {
         if (line.trim()) this.onLog?.(`[${this.server.id}] ${line}`);
       }
     });
-    this.child.once("error", (err) => { this.onExit(`process error: ${err.message}`); });
-    this.child.once("exit", (code, exitSignal) => { this.onExit(`exited (${code ?? exitSignal ?? "unknown"})`); },
-    );
+    this.child.once("error", (err) => {
+      this.onExit(`process error: ${err.message}`);
+    });
+    this.child.once("exit", (code, exitSignal) => {
+      this.onExit(`exited (${code ?? exitSignal ?? "unknown"})`);
+    });
 
     const rootUri = this.rootUri;
     const initializeParams = {
@@ -234,7 +241,11 @@ export class LspClient {
       pending.cleanup?.();
       if (msg["error"]) {
         const errObj = msg["error"] as { message?: string; code?: number };
-        pending.reject(new Error(`LSP ${pending.method} failed${errObj.code !== undefined ? ` (${errObj.code})` : ""}: ${errObj.message ?? "unknown error"}`));
+        pending.reject(
+          new Error(
+            `LSP ${pending.method} failed${errObj.code !== undefined ? ` (${errObj.code})` : ""}: ${errObj.message ?? "unknown error"}`,
+          ),
+        );
       } else {
         pending.resolve(msg["result"]);
       }
@@ -245,7 +256,7 @@ export class LspClient {
       // Server -> client request. Answer defensively; we do not implement guest requests.
       const id = msg["id"] as string | number;
       if (msg["method"] === "workspace/configuration") {
-        const items = ((msg["params"] as { items?: unknown[] } | undefined)?.items ?? []);
+        const items = (msg["params"] as { items?: unknown[] } | undefined)?.items ?? [];
         this.sendRaw({ jsonrpc: "2.0", id, result: items.map(() => null) });
         return;
       }
@@ -333,7 +344,11 @@ export class LspClient {
           if (!this.pending.has(id)) return;
           this.pending.delete(id);
           entry.cleanup?.();
-          reject(new Error(`LSP ${method} timed out after ${Math.round(effectiveTimeout / 1000)}s (server ${this.server.id})`));
+          reject(
+            new Error(
+              `LSP ${method} timed out after ${Math.round(effectiveTimeout / 1000)}s (server ${this.server.id})`,
+            ),
+          );
         }, effectiveTimeout);
       }
       if (signal) {
@@ -345,7 +360,9 @@ export class LspClient {
           reject(new Error("aborted"));
         };
         signal.addEventListener("abort", onAbort, { once: true });
-        entry.cleanup = () => { signal.removeEventListener("abort", onAbort); };
+        entry.cleanup = () => {
+          signal.removeEventListener("abort", onAbort);
+        };
       }
       this.pending.set(id, entry);
       this.sendRaw({ jsonrpc: "2.0", id, method, params });
@@ -557,11 +574,7 @@ export class LspClient {
     );
   }
 
-  async callHierarchyCalls(
-    direction: "incoming" | "outgoing",
-    item: unknown,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
+  async callHierarchyCalls(direction: "incoming" | "outgoing", item: unknown, signal?: AbortSignal): Promise<unknown> {
     return await this.request(
       direction === "incoming" ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls",
       { item },
@@ -570,7 +583,12 @@ export class LspClient {
     );
   }
 
-  async definition(path: string, position: LspPosition, languageId: string, signal?: AbortSignal): Promise<LspLocation[]> {
+  async definition(
+    path: string,
+    position: LspPosition,
+    languageId: string,
+    signal?: AbortSignal,
+  ): Promise<LspLocation[]> {
     const text = await this.syncFile(path, languageId);
     const result = await this.request(
       "textDocument/definition",
@@ -600,20 +618,25 @@ export class LspClient {
 
   async hover(path: string, position: LspPosition, languageId: string, signal?: AbortSignal): Promise<unknown> {
     await this.syncFile(path, languageId);
-    return await this.request("textDocument/hover", { textDocument: { uri: pathToUri(path) }, position }, undefined, signal);
+    return await this.request(
+      "textDocument/hover",
+      { textDocument: { uri: pathToUri(path) }, position },
+      undefined,
+      signal,
+    );
   }
 
   async documentSymbols(path: string, languageId: string, signal?: AbortSignal): Promise<unknown> {
     await this.syncFile(path, languageId);
-    return await this.request("textDocument/documentSymbol", { textDocument: { uri: pathToUri(path) } }, undefined, signal);
+    return await this.request(
+      "textDocument/documentSymbol",
+      { textDocument: { uri: pathToUri(path) } },
+      undefined,
+      signal,
+    );
   }
 
-  async inlayHints(
-    path: string,
-    range: LspRange,
-    languageId: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
+  async inlayHints(path: string, range: LspRange, languageId: string, signal?: AbortSignal): Promise<unknown> {
     await this.syncFile(path, languageId);
     return await this.request(
       "textDocument/inlayHint",
@@ -623,12 +646,7 @@ export class LspClient {
     );
   }
 
-  async signatureHelp(
-    path: string,
-    position: LspPosition,
-    languageId: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
+  async signatureHelp(path: string, position: LspPosition, languageId: string, signal?: AbortSignal): Promise<unknown> {
     await this.syncFile(path, languageId);
     return await this.request(
       "textDocument/signatureHelp",
@@ -696,17 +714,10 @@ export class LspClient {
       signal,
     );
     if (!Array.isArray(result)) return [];
-    return result
-      .filter(isLspTextEdit)
-      .map((e) => ({ range: e.range, newText: e.newText }));
+    return result.filter(isLspTextEdit).map((e) => ({ range: e.range, newText: e.newText }));
   }
 
-  async completion(
-    path: string,
-    position: LspPosition,
-    languageId: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
+  async completion(path: string, position: LspPosition, languageId: string, signal?: AbortSignal): Promise<unknown> {
     await this.syncFile(path, languageId);
     return await this.request(
       "textDocument/completion",
@@ -733,8 +744,15 @@ export class LspClient {
         child.removeListener("exit", onExitEvent);
         resolve(value);
       };
-      const onExitEvent = () => { finish(true); };
-      const timer = setTimeout(() => { finish(false); }, Math.max(0, ms));
+      const onExitEvent = () => {
+        finish(true);
+      };
+      const timer = setTimeout(
+        () => {
+          finish(false);
+        },
+        Math.max(0, ms),
+      );
       child.once("exit", onExitEvent);
     });
   }

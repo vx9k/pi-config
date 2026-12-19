@@ -75,7 +75,11 @@ test("protected resource metadata URL and challenge parsing follow RFC 9728", ()
 
 test("protected resource and authorization server metadata are validated", () => {
   const prm = parseProtectedResourceMetadata(
-    { resource: "https://mcp.example.com/mcp", authorization_servers: ["https://auth.example.com"], scopes_supported: ["read"] },
+    {
+      resource: "https://mcp.example.com/mcp",
+      authorization_servers: ["https://auth.example.com"],
+      scopes_supported: ["read"],
+    },
     "https://mcp.example.com/mcp",
   );
   assert.deepEqual(prm.authorizationServers, ["https://auth.example.com"]);
@@ -137,7 +141,12 @@ test("authorization responses enforce state and RFC 9207 issuer", () => {
     issuer: "https://auth.example.com",
   });
   assert.throws(
-    () => parseAuthorizationResponse(new URLSearchParams({ code: "c", state: "other", iss: "https://auth.example.com" }), "s", metadata),
+    () =>
+      parseAuthorizationResponse(
+        new URLSearchParams({ code: "c", state: "other", iss: "https://auth.example.com" }),
+        "s",
+        metadata,
+      ),
     /state mismatch/,
   );
   assert.throws(
@@ -154,11 +163,19 @@ test("authorization responses enforce state and RFC 9207 issuer", () => {
     /issuer mismatch/,
   );
   assert.throws(
-    () => parseAuthorizationResponse(new URLSearchParams({ error: "access_denied", error_description: "no" }), "s", metadata),
+    () =>
+      parseAuthorizationResponse(
+        new URLSearchParams({ error: "access_denied", error_description: "no" }),
+        "s",
+        metadata,
+      ),
     /access_denied/,
   );
   const optionalIss = { ...metadata, authorizationResponseIssParameterSupported: false };
-  assert.equal(parseAuthorizationResponse(new URLSearchParams({ code: "c", state: "s" }), "s", optionalIss).issuer, undefined);
+  assert.equal(
+    parseAuthorizationResponse(new URLSearchParams({ code: "c", state: "s" }), "s", optionalIss).issuer,
+    undefined,
+  );
 });
 
 test("token responses are parsed with expiry and resource binding", () => {
@@ -170,7 +187,10 @@ test("token responses are parsed with expiry and resource binding", () => {
   assert.equal(parsed.refreshToken, "r");
   assert.ok(parsed.expiresAt > Date.now());
   assert.equal(parsed.resource, "https://mcp.example.com/mcp");
-  assert.throws(() => parseTokenResponse({}, { resource: "r", issuer: "i", clientId: "c", clientSecret: undefined }), OAuthError);
+  assert.throws(
+    () => parseTokenResponse({}, { resource: "r", issuer: "i", clientId: "c", clientSecret: undefined }),
+    OAuthError,
+  );
 });
 
 test("token store prefers the keychain and never downgrades silently", async () => {
@@ -205,7 +225,7 @@ test("token store prefers the keychain and never downgrades silently", async () 
     }
     // The system keychain is optional; this only checks the shape when present.
     const detected = systemKeychain();
-    if (detected) assert.equal(typeof detected.read("nonexistent"), "undefined" ) ;
+    if (detected) assert.equal(typeof detected.read("nonexistent"), "undefined");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -214,7 +234,12 @@ test("token store prefers the keychain and never downgrades silently", async () 
 test("refresh lock serializes cross-process refreshes and clears stale locks", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-mcp-lock-"));
   try {
-    const store = new TokenStore({ directory: dir, allowFileStore: true, keychain: memoryKeychain(), lockTimeoutMs: 5000 });
+    const store = new TokenStore({
+      directory: dir,
+      allowFileStore: true,
+      keychain: memoryKeychain(),
+      lockTimeoutMs: 5000,
+    });
     const order: string[] = [];
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {

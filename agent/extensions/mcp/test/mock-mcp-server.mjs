@@ -172,7 +172,10 @@ function handle(message) {
         content: [
           { type: "resource_link", uri: "file:///a.txt", name: "a.txt" },
           { type: "resource", resource: { uri: "file:///b.txt", text: "embedded text" } },
-          { type: "resource", resource: { uri: "file:///c.bin", blob: Buffer.from("PNG").toString("base64"), mimeType: "image/png" } },
+          {
+            type: "resource",
+            resource: { uri: "file:///c.bin", blob: Buffer.from("PNG").toString("base64"), mimeType: "image/png" },
+          },
           { type: "image", data: Buffer.from("img").toString("base64"), mimeType: "image/png" },
           { type: "audio", data: "AAAA", mimeType: "audio/wav" },
         ],
@@ -229,10 +232,24 @@ function handle(message) {
   }
   if (method === "resources/read") {
     if (params?.uri === "file:///c.bin") {
-      reply(id, { contents: [{ uri: "file:///c.bin", blob: Buffer.from("BINARY").toString("base64"), mimeType: "application/octet-stream" }], ttlMs: 500, cacheScope: "private" });
+      reply(id, {
+        contents: [
+          {
+            uri: "file:///c.bin",
+            blob: Buffer.from("BINARY").toString("base64"),
+            mimeType: "application/octet-stream",
+          },
+        ],
+        ttlMs: 500,
+        cacheScope: "private",
+      });
       return;
     }
-    reply(id, { contents: [{ uri: params?.uri, text: "resource text", mimeType: "text/plain" }], ttlMs: 500, cacheScope: "private" });
+    reply(id, {
+      contents: [{ uri: params?.uri, text: "resource text", mimeType: "text/plain" }],
+      ttlMs: 500,
+      cacheScope: "private",
+    });
     return;
   }
   if (method === "completion/complete") {
@@ -252,7 +269,10 @@ function handle(message) {
       fail(id, -32602, "missing required argument code");
       return;
     }
-    reply(id, { description: "Review", messages: [{ role: "user", content: { type: "text", text: `review:${params.arguments.code}` } }] });
+    reply(id, {
+      description: "Review",
+      messages: [{ role: "user", content: { type: "text", text: `review:${params.arguments.code}` } }],
+    });
     return;
   }
   if (method === "subscriptions/listen") {

@@ -31,9 +31,7 @@ export interface StdioTransportOptions {
   spawnProcess: () => Promise<StdioProcessHandle>;
   onNotification: (method: string, params: Record<string, unknown>) => void;
   /** Answer a legacy server-initiated request; undefined sends -32601. */
-  onServerRequest?:
-    | ((message: JsonRpcRequestMessage) => Promise<Record<string, unknown> | undefined>)
-    | undefined;
+  onServerRequest?: ((message: JsonRpcRequestMessage) => Promise<Record<string, unknown> | undefined>) | undefined;
   onLog?: ((line: string) => void) | undefined;
   maxStderrLines?: number | undefined;
 }
@@ -89,7 +87,7 @@ export class StdioTransport {
       this.fail(`process error: ${err.message}`);
     });
     child.once("exit", (code, signal) => {
-      this.fail(`exited (${code === null ? signal ?? "unknown" : String(code)})`);
+      this.fail(`exited (${code === null ? (signal ?? "unknown") : String(code)})`);
     });
   }
 
@@ -190,7 +188,9 @@ export class StdioTransport {
     try {
       child.stdin.write(encodeJsonRpcLine(message));
     } catch (err) {
-      this.options.onLog?.(`[${this.options.server}] write failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.options.onLog?.(
+        `[${this.options.server}] write failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -229,7 +229,9 @@ export class StdioTransport {
         this.settle(id);
         this.notify("notifications/cancelled", { requestId: id, reason: "aborted" });
         span.end("error", { reason: "aborted" });
-        reject(new Error(`MCP ${method} aborted (server ${this.options.server})`, { cause: abortReason(options.signal) }));
+        reject(
+          new Error(`MCP ${method} aborted (server ${this.options.server})`, { cause: abortReason(options.signal) }),
+        );
       };
       if (options.signal) {
         options.signal.addEventListener("abort", onAbort, { once: true });
@@ -276,9 +278,7 @@ export class StdioTransport {
     if (this.closed) return;
     this.closed = true;
     const detail = this.stderrBuffer.tail(10);
-    const error = new Error(
-      `MCP stdio server "${this.options.server}" ${reason}${detail === "" ? "" : `: ${detail}`}`,
-    );
+    const error = new Error(`MCP stdio server "${this.options.server}" ${reason}${detail === "" ? "" : `: ${detail}`}`);
     for (const [id, pending] of [...this.pending]) {
       if (pending.timer) clearTimeout(pending.timer);
       pending.cleanup?.();
@@ -326,9 +326,12 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
     const onExit = () => {
       finish(true);
     };
-    const timer = setTimeout(() => {
-      finish(false);
-    }, Math.max(0, timeoutMs));
+    const timer = setTimeout(
+      () => {
+        finish(false);
+      },
+      Math.max(0, timeoutMs),
+    );
     child.once("exit", onExit);
   });
 }

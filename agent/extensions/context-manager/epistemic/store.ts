@@ -212,9 +212,7 @@ export class MemoryStore {
       return {
         node,
         contradiction: true,
-        warnings: [
-          `contradicts existing memory ${existing.id} (${existing.title}); both are kept, not overwritten`,
-        ],
+        warnings: [`contradicts existing memory ${existing.id} (${existing.title}); both are kept, not overwritten`],
       };
     }
     const node: MemoryNode = {
@@ -313,7 +311,8 @@ export class MemoryStore {
       if (files && files.length > 0) {
         const filePath = node.anchor.filePath?.replace(/\\/g, "/");
         if (filePath === undefined) continue;
-        if (!files.some((file) => filePath === file || filePath.endsWith(`/${file}`) || file.endsWith(`/${filePath}`))) continue;
+        if (!files.some((file) => filePath === file || filePath.endsWith(`/${file}`) || file.endsWith(`/${filePath}`)))
+          continue;
       }
       if (text !== undefined && text !== "") {
         const haystack = `${node.title}\n${node.body}`.toLowerCase();
@@ -332,12 +331,7 @@ export class MemoryStore {
       node.weight = freshness.weight;
       nodes.push(node);
     }
-    nodes.sort(
-      (a, b) =>
-        b.weight - a.weight ||
-        b.updatedAt - a.updatedAt ||
-        a.id.localeCompare(b.id),
-    );
+    nodes.sort((a, b) => b.weight - a.weight || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     const maxChars = Math.max(200, query.maxChars ?? 4000);
     const limit = Math.max(1, Math.min(200, query.limit ?? 20));
     const selected: MemoryNode[] = [];
@@ -379,7 +373,9 @@ export class MemoryStore {
   /** Flag nodes written after a checkpoint as rolled back/unverified. */
   markRolledBack(since: number): number {
     const result = this.db
-      .prepare("UPDATE nodes SET status = 'rolled_back', updated_at = ? WHERE created_at > ? AND status != 'rolled_back'")
+      .prepare(
+        "UPDATE nodes SET status = 'rolled_back', updated_at = ? WHERE created_at > ? AND status != 'rolled_back'",
+      )
       .run(this.now(), since);
     return Number(result.changes);
   }
@@ -396,11 +392,11 @@ export class MemoryStore {
 
   stats(namespaces?: readonly string[]): MemoryStats {
     const filter =
-      namespaces && namespaces.length > 0
-        ? ` WHERE namespace IN (${namespaces.map(() => "?").join(",")})`
-        : "";
+      namespaces && namespaces.length > 0 ? ` WHERE namespace IN (${namespaces.map(() => "?").join(",")})` : "";
     const params = (namespaces ?? []) as SQLInputValue[];
-    const rows = this.db.prepare(`SELECT kind, status, COUNT(*) AS count FROM nodes${filter} GROUP BY kind, status`).all(...params);
+    const rows = this.db
+      .prepare(`SELECT kind, status, COUNT(*) AS count FROM nodes${filter} GROUP BY kind, status`)
+      .all(...params);
     const stats: MemoryStats = { nodes: 0, edges: 0, byKind: {}, byStatus: {} };
     for (const row of rows) {
       const kind = str(row, "kind");

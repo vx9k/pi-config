@@ -24,17 +24,7 @@ export const DEFAULT_SUBAGENT_CONFIG: SubagentConfig = {
   maxTurns: 12,
   maxParallel: 3,
   maxOutputBytes: 512 * 1024,
-  allowedTools: [
-    "read",
-    "grep",
-    "find",
-    "ls",
-    "repo_map",
-    "lsp_read",
-    "git_read",
-    "gh_read",
-    "memory_query",
-  ],
+  allowedTools: ["read", "grep", "find", "ls", "repo_map", "lsp_read", "git_read", "gh_read", "memory_query"],
 };
 
 export function subagentConfigPath(agentDir: string): string {

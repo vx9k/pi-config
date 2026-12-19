@@ -61,13 +61,14 @@ test("grepBackend handles no-match exit code and ripgrep errors", async () => {
 
   const failed = await grepBackend(
     deps({
-      run: () => Promise.resolve({
-        exitCode: 2,
-        stdout: "",
-        stderr: "regex parse error",
-        timedOut: false,
-        aborted: false,
-      }),
+      run: () =>
+        Promise.resolve({
+          exitCode: 2,
+          stdout: "",
+          stderr: "regex parse error",
+          timedOut: false,
+          aborted: false,
+        }),
     }),
     { pattern: "[" },
   );
@@ -114,13 +115,14 @@ test("grepBackend reports timeouts and aborts as errors", async () => {
 test("grepBackend files mode uses the plain parser", async () => {
   const result = await grepBackend(
     deps({
-      run: () => Promise.resolve({
-        exitCode: 0,
-        stdout: "/work/repo/src/a.ts\n/work/repo/src/b.ts\n",
-        stderr: "",
-        timedOut: false,
-        aborted: false,
-      }),
+      run: () =>
+        Promise.resolve({
+          exitCode: 0,
+          stdout: "/work/repo/src/a.ts\n/work/repo/src/b.ts\n",
+          stderr: "",
+          timedOut: false,
+          aborted: false,
+        }),
     }),
     { pattern: "foo", output: "files" },
   );
@@ -179,13 +181,14 @@ test("findBackend falls back to internal ranking without fzf, and null on failur
   const noFzf = await findBackend(
     deps({
       binaries: { rg: "/bin/rg", fd: "/bin/fd", fzf: null, eza: "/bin/eza" },
-      run: () => Promise.resolve({
-        exitCode: 0,
-        stdout: "/work/repo/src/app.ts\0",
-        stderr: "",
-        timedOut: false,
-        aborted: false,
-      }),
+      run: () =>
+        Promise.resolve({
+          exitCode: 0,
+          stdout: "/work/repo/src/app.ts\0",
+          stderr: "",
+          timedOut: false,
+          aborted: false,
+        }),
     }),
     { query: "app" },
   );
@@ -256,13 +259,14 @@ test("lsBackend reports empty directories and errors, null on failure", async ()
 
   const failed = await lsBackend(
     deps({
-      run: () => Promise.resolve({
-        exitCode: 2,
-        stdout: "",
-        stderr: "eza: not a directory",
-        timedOut: false,
-        aborted: false,
-      }),
+      run: () =>
+        Promise.resolve({
+          exitCode: 2,
+          stdout: "",
+          stderr: "eza: not a directory",
+          timedOut: false,
+          aborted: false,
+        }),
     }),
     {},
   );

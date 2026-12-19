@@ -118,10 +118,7 @@ export function checkAvailability(
   return { available: Boolean(findExecutable(token)), requiredExecutable: token };
 }
 
-export function checkTouchesChanges(
-  check: Pick<CheckDefinition, "cwd">,
-  changed: readonly string[],
-): boolean {
+export function checkTouchesChanges(check: Pick<CheckDefinition, "cwd">, changed: readonly string[]): boolean {
   if (!check.cwd || check.cwd === ".") return true;
   const cwd = check.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
   return changed.some((path) => {
@@ -352,12 +349,7 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       diagnostic: false,
     });
   }
-  if (
-    files.has("gradlew") ||
-    files.has("gradlew.bat") ||
-    files.has("build.gradle") ||
-    files.has("build.gradle.kts")
-  ) {
+  if (files.has("gradlew") || files.has("gradlew.bat") || files.has("build.gradle") || files.has("build.gradle.kts")) {
     const gradle = files.has("gradlew") ? "./gradlew" : files.has("gradlew.bat") ? ".\\gradlew.bat" : "gradle";
     checks.push({
       id: "gradle:test",
@@ -514,7 +506,9 @@ export function resolveChecks(config: DevtoolsConfig, autoChecks: readonly Check
       description: entry.description ?? existing?.description ?? entry.command,
       source: "config",
       enabled: entry.enabled ?? true,
-      diagnostic: entry.diagnostic ?? (kind === "typecheck" || kind === "lint" || kind === "check" || kind === "build" ? true : false),
+      diagnostic:
+        entry.diagnostic ??
+        (kind === "typecheck" || kind === "lint" || kind === "check" || kind === "build" ? true : false),
       ...(timeoutSec !== undefined ? { timeoutSec } : {}),
       ...(network !== undefined ? { network } : {}),
       ...(cwd !== undefined ? { cwd } : {}),
@@ -562,10 +556,7 @@ async function collectPackages(workspace: string): Promise<ProjectPackage[]> {
   return out;
 }
 
-export async function discoverChecks(
-  workspace: string,
-  config: DevtoolsConfig,
-): Promise<CheckDefinition[]> {
+export async function discoverChecks(workspace: string, config: DevtoolsConfig): Promise<CheckDefinition[]> {
   const files: string[] = [];
   try {
     const entries = await readdir(workspace, { withFileTypes: true });
@@ -710,7 +701,8 @@ export function formatCheckList(checks: readonly CheckDefinition[]): string {
       const state = c.enabled ? "" : " [disabled]";
       const diag = c.diagnostic ? " [diagnostic]" : "";
       const cwd = c.cwd ? ` [cwd: ${c.cwd}]` : "";
-      const missing = c.available === false ? ` [missing${c.requiredExecutable ? `: ${c.requiredExecutable}` : ""}]` : "";
+      const missing =
+        c.available === false ? ` [missing${c.requiredExecutable ? `: ${c.requiredExecutable}` : ""}]` : "";
       return `- ${c.id}${state}${diag}${cwd}${missing}: ${c.command} (${c.kind}, ${c.source})${c.description ? ` — ${c.description}` : ""}`;
     })
     .join("\n");
@@ -720,13 +712,7 @@ export function formatCheckResults(results: readonly CheckRunResult[]): string {
   if (results.length === 0) return "No checks ran.";
   const sections: string[] = [];
   for (const r of results) {
-    const state = r.aborted
-      ? "ABORTED"
-      : r.timedOut
-        ? "TIMEOUT"
-        : r.ok
-          ? "PASS"
-          : "FAIL";
+    const state = r.aborted ? "ABORTED" : r.timedOut ? "TIMEOUT" : r.ok ? "PASS" : "FAIL";
     sections.push(`== ${state} ${r.id} (${Math.round(r.durationMs)}ms, exit ${r.exitCode ?? "-"}) ==`);
     sections.push(`$ ${r.command}`);
     if (r.error) sections.push(`error: ${r.error}`);

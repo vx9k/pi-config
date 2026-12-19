@@ -41,13 +41,16 @@ export function formatStatusLine(status: ServerStatus): string {
   return `- ${status.name} [${status.transport}/${status.source}] ${status.status}${mode}${identity}${tools}${cache} · ${status.exposure}${error}`;
 }
 
-export function formatStatus(statuses: readonly ServerStatus[], limits: {
-  maxMrtrRounds: number;
-  maxPages: number;
-  idleTtlMs: number;
-  spillThresholdBytes: number;
-  cache: boolean;
-}): string {
+export function formatStatus(
+  statuses: readonly ServerStatus[],
+  limits: {
+    maxMrtrRounds: number;
+    maxPages: number;
+    idleTtlMs: number;
+    spillThresholdBytes: number;
+    cache: boolean;
+  },
+): string {
   if (statuses.length === 0) return "MCP: no servers configured (agent/mcp.json).";
   const lines = statuses.map(formatStatusLine);
   lines.push(
@@ -119,7 +122,10 @@ export function formatTemplateRows(rows: readonly { uriTemplate: string; name: s
   return lines.join("\n");
 }
 
-export function formatPromptRows(rows: readonly { name: string; description?: string | undefined }[], max = 40): string {
+export function formatPromptRows(
+  rows: readonly { name: string; description?: string | undefined }[],
+  max = 40,
+): string {
   if (rows.length === 0) return "No prompts.";
   const shown = rows.slice(0, max);
   const lines = shown.map((row) => `- ${row.name}${row.description ? ` — ${truncate(row.description, 100)}` : ""}`);

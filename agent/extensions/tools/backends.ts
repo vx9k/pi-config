@@ -74,10 +74,7 @@ export async function grepBackend(
     return null;
   }
 
-  const args = buildGrepArgs(
-    { ...params, path: undefined },
-    { root, respectGitignore: config.grep.respectGitignore },
-  );
+  const args = buildGrepArgs({ ...params, path: undefined }, { root, respectGitignore: config.grep.respectGitignore });
 
   let outcome: RunOutcome;
   try {
@@ -135,7 +132,7 @@ export async function grepBackend(
   };
 }
 
-/** Find backend. Returns null when the caller should use pi's built-in tool. */export async function findBackend(
+/** Find backend. Returns null when the caller should use pi's built-in tool. */ export async function findBackend(
   deps: BackendDeps,
   params: FindParams,
   signal?: AbortSignal,
@@ -183,9 +180,7 @@ export async function grepBackend(
           content: [
             {
               type: "text",
-              text: outcome.timedOut
-                ? `find timed out after ${config.find.timeoutSec}s.`
-                : "find aborted.",
+              text: outcome.timedOut ? `find timed out after ${config.find.timeoutSec}s.` : "find aborted.",
             },
           ],
           isError: true,
@@ -209,9 +204,7 @@ export async function grepBackend(
           content: [
             {
               type: "text",
-              text: outcome.timedOut
-                ? `find timed out after ${config.find.timeoutSec}s.`
-                : "find aborted.",
+              text: outcome.timedOut ? `find timed out after ${config.find.timeoutSec}s.` : "find aborted.",
             },
           ],
           isError: true,
@@ -258,9 +251,7 @@ export async function lsBackend(
     return null;
   }
 
-  const treeParams: LsParams = params.tree
-    ? { ...params, level: params.level ?? config.ls.treeLevel }
-    : params;
+  const treeParams: LsParams = params.tree ? { ...params, level: params.level ?? config.ls.treeLevel } : params;
   const args = buildLsArgs(treeParams, {
     root,
     respectGitignore: config.ls.respectGitignore,
@@ -318,4 +309,3 @@ export async function lsBackend(
     details: { implementation: "eza", entries, tree: params.tree === true },
   };
 }
-

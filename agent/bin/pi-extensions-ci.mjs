@@ -321,7 +321,12 @@ function ensureToolchain() {
   const want = lockHash();
   const tsc = toolBin("tsc");
   const eslint = toolBin("eslint");
-  if (tsc !== undefined && eslint !== undefined && existsSync(stampPath) && readFileSync(stampPath, "utf8").trim() === want) {
+  if (
+    tsc !== undefined &&
+    eslint !== undefined &&
+    existsSync(stampPath) &&
+    readFileSync(stampPath, "utf8").trim() === want
+  ) {
     return { tsc, eslint };
   }
   if (options.offline) {
@@ -428,11 +433,10 @@ function runStatic(workDir) {
   }
 
   checks += 1;
-  const eslintResult = run(
-    eslint,
-    ["--max-warnings", "0", "agent/extensions/**/*.ts", "agent/extensions/**/*.mjs"],
-    { cwd: root, timeoutSec: 900 },
-  );
+  const eslintResult = run(eslint, ["--max-warnings", "0", "agent/extensions/**/*.ts", "agent/extensions/**/*.mjs"], {
+    cwd: root,
+    timeoutSec: 900,
+  });
   if (eslintResult.status === 0) {
     ok("eslint (eslint.config.mjs): 0 problems");
   } else {
@@ -451,7 +455,12 @@ function runStatic(workDir) {
 
 const options = parseArgs(process.argv.slice(2));
 if (options.help) {
-  process.stdout.write(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(0, 24).join("\n"));
+  process.stdout.write(
+    readFileSync(fileURLToPath(import.meta.url), "utf8")
+      .split("\n")
+      .slice(0, 24)
+      .join("\n"),
+  );
   process.stdout.write("\n");
   process.exit(0);
 }
@@ -462,7 +471,9 @@ const TOOLCHAIN_DIR = join(REPO_DIR, "agent", ".cache", "pi-extensions-ci");
 mkdirSync(TOOLCHAIN_DIR, { recursive: true });
 const workDir = mkdtempSync(join(tmpdir(), "pi-ext-ci-"));
 try {
-  process.stdout.write(`pi-extensions-ci: ${REPO_DIR} (${process.platform}/${process.arch}, node ${process.version})\n`);
+  process.stdout.write(
+    `pi-extensions-ci: ${REPO_DIR} (${process.platform}/${process.arch}, node ${process.version})\n`,
+  );
   runTests();
   runShellChecks();
   runJsonChecks();

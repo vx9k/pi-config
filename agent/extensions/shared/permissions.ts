@@ -63,9 +63,7 @@ const SOURCES: readonly GrantSource[] = ["trust", "prompt", "config", "pi", "cli
 const FOLDER_SOURCES: readonly TrustedFolder["source"][] = ["prompt", "pi", "config"];
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function accessMode(value: unknown): AccessMode | undefined {
@@ -273,9 +271,7 @@ export class PermissionStore {
 
   /** Promote a session grant to a persisted one. */
   remember(path: string): boolean {
-    const grant = [...this.grants()].find(
-      (entry) => samePlatformPath(entry.path, path, this.options.platform),
-    );
+    const grant = [...this.grants()].find((entry) => samePlatformPath(entry.path, path, this.options.platform));
     if (grant === undefined || grant.scope === "always") return grant !== undefined;
     const created = this.grant(grant.path, grant.mode, "always", grant.source);
     if (created === undefined) return false;

@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  buildGrepArgs,
-  formatGrep,
-  parseGrepJson,
-  parseGrepPlain,
-  type GrepParseResult,
-} from "../grep.ts";
+import { buildGrepArgs, formatGrep, parseGrepJson, parseGrepPlain, type GrepParseResult } from "../grep.ts";
 
 const ROOT = "/work/repo";
 const opts = { root: ROOT, respectGitignore: true };
@@ -65,10 +59,7 @@ test("buildGrepArgs: case modes, fixed, multiline, hidden, no-ignore", () => {
   assert.ok(insensitive.includes("--ignore-case"));
   const sensitive = buildGrepArgs({ pattern: "x", case: "sensitive" }, opts);
   assert.ok(sensitive.includes("--case-sensitive"));
-  const rich = buildGrepArgs(
-    { pattern: "a\\nb", fixed: true, multiline: true, hidden: true, noIgnore: true },
-    opts,
-  );
+  const rich = buildGrepArgs({ pattern: "a\\nb", fixed: true, multiline: true, hidden: true, noIgnore: true }, opts);
   for (const flag of ["--fixed-strings", "--multiline", "--multiline-dotall", "--hidden", "--no-ignore"]) {
     assert.ok(rich.includes(flag), flag);
   }

@@ -10,11 +10,7 @@
 // Firecrawl, Parallel, Perplexity) and returns citations, page content, and
 // usage. The extension never fetches pages itself and owns no credentials: it
 // borrows pi's OpenRouter auth per request from the model registry.
-import {
-  getAgentDir,
-  type ExtensionAPI,
-  type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { StringEnum, type Usage } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import {
@@ -217,9 +213,7 @@ async function resolveClient(
 ): Promise<{ auth: ResponsesAuth; model: string }> {
   const model = config.model ?? activeOpenRouterModel(ctx);
   if (model === null) {
-    throw new Error(
-      "No OpenRouter model selected: switch to an OpenRouter model or set `model` in agent/web.json.",
-    );
+    throw new Error("No OpenRouter model selected: switch to an OpenRouter model or set `model` in agent/web.json.");
   }
 
   let resolved: Awaited<ReturnType<ExtensionContext["modelRegistry"]["getProviderAuth"]>>;
@@ -315,8 +309,7 @@ function searchOptions(config: WebConfig, params: SearchParams): SearchOptions {
     mode: typeof params.mode === "string" && params.mode.trim() !== "" ? params.mode.trim() : base.mode,
     maxResults: typeof params.max_results === "number" ? params.max_results : base.maxResults,
     maxUses: typeof params.max_uses === "number" ? params.max_uses : base.maxUses,
-    maxTotalResults:
-      typeof params.max_total_results === "number" ? params.max_total_results : base.maxTotalResults,
+    maxTotalResults: typeof params.max_total_results === "number" ? params.max_total_results : base.maxTotalResults,
     searchContextSize: pickContextSize(params.search_context_size, base.searchContextSize),
     maxCharacters: typeof params.max_characters === "number" ? params.max_characters : base.maxCharacters,
     allowedDomains: domainsFrom(params.allowed_domains, base.allowedDomains),
@@ -343,8 +336,7 @@ function fetchOptions(config: WebConfig, params: FetchParams): FetchOptions {
     ...base,
     engine: pickFetchEngine(params.engine, base.engine),
     maxChars: typeof params.max_chars === "number" ? params.max_chars : base.maxChars,
-    maxContentTokens:
-      typeof params.max_content_tokens === "number" ? params.max_content_tokens : base.maxContentTokens,
+    maxContentTokens: typeof params.max_content_tokens === "number" ? params.max_content_tokens : base.maxContentTokens,
     question: questionFrom(params.question),
   };
 }
@@ -631,4 +623,3 @@ export default function webExtension(pi: ExtensionAPI): void {
     },
   });
 }
-

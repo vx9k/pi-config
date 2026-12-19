@@ -23,7 +23,12 @@ test("parses TypeScript, Rust, clang, Python and generic diagnostics", () => {
     "file:///workspace/x.nix:2:3 error [E1] (nixd): undefined variable",
   ].join("\n");
   const diags = parseDiagnostics(output, "test", "/workspace");
-  assert.ok(diags.some((d) => d.file === "src/app.ts" && d.code === "TS2322" && d.severity === "error" && d.line === 12 && d.column === 5));
+  assert.ok(
+    diags.some(
+      (d) =>
+        d.file === "src/app.ts" && d.code === "TS2322" && d.severity === "error" && d.line === 12 && d.column === 5,
+    ),
+  );
   assert.ok(diags.some((d) => d.file === "src/main.rs" && d.code === "E0308" && d.line === 7 && d.column === 9));
   assert.ok(diags.some((d) => d.file === "src/lib.c" && d.code === "-Wunused-variable" && d.severity === "warning"));
   assert.ok(diags.some((d) => d.file === "src/util.py" && d.line === 9 && d.severity === "error"));
@@ -48,8 +53,14 @@ test("git status, branches and numstat parsers", () => {
   assert.equal(status.upstream, "origin/main");
   assert.equal(status.ahead, 2);
   assert.equal(status.behind, 1);
-  assert.deepEqual(status.staged.map((x) => x.path), ["staged.ts", "added.ts"]);
-  assert.deepEqual(status.unstaged.map((x) => x.path), ["unstaged.ts"]);
+  assert.deepEqual(
+    status.staged.map((x) => x.path),
+    ["staged.ts", "added.ts"],
+  );
+  assert.deepEqual(
+    status.unstaged.map((x) => x.path),
+    ["unstaged.ts"],
+  );
   assert.deepEqual(status.untracked, ["new.txt"]);
   assert.equal(status.conflicted[0]?.path, "conflict.ts");
 
@@ -81,16 +92,29 @@ test("parses JSON, SARIF, LSP, ESLint and Ruff diagnostics", () => {
     ],
   });
   const fromSarif = parseDiagnostics(sarif, "sarif", "/workspace");
-  assert.ok(fromSarif.some((d) => d.file === "src/a.ts" && d.line === 3 && d.column === 4 && d.severity === "warning" && d.code === "R1"));
+  assert.ok(
+    fromSarif.some(
+      (d) => d.file === "src/a.ts" && d.line === 3 && d.column === 4 && d.severity === "warning" && d.code === "R1",
+    ),
+  );
 
   const eslint = JSON.stringify([
-    { filePath: "/workspace/src/b.ts", messages: [{ line: 2, column: 1, severity: 2, message: "bad", ruleId: "no-x" }] },
+    {
+      filePath: "/workspace/src/b.ts",
+      messages: [{ line: 2, column: 1, severity: 2, message: "bad", ruleId: "no-x" }],
+    },
   ]);
   const fromEslint = parseDiagnostics(eslint, "eslint", "/workspace");
   assert.ok(fromEslint.some((d) => d.file === "src/b.ts" && d.line === 2 && d.code === "no-x"));
 
   const lsp = JSON.stringify([
-    { uri: "file:///workspace/src/c.ts", range: { start: { line: 0, character: 2 } }, severity: 2, message: "warn", code: "C1" },
+    {
+      uri: "file:///workspace/src/c.ts",
+      range: { start: { line: 0, character: 2 } },
+      severity: 2,
+      message: "warn",
+      code: "C1",
+    },
   ]);
   const fromLsp = parseDiagnostics(lsp, "lsp", "/workspace");
   assert.ok(fromLsp.some((d) => d.file === "src/c.ts" && d.line === 1 && d.column === 3 && d.severity === "warning"));
@@ -102,9 +126,7 @@ test("parses JSON, SARIF, LSP, ESLint and Ruff diagnostics", () => {
   assert.ok(fromRuff.some((d) => d.file === "src/d.py" && d.line === 5 && d.column === 7 && d.code === "E501"));
 
   const golangci = JSON.stringify({
-    Issues: [
-      { FromLinter: "govet", Text: "unused variable", Pos: { Filename: "src/g.go", Line: 9, Column: 4 } },
-    ],
+    Issues: [{ FromLinter: "govet", Text: "unused variable", Pos: { Filename: "src/g.go", Line: 9, Column: 4 } }],
   });
   const fromGoLint = parseDiagnostics(golangci, "golangci", "/workspace");
   assert.ok(fromGoLint.some((d) => d.file === "src/g.go" && d.line === 9 && d.column === 4 && d.code === "govet"));
@@ -141,7 +163,11 @@ test("parses Go, dotnet and PHPStan text plus custom patterns", () => {
       },
     ],
   });
-  assert.ok(custom.some((d) => d.file === "src/e.ts" && d.line === 8 && d.column === 3 && d.severity === "warning" && d.code === "bug"));
+  assert.ok(
+    custom.some(
+      (d) => d.file === "src/e.ts" && d.line === 8 && d.column === 3 && d.severity === "warning" && d.code === "bug",
+    ),
+  );
   assert.doesNotThrow(() =>
     parseDiagnostics("anything", "lint", "/workspace", { patterns: [{ name: "bad", pattern: "[" }] }),
   );

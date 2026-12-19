@@ -79,7 +79,7 @@ function isHttp(server: McpServerConfig): server is McpHttpServerConfig {
 function mergePolicy(base: McpPolicy, override: McpPolicy | undefined): McpPolicy {
   if (!override) return base;
   return {
-    ...(base.default ?? override.default ? { default: override.default ?? base.default } : {}),
+    ...((base.default ?? override.default) ? { default: override.default ?? base.default } : {}),
     ...(base.allow || override.allow ? { allow: [...(base.allow ?? []), ...(override.allow ?? [])] } : {}),
     ...(base.ask || override.ask ? { ask: [...(base.ask ?? []), ...(override.ask ?? [])] } : {}),
     ...(base.deny || override.deny ? { deny: [...(base.deny ?? []), ...(override.deny ?? [])] } : {}),
@@ -234,7 +234,10 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  const elicit = async (message: string, schema: Record<string, unknown>): Promise<Record<string, unknown> | undefined> => {
+  const elicit = async (
+    message: string,
+    schema: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | undefined> => {
     const ctx = activeContext;
     if (!ctx?.hasUI) return undefined;
     const properties = isRecord(schema["properties"]) ? schema["properties"] : {};
@@ -308,7 +311,9 @@ export default function (pi: ExtensionAPI) {
       next.set(name, definition);
     }
     for (const [name, definition] of next) {
-      const original = tools.find((tool) => uniqueToolName(piToolName(mgr.config.name, tool.name), mgr.config.name, tool.name, mgr) === name);
+      const original = tools.find(
+        (tool) => uniqueToolName(piToolName(mgr.config.name, tool.name), mgr.config.name, tool.name, mgr) === name,
+      );
       registerToolDefinition(mgr, definition, original?.name ?? definition.name);
       mgr.definitions.set(name, definition);
     }
@@ -459,7 +464,9 @@ export default function (pi: ExtensionAPI) {
       const key = normalizeServerName(server.name);
       const other = seen.get(key);
       if (other !== undefined) {
-        loaded.errors.push(`servers "${other}" and "${server.name}" map to the same tool namespace; skipping "${server.name}"`);
+        loaded.errors.push(
+          `servers "${other}" and "${server.name}" map to the same tool namespace; skipping "${server.name}"`,
+        );
         continue;
       }
       seen.set(key, server.name);
@@ -738,7 +745,9 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Read an MCP resource by URI",
     parameters: Type.Object({
       uri: Type.String({ description: "Resource URI, or an RFC 6570 template with `variables`" }),
-      server: Type.Optional(Type.String({ description: "MCP server name (resolved automatically by URI when omitted)" })),
+      server: Type.Optional(
+        Type.String({ description: "MCP server name (resolved automatically by URI when omitted)" }),
+      ),
       variables: Type.Optional(
         Type.Record(Type.String(), Type.String(), {
           description: "Values for an RFC 6570 URI template in `uri`",
@@ -851,7 +860,7 @@ export default function (pi: ExtensionAPI) {
     if (!reaper) {
       reaper = setInterval(() => {
         for (const mgr of managed.values()) {
-          const ttl = mgr.config.keepAlive ? 0 : mgr.config.idleTtlMs ?? settings.idleTtlMs;
+          const ttl = mgr.config.keepAlive ? 0 : (mgr.config.idleTtlMs ?? settings.idleTtlMs);
           if (ttl <= 0 || !mgr.connection.isConnected) continue;
           if (mgr.connection.idleForMs() < ttl) continue;
           log(`${mgr.config.name}: reaping idle connection after ${Math.round(ttl / 1000)}s`);
@@ -903,13 +912,15 @@ export default function (pi: ExtensionAPI) {
     "Usage: /mcp [status|connect <server>|disconnect <server>|refresh [server]|tools [server]|resources [server]|apps [server]|prompts [server]|logs [server]|selftest [server]|auth <server> [logout]]";
 
   const statusText = (): string => {
-    const lines = [formatStatus(statusRows(), {
-      maxMrtrRounds: settings.maxMrtrRounds,
-      maxPages: settings.maxPages,
-      idleTtlMs: settings.idleTtlMs,
-      spillThresholdBytes: settings.spillThresholdBytes,
-      cache: settings.cache,
-    })];
+    const lines = [
+      formatStatus(statusRows(), {
+        maxMrtrRounds: settings.maxMrtrRounds,
+        maxPages: settings.maxPages,
+        idleTtlMs: settings.idleTtlMs,
+        spillThresholdBytes: settings.spillThresholdBytes,
+        cache: settings.cache,
+      }),
+    ];
     if (loaded.errors.length > 0) lines.push(`config: ${loaded.errors.slice(0, 3).join("; ")}`);
     lines.push(`policy: ${describePolicy(settings.policy)}`);
     lines.push(
@@ -950,7 +961,8 @@ export default function (pi: ExtensionAPI) {
   };
 
   pi.registerCommand("mcp", {
-    description: "MCP servers: status, connect, disconnect, refresh, tools, resources, apps, prompts, logs, selftest, auth",
+    description:
+      "MCP servers: status, connect, disconnect, refresh, tools, resources, apps, prompts, logs, selftest, auth",
     handler: async (args, ctx) => {
       activeContext = ctx;
       const parts = args.trim().split(/\s+/).filter(Boolean);

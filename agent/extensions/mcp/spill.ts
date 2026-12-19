@@ -77,10 +77,7 @@ export async function spillToDisk(text: string, options: SpillOptions): Promise<
 
 /** Compact summary block the model sees instead of the raw payload. */
 export function spillSummary(result: SpillResult, unit = "tool output"): string {
-  return [
-    `[${unit} spilled to disk: ${result.bytes} bytes]`,
-    `path: ${result.path}`,
-    "preview:",
-    result.inline,
-  ].join("\n");
+  return [`[${unit} spilled to disk: ${result.bytes} bytes]`, `path: ${result.path}`, "preview:", result.inline].join(
+    "\n",
+  );
 }

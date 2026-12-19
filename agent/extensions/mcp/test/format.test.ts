@@ -29,23 +29,26 @@ const status: ServerStatus = {
 
 test("status lines show the negotiated mode, identity and cache", () => {
   const line = formatStatusLine(status);
-  assert.match(line, /^- docs \[http\/global\] connected · 2026-07-28 · docs-server 1\.2\.3 · 7 tool\(s\) · cache 2\/3 · direct$/);
   assert.match(
-    formatStatusLine({ ...status, status: "failed", error: "boom\nstack" }),
-    /error: boom stack/,
+    line,
+    /^- docs \[http\/global\] connected · 2026-07-28 · docs-server 1\.2\.3 · 7 tool\(s\) · cache 2\/3 · direct$/,
   );
-  const text = formatStatus([
-    status,
-    { ...status, name: "local", transport: "stdio", status: "idle", mode: undefined },
-  ], {
-    maxMrtrRounds: 8,
-    maxPages: 50,
-    idleTtlMs: 600000,
-    spillThresholdBytes: 16384,
-    cache: true,
-  });
+  assert.match(formatStatusLine({ ...status, status: "failed", error: "boom\nstack" }), /error: boom stack/);
+  const text = formatStatus(
+    [status, { ...status, name: "local", transport: "stdio", status: "idle", mode: undefined }],
+    {
+      maxMrtrRounds: 8,
+      maxPages: 50,
+      idleTtlMs: 600000,
+      spillThresholdBytes: 16384,
+      cache: true,
+    },
+  );
   assert.match(text, /mrtr≤8 · pages≤50 · idle 600s · spill>16384B · cache on/);
-  assert.equal(formatStatus([], { maxMrtrRounds: 1, maxPages: 1, idleTtlMs: 1, spillThresholdBytes: 1, cache: false }), "MCP: no servers configured (agent/mcp.json).");
+  assert.equal(
+    formatStatus([], { maxMrtrRounds: 1, maxPages: 1, idleTtlMs: 1, spillThresholdBytes: 1, cache: false }),
+    "MCP: no servers configured (agent/mcp.json).",
+  );
 });
 
 test("capabilities, tools and resources render compactly", () => {

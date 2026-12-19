@@ -197,7 +197,7 @@ function addTitleBody(args: string[], title: string | undefined, body: string | 
 export function buildGhArgs(params: GhCommandParams): string[] {
   const action = params.action;
   if (action === "run") {
-    if (!params.command) throw new Error("run requires a command (e.g. \"release\").");
+    if (!params.command) throw new Error('run requires a command (e.g. "release").');
     return [validateGhCommand(params.command), ...validateGhArgs(params.args ?? [])];
   }
   if (action === "help") {
@@ -359,10 +359,7 @@ export function parseGhVersion(output: string): string | null {
 function ghAuthSource(ctx: GhContext): GhAuthSource {
   const cfg = ctx.config.gh;
   const envToken =
-    cfg.env["GH_TOKEN"] ??
-    cfg.env["GITHUB_TOKEN"] ??
-    process.env["GH_TOKEN"] ??
-    process.env["GITHUB_TOKEN"];
+    cfg.env["GH_TOKEN"] ?? cfg.env["GITHUB_TOKEN"] ?? process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"];
   if (envToken?.trim()) return "env";
   if (!cfg.tokenFromHost) return "none";
   const auth = resolveGhAuthToken({
@@ -452,16 +449,15 @@ export function parseGitRemote(raw: string): { host: string; repo: string; url: 
     }
   }
   if (!host || !path) return undefined;
-  const cleanPath = path.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+  const cleanPath = path
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "");
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanPath)) return undefined;
   return { host, repo: cleanPath, url };
 }
 
-export async function runGh(
-  ctx: GhContext,
-  args: readonly string[],
-  options: GhRunOptions = {},
-): Promise<RunResult> {
+export async function runGh(ctx: GhContext, args: readonly string[], options: GhRunOptions = {}): Promise<RunResult> {
   const gh = findExecutable("gh", ctx.runtime.user);
   if (!gh) {
     throw new Error(

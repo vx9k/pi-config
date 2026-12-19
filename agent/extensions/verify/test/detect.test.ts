@@ -12,9 +12,18 @@ test("selection matches extensions, globs and empty selectors", () => {
     { id: "all", command: "make check", match: [], timeoutSec: 10, description: "all" },
     { id: "dot", command: "x", match: ["*.vue"], timeoutSec: 10, description: "vue" },
   ];
-  assert.deepEqual(selectChecks(checks, ["src/a.ts"]).map((check) => check.id), ["all", "ts"]);
-  assert.deepEqual(selectChecks(checks, ["src/a.rs", "a.vue"]).map((check) => check.id), ["all", "dot", "rs"]);
-  assert.deepEqual(selectChecks(checks, ["file.unknown"]).map((check) => check.id), ["all"]);
+  assert.deepEqual(
+    selectChecks(checks, ["src/a.ts"]).map((check) => check.id),
+    ["all", "ts"],
+  );
+  assert.deepEqual(
+    selectChecks(checks, ["src/a.rs", "a.vue"]).map((check) => check.id),
+    ["all", "dot", "rs"],
+  );
+  assert.deepEqual(
+    selectChecks(checks, ["file.unknown"]).map((check) => check.id),
+    ["all"],
+  );
 });
 
 test("auto-detects package scripts, Cargo, Go and Makefile checks", async () => {
@@ -49,9 +58,15 @@ test("explicit config checks win and auto-detection can be disabled", async () =
       { id: "custom", command: "check {file}", match: [".rs"], timeoutSec: 5, description: "custom" },
     ];
     const onlyConfig = await detectChecks(dir, { enabled: false, configured, defaultTimeoutSec: 30 });
-    assert.deepEqual(onlyConfig.map((check) => check.id), ["custom"]);
+    assert.deepEqual(
+      onlyConfig.map((check) => check.id),
+      ["custom"],
+    );
     const withAuto = await detectChecks(dir, { enabled: true, configured, defaultTimeoutSec: 30 });
-    assert.deepEqual(withAuto.map((check) => check.id), ["cargo-check", "custom"]);
+    assert.deepEqual(
+      withAuto.map((check) => check.id),
+      ["cargo-check", "custom"],
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -51,11 +51,7 @@ import { onPipelineEvent } from "../shared/events.ts";
 import { getCurrentCheckpoint } from "../shared/checkpoints.ts";
 import { isInsidePath } from "../shared/platform.ts";
 import { hostPlatform } from "../shared/runtime.ts";
-import {
-  cacheSummary,
-  collectUsage,
-  formatUsageLines,
-} from "./session-usage.ts";
+import { cacheSummary, collectUsage, formatUsageLines } from "./session-usage.ts";
 
 function scopedMemoryFile(cwd: string, scope: MemoryScope): string {
   const files = memoryFiles(getAgentDir(), cwd);
@@ -146,10 +142,7 @@ export default function (pi: ExtensionAPI) {
     configError = loaded.error;
   };
 
-  const publishCompactionStatus = (
-    usageTokens: number | null | undefined,
-    contextWindow: number | undefined,
-  ): void => {
+  const publishCompactionStatus = (usageTokens: number | null | undefined, contextWindow: number | undefined): void => {
     setCompactionStatus({
       mode: config.autoCompact,
       triggerTokens: compactionPlan?.triggerTokens,
@@ -233,8 +226,7 @@ export default function (pi: ExtensionAPI) {
     if (!store) throw new Error(storeError ?? "epistemic memory is disabled.");
     const id = await ensureIdentity();
     const namespaces = scopesFor(params.scope, id);
-    const files =
-      params.file !== undefined ? [params.file] : params.query === undefined ? recentPaths(ctx) : undefined;
+    const files = params.file !== undefined ? [params.file] : params.query === undefined ? recentPaths(ctx) : undefined;
     const pre = store.query({
       namespaces,
       ...(params.query !== undefined && params.query !== "" ? { text: params.query } : {}),
@@ -366,8 +358,12 @@ export default function (pi: ExtensionAPI) {
           status: event.ok ? "active" : "unverified",
           confidence: event.ok ? 0.8 : 0.6,
           replaceExisting: true,
-          ...(file !== undefined ? { anchor: { filePath: file, gitSha: event.repo.gitSha } } : { anchor: { gitSha: event.repo.gitSha } }),
-          ...(getCurrentCheckpoint()?.id !== undefined ? { checkpointId: getCurrentCheckpoint()?.id ?? undefined } : {}),
+          ...(file !== undefined
+            ? { anchor: { filePath: file, gitSha: event.repo.gitSha } }
+            : { anchor: { gitSha: event.repo.gitSha } }),
+          ...(getCurrentCheckpoint()?.id !== undefined
+            ? { checkpointId: getCurrentCheckpoint()?.id ?? undefined }
+            : {}),
         });
       } catch {
         // Episodes are best effort; secret-looking output is dropped silently.
@@ -638,10 +634,7 @@ export default function (pi: ExtensionAPI) {
     // results that are not superseded. It only runs in the same epoch batch.
     let pruneEdits: ReturnType<typeof planPruning> = [];
     if (config.prune.enabled) {
-      const savedByMask = maskEdits.reduce(
-        (sum, edit) => sum + Math.max(0, edit.charsBefore - edit.charsAfter),
-        0,
-      );
+      const savedByMask = maskEdits.reduce((sum, edit) => sum + Math.max(0, edit.charsBefore - edit.charsAfter), 0);
       if (savedByMask < targetChars) {
         pruneEdits = planPruning({
           contextEntries,
@@ -749,10 +742,11 @@ export default function (pi: ExtensionAPI) {
       growthTokensPerTurn: autoState.growthTokensPerTurn,
     });
 
-    const usageLine = usage?.tokens != null
-      ? `${usage.tokens.toLocaleString()} / ${usage.contextWindow.toLocaleString()} tokens` +
-        (usage.percent != null ? ` (${usage.percent.toFixed(1)}%)` : "")
-      : `unknown (window ${usage?.contextWindow.toLocaleString() ?? "?"})`;
+    const usageLine =
+      usage?.tokens != null
+        ? `${usage.tokens.toLocaleString()} / ${usage.contextWindow.toLocaleString()} tokens` +
+          (usage.percent != null ? ` (${usage.percent.toFixed(1)}%)` : "")
+        : `unknown (window ${usage?.contextWindow.toLocaleString() ?? "?"})`;
 
     const lines = [
       `Context usage: ${usageLine}`,
@@ -898,7 +892,8 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "memory_link",
     label: "Epistemic memory link",
-    description: "Link two memory nodes (supports, contradicts, supersedes, depends_on). Both ids must exist in the same namespace.",
+    description:
+      "Link two memory nodes (supports, contradicts, supersedes, depends_on). Both ids must exist in the same namespace.",
     promptSnippet: "Link epistemic memory nodes",
     parameters: Type.Object({
       from: Type.String({ description: "Source node id" }),
@@ -909,7 +904,11 @@ export default function (pi: ExtensionAPI) {
     executionMode: "sequential",
     execute(_toolCallId, params) {
       if (!store) throw new Error(storeError ?? "epistemic memory is disabled in agent/context-manager.json.");
-      const linked = store.link(params.from, params.to, params.kind as "supports" | "contradicts" | "supersedes" | "depends_on");
+      const linked = store.link(
+        params.from,
+        params.to,
+        params.kind as "supports" | "contradicts" | "supersedes" | "depends_on",
+      );
       return Promise.resolve({
         content: [
           {
@@ -922,11 +921,7 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  const handleEpistemicCommand = async (
-    sub: string,
-    rest: string,
-    ctx: ExtensionContext,
-  ): Promise<void> => {
+  const handleEpistemicCommand = async (sub: string, rest: string, ctx: ExtensionContext): Promise<void> => {
     if (!store) {
       ctx.ui.notify(storeError ?? "Epistemic memory is disabled in agent/context-manager.json.", "warning");
       return;
@@ -940,8 +935,16 @@ export default function (pi: ExtensionAPI) {
           `epistemic memory: ${config.epistemic.enabled ? "enabled" : "disabled"} · ${memoryStorePath(getAgentDir())}`,
           `namespaces: ${scopes.join(", ")}`,
           `nodes: ${String(stats.nodes)} · edges: ${String(stats.edges)}`,
-          `kinds: ${Object.entries(stats.byKind).map(([kind, count]) => `${kind}=${String(count)}`).join(", ") || "none"}`,
-          `statuses: ${Object.entries(stats.byStatus).map(([status, count]) => `${status}=${String(count)}`).join(", ") || "none"}`,
+          `kinds: ${
+            Object.entries(stats.byKind)
+              .map(([kind, count]) => `${kind}=${String(count)}`)
+              .join(", ") || "none"
+          }`,
+          `statuses: ${
+            Object.entries(stats.byStatus)
+              .map(([status, count]) => `${status}=${String(count)}`)
+              .join(", ") || "none"
+          }`,
           `checkpoint: ${getCurrentCheckpoint()?.id ?? "none"}`,
         ].join("\n"),
         "info",
@@ -957,9 +960,7 @@ export default function (pi: ExtensionAPI) {
       const result = await queryEpistemic(ctx, { scope: "auto", limit: 100, tokenBudget: 2000 });
       const stale = result.nodes.filter((node) => node.status === "stale" || node.status === "rolled_back");
       ctx.ui.notify(
-        stale.length === 0
-          ? "No stale or rolled-back memory entries."
-          : formatEpistemic({ ...result, nodes: stale }),
+        stale.length === 0 ? "No stale or rolled-back memory entries." : formatEpistemic({ ...result, nodes: stale }),
         "info",
       );
       return;
@@ -973,11 +974,7 @@ export default function (pi: ExtensionAPI) {
     if (sub === "export") {
       const id = await ensureIdentity();
       const data = store.exportAll(scopesFor("auto", id));
-      const path = resolve(
-        getAgentDir(),
-        "memory",
-        `export-${String(Date.now())}.json`,
-      );
+      const path = resolve(getAgentDir(), "memory", `export-${String(Date.now())}.json`);
       await withFileMutationQueue(path, async () => {
         await writeFile(path, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
       });
@@ -991,7 +988,8 @@ export default function (pi: ExtensionAPI) {
   };
 
   pi.registerCommand("memory", {
-    description: "Notes + epistemic memory: /memory [list|add <text>|replace <id> <text>|forget <id>|status|search <text>|stale|prune [days]|export] (prefix --global for note scope)",
+    description:
+      "Notes + epistemic memory: /memory [list|add <text>|replace <id> <text>|forget <id>|status|search <text>|stale|prune [days]|export] (prefix --global for note scope)",
     handler: async (args, ctx) => {
       const raw = args.trim();
       const first = raw.split(/\s+/)[0]?.toLowerCase() ?? "";

@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  buildFindArgs,
-  formatFind,
-  fuzzyRank,
-  fuzzyScore,
-  parsePathList,
-  shellQuote,
-} from "../find.ts";
+import { buildFindArgs, formatFind, fuzzyRank, fuzzyScore, parsePathList, shellQuote } from "../find.ts";
 
 const ROOT = "/work/repo";
 const opts = { root: ROOT, respectGitignore: true };

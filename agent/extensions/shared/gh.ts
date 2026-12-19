@@ -54,7 +54,10 @@ export function resolveGhAuthToken(options: ResolveGhAuthTokenOptions): GhAuthTo
   } catch {
     return undefined;
   }
-  const token = output?.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "");
+  const token = output
+    ?.split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "");
   if (!token) return undefined;
   return { token, source: "gh-cli" };
 }

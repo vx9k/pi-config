@@ -72,7 +72,7 @@ export function buildProvider(
   const { routing } = config;
   const scoped = routing.models.some((pattern) => modelMatches(pattern, model.id, model.provider));
   if (!scoped) return undefined;
-  const overlay = thinkingLevel ? routing.byThinkingLevel[thinkingLevel] ?? {} : {};
+  const overlay = thinkingLevel ? (routing.byThinkingLevel[thinkingLevel] ?? {}) : {};
   const merged: Record<string, unknown> = { ...routing.provider, ...overlay };
   if (routing.fallbacks.enabled && routing.fallbacks.sortPartitionNone) {
     const current = merged["sort"];
@@ -104,8 +104,7 @@ export function buildPlugins(
   if (config.plugins.responseHealing) plugins.push({ id: "response-healing" });
   const threshold = config.plugins.contextCompressionAtPercent;
   const armed =
-    config.plugins.contextCompression ||
-    (threshold !== null && contextPercent !== null && contextPercent >= threshold);
+    config.plugins.contextCompression || (threshold !== null && contextPercent !== null && contextPercent >= threshold);
   if (armed) plugins.push({ id: "context-compression" });
   for (const extra of config.plugins.extra) {
     if (typeof extra["id"] === "string" && extra["id"].length > 0) plugins.push({ ...extra });
@@ -231,17 +230,12 @@ export function buildPromptCachePatch(
 }
 
 /** Append OpenRouter server tools to a `tools` array without duplicating. */
-export function appendServerTools(
-  tools: unknown,
-  serverTools: string[],
-): Record<string, unknown>[] | undefined {
+export function appendServerTools(tools: unknown, serverTools: string[]): Record<string, unknown>[] | undefined {
   if (serverTools.length === 0) return undefined;
   const list: unknown[] = Array.isArray(tools) ? [...(tools as unknown[])] : [];
   const present = new Set(
     list
-      .map((tool) =>
-        tool && typeof tool === "object" ? (tool as Record<string, unknown>)["type"] : undefined,
-      )
+      .map((tool) => (tool && typeof tool === "object" ? (tool as Record<string, unknown>)["type"] : undefined))
       .filter((type): type is string => typeof type === "string"),
   );
   let added = false;
@@ -265,9 +259,7 @@ export interface RouteInfo {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** Selected endpoint's provider slug from `openrouter_metadata.endpoints`. */

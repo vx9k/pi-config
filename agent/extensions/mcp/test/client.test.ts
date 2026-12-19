@@ -19,12 +19,14 @@ interface Harness {
   cleanup: () => Promise<void>;
 }
 
-async function harness(options: {
-  env?: Record<string, string>;
-  settings?: Partial<McpClientSettings>;
-  elicit?: (message: string, schema: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
-  onToolsChanged?: () => void;
-} = {}): Promise<Harness> {
+async function harness(
+  options: {
+    env?: Record<string, string>;
+    settings?: Partial<McpClientSettings>;
+    elicit?: (message: string, schema: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
+    onToolsChanged?: () => void;
+  } = {},
+): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), "pi-mcp-client-"));
   const logFile = join(dir, "requests.ndjson");
   const server: McpStdioServerConfig = {
@@ -136,8 +138,14 @@ test("negotiates 2026-07-28 with stateless requests and no initialize", async ()
       title: "pi MCP client",
       description: "Stateless MCP client for pi",
     });
-    assert.equal(logs.some((message) => message["method"] === "initialize"), false);
-    assert.equal(logs.some((message) => message["method"] === "notifications/initialized"), false);
+    assert.equal(
+      logs.some((message) => message["method"] === "initialize"),
+      false,
+    );
+    assert.equal(
+      logs.some((message) => message["method"] === "notifications/initialized"),
+      false,
+    );
     const toolsList = logs.find((message) => message["method"] === "tools/list");
     assert.ok(toolsList);
     assert.equal(metaOf(toolsList)["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
@@ -149,7 +157,11 @@ test("negotiates 2026-07-28 with stateless requests and no initialize", async ()
       "initialize",
       "notifications/initialized",
     ]) {
-      assert.equal(logs.some((message) => message["method"] === removed), false, ` must not be sent`);
+      assert.equal(
+        logs.some((message) => message["method"] === removed),
+        false,
+        ` must not be sent`,
+      );
     }
   } finally {
     await h.cleanup();
@@ -168,7 +180,10 @@ test("falls back to the isolated 2025-11-25 adapter when discovery is missing", 
     const params = initialize["params"] as Record<string, unknown>;
     assert.equal(params["protocolVersion"], "2025-11-25");
     assert.deepEqual(params["capabilities"], { roots: {} });
-    assert.equal(logs.some((message) => message["method"] === "notifications/initialized"), true);
+    assert.equal(
+      logs.some((message) => message["method"] === "notifications/initialized"),
+      true,
+    );
     // The legacy initialize must not carry the 2026 per-request envelope.
     assert.deepEqual(params["_meta"], undefined);
     const toolsList = logs.find((message) => message["method"] === "tools/list");
@@ -177,7 +192,10 @@ test("falls back to the isolated 2025-11-25 adapter when discovery is missing", 
     // Legacy connections still answer ping; 2026 ones never send it.
     assert.equal(await h.connection.healthCheck(), true);
     const after = await h.logs();
-    assert.equal(after.some((message) => message["method"] === "ping"), true);
+    assert.equal(
+      after.some((message) => message["method"] === "ping"),
+      true,
+    );
   } finally {
     await h.cleanup();
   }
@@ -297,15 +315,18 @@ test("lists are paginated, cached by TTL and include MCP Apps by default", async
   try {
     await h.connection.connect();
     const resources = await h.connection.listResources();
-    assert.deepEqual(resources.map((resource) => resource.uri), [
-      "file:///first.txt",
-      "ui://widget/app.html",
-      "file:///second.txt",
-    ]);
+    assert.deepEqual(
+      resources.map((resource) => resource.uri),
+      ["file:///first.txt", "ui://widget/app.html", "file:///second.txt"],
+    );
     const again = await h.connection.listResources();
     assert.equal(again.length, 3);
     const logs = await h.logs();
-    assert.equal(logs.filter((message) => message["method"] === "resources/list").length, 2, "one page per cursor, then cached");
+    assert.equal(
+      logs.filter((message) => message["method"] === "resources/list").length,
+      2,
+      "one page per cursor, then cached",
+    );
     const templates = await h.connection.listResourceTemplates();
     assert.equal(templates[0]?.uriTemplate, "file:///{path}");
     const prompts = await h.connection.listPrompts();
@@ -327,12 +348,11 @@ test("apps mode off filters MCP App resources", async () => {
   try {
     await h.connection.connect();
     const resources = await h.connection.listResources();
-    assert.deepEqual(resources.map((resource) => resource.uri), ["file:///first.txt", "file:///second.txt"]);
-    assert.equal(
-      h.connection.isConnected,
-      true,
-      "filtering apps does not affect the connection",
+    assert.deepEqual(
+      resources.map((resource) => resource.uri),
+      ["file:///first.txt", "file:///second.txt"],
     );
+    assert.equal(h.connection.isConnected, true, "filtering apps does not affect the connection");
   } finally {
     await h.cleanup();
   }
@@ -390,11 +410,15 @@ test("progress tokens reach the server and updates reach the caller", async () =
   try {
     await h.connection.connect();
     const updates: { progress: number; total: number | undefined; message: string | undefined }[] = [];
-    await h.connection.callTool("echo", { text: "p" }, {
-      onProgress: (update) => {
-        updates.push({ progress: update.progress, total: update.total, message: update.message });
+    await h.connection.callTool(
+      "echo",
+      { text: "p" },
+      {
+        onProgress: (update) => {
+          updates.push({ progress: update.progress, total: update.total, message: update.message });
+        },
       },
-    });
+    );
     assert.deepEqual(updates, [{ progress: 1, total: 2, message: "halfway" }]);
     const logs = await h.logs();
     const call = logs.find((message) => message["method"] === "tools/call");
@@ -412,11 +436,15 @@ test("progress is opt-out via settings.progress", async () => {
   try {
     await h.connection.connect();
     let called = false;
-    await h.connection.callTool("echo", { text: "p" }, {
-      onProgress: () => {
-        called = true;
+    await h.connection.callTool(
+      "echo",
+      { text: "p" },
+      {
+        onProgress: () => {
+          called = true;
+        },
       },
-    });
+    );
     assert.equal(called, false);
     const logs = await h.logs();
     const call = logs.find((message) => message["method"] === "tools/call");

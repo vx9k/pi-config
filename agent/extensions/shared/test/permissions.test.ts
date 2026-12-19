@@ -90,7 +90,10 @@ test("protected credential paths can never be granted", () => {
     },
   );
   assert.equal(stale.check("/home/tester/.ssh/id_ed25519", "read"), "protected");
-  assert.match(permissionDeniedMessage("/home/tester/.ssh/id_ed25519", "read", "protected"), /protected credential path/);
+  assert.match(
+    permissionDeniedMessage("/home/tester/.ssh/id_ed25519", "read", "protected"),
+    /protected credential path/,
+  );
 });
 
 test("root and drive roots cannot be granted; home needs an explicit trust decision", () => {
@@ -171,7 +174,9 @@ test("grant count is capped", () => {
 test("parsePermissionStateText tolerates a UTF-8 BOM", () => {
   const json = JSON.stringify({
     version: 1,
-    folders: [{ path: "/home/tester/proj", access: "write", scope: "always", source: "config", trustedAt: "2026-01-01" }],
+    folders: [
+      { path: "/home/tester/proj", access: "write", scope: "always", source: "config", trustedAt: "2026-01-01" },
+    ],
     grants: [],
   });
   const parsed = parsePermissionStateText(`\uFEFF${json}`);

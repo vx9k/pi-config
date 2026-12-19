@@ -1,15 +1,7 @@
 import { resolve } from "node:path";
-import {
-  getAgentDir,
-  withFileMutationQueue,
-  type ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, withFileMutationQueue, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import {
-  setStrictEditHook,
-  type EditHookRequest,
-  type EditHookResult,
-} from "../shared/edit-hooks.ts";
+import { setStrictEditHook, type EditHookRequest, type EditHookResult } from "../shared/edit-hooks.ts";
 import { loadStrictEditConfig, type StrictEditConfig } from "./config.ts";
 import { defaultEditIo } from "./io.ts";
 import { executeStrict, normalizeInput } from "./execute.ts";
@@ -34,8 +26,9 @@ export default function (pi: ExtensionAPI) {
   let activeHook: ((request: EditHookRequest) => Promise<EditHookResult>) | undefined;
 
   const execute = async (request: EditHookRequest): Promise<Awaited<ReturnType<typeof executeStrict>>> =>
-    await withFileMutationQueue(resolve(request.cwd, request.path), async () =>
-      await executeStrict(request, request.io),
+    await withFileMutationQueue(
+      resolve(request.cwd, request.path),
+      async () => await executeStrict(request, request.io),
     );
 
   const installHook = (): void => {

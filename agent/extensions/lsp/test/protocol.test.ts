@@ -17,18 +17,20 @@ test("parser handles partial headers, bodies and multiple messages", () => {
   const b = encodeLspMessage({ jsonrpc: "2.0", id: 2, result: null });
   const combined = Buffer.concat([a, b]);
   assert.deepEqual(parser.push(combined.subarray(0, 5)), []);
-  assert.deepEqual(parser.push(combined.subarray(5, a.length + 3)), [{ jsonrpc: "2.0", method: "a", params: { text: "héllo" } }]);
+  assert.deepEqual(parser.push(combined.subarray(5, a.length + 3)), [
+    { jsonrpc: "2.0", method: "a", params: { text: "héllo" } },
+  ]);
   assert.deepEqual(parser.push(combined.subarray(a.length + 3)), [{ jsonrpc: "2.0", id: 2, result: null }]);
 });
 
 test("parser rejects missing/invalid/oversized headers", () => {
   assert.throws(() => new LspMessageParser(10).push(Buffer.from("X: 1\r\n\r\n{}")), /missing Content-Length/);
-  assert.throws(() => new LspMessageParser(10).push(Buffer.from("Content-Length: abc\r\n\r\n{}")), /invalid Content-Length/);
-  assert.throws(() => new LspMessageParser(10).push(Buffer.from("Content-Length: 100\r\n\r\n{}")), /too large/);
   assert.throws(
-    () => new LspMessageParser().push(Buffer.from("Content-Length: 2\r\n\r\n{x")),
-    /invalid JSON/,
+    () => new LspMessageParser(10).push(Buffer.from("Content-Length: abc\r\n\r\n{}")),
+    /invalid Content-Length/,
   );
+  assert.throws(() => new LspMessageParser(10).push(Buffer.from("Content-Length: 100\r\n\r\n{}")), /too large/);
+  assert.throws(() => new LspMessageParser().push(Buffer.from("Content-Length: 2\r\n\r\n{x")), /invalid JSON/);
 });
 
 test("parser rejects oversized headers without a terminator", () => {

@@ -73,9 +73,10 @@ export async function detectChecks(workspace: string, options: DetectOptions): P
   const packageJsonPath = join(workspace, "package.json");
   if (existsSync(packageJsonPath)) {
     const pkg = await readJson(packageJsonPath);
-    const scripts = pkg && typeof pkg["scripts"] === "object" && pkg["scripts"] !== null
-      ? (pkg["scripts"] as Record<string, unknown>)
-      : {};
+    const scripts =
+      pkg && typeof pkg["scripts"] === "object" && pkg["scripts"] !== null
+        ? (pkg["scripts"] as Record<string, unknown>)
+        : {};
     for (const name of ["typecheck", "type-check", "check", "lint"]) {
       if (typeof scripts[name] !== "string") continue;
       add({
@@ -116,7 +117,11 @@ export async function detectChecks(workspace: string, options: DetectOptions): P
       description: "go vet",
     });
   }
-  if (existsSync(join(workspace, "Makefile")) || existsSync(join(workspace, "makefile")) || existsSync(join(workspace, "GNUmakefile"))) {
+  if (
+    existsSync(join(workspace, "Makefile")) ||
+    existsSync(join(workspace, "makefile")) ||
+    existsSync(join(workspace, "GNUmakefile"))
+  ) {
     try {
       const makefile = await readFile(join(workspace, "Makefile"), "utf8").catch(() => "");
       if (/^check\s*:/m.test(makefile)) {

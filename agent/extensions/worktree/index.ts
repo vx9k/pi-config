@@ -111,8 +111,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("worktree", {
-    description:
-      "Git worktrees: /worktree [create <name> [base]|list|diff <name>|remove <name> [--force]|path <name>]",
+    description: "Git worktrees: /worktree [create <name> [base]|list|diff <name>|remove <name> [--force]|path <name>]",
     handler: async (args, ctx) => {
       const parts = args.trim().split(/\s+/).filter(Boolean);
       const sub = (parts[0] ?? "list").toLowerCase();

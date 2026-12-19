@@ -53,9 +53,7 @@ export interface HttpTransportOptions {
   /** Extra headers per request, e.g. a freshly refreshed bearer token. */
   authHeaders?: (() => Promise<Record<string, string>>) | undefined;
   /** Legacy servers may send JSON-RPC requests; 2026 servers must not. */
-  onServerRequest?:
-    | ((message: JsonRpcRequestMessage) => Promise<Record<string, unknown> | undefined>)
-    | undefined;
+  onServerRequest?: ((message: JsonRpcRequestMessage) => Promise<Record<string, unknown> | undefined>) | undefined;
   allowServerRequests?: boolean | undefined;
   fetchImpl?: typeof fetch | undefined;
   /** Default request timeout; 0 disables. */
@@ -92,7 +90,10 @@ function noopCleanup(): void {
   // No timeout was created, so there is nothing to clear.
 }
 
-function combineSignals(signal: AbortSignal | undefined, timeoutMs: number | undefined): {
+function combineSignals(
+  signal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+): {
   signal: AbortSignal | undefined;
   cleanup: () => void;
   timedOut: () => boolean;
@@ -228,7 +229,9 @@ export class HttpTransport {
       return response;
     } catch (err) {
       if (combined.timedOut()) {
-        throw new Error(`MCP ${method} timed out after ${String(options.timeoutMs ?? this.options.timeoutMs)}ms`, { cause: err });
+        throw new Error(`MCP ${method} timed out after ${String(options.timeoutMs ?? this.options.timeoutMs)}ms`, {
+          cause: err,
+        });
       }
       throw err;
     } finally {
@@ -248,10 +251,7 @@ export class HttpTransport {
   }
 
   /** Send a request and return its final result. */
-  async request(
-    message: JsonRpcRequestMessage,
-    options: HttpRequestOptions = {},
-  ): Promise<Record<string, unknown>> {
+  async request(message: JsonRpcRequestMessage, options: HttpRequestOptions = {}): Promise<Record<string, unknown>> {
     const span = startTelemetrySpan("mcp.request", {
       server: this.options.server,
       method: message.method,
@@ -279,11 +279,16 @@ export class HttpTransport {
     const decoded = decodeJsonRpcMessage(body);
     if (!decoded) throw new Error(`MCP ${message.method}: response body is not a JSON-RPC message`);
     if ("error" in decoded) {
-      throw new JsonRpcError(message.method, parseJsonRpcError(decoded.error) ?? { code: -32603, message: "unknown error" });
+      throw new JsonRpcError(
+        message.method,
+        parseJsonRpcError(decoded.error) ?? { code: -32603, message: "unknown error" },
+      );
     }
     if ("result" in decoded) {
       if (decoded.id !== message.id) {
-        throw new Error(`MCP ${message.method}: response id ${String(decoded.id)} does not match request id ${String(message.id)}`);
+        throw new Error(
+          `MCP ${message.method}: response id ${String(decoded.id)} does not match request id ${String(message.id)}`,
+        );
       }
       return decoded.result;
     }
@@ -320,7 +325,10 @@ export class HttpTransport {
           const decoded = decodeJsonRpcMessage(parsed);
           if (!decoded) continue;
           if ("error" in decoded) {
-            throw new JsonRpcError(message.method, parseJsonRpcError(decoded.error) ?? { code: -32603, message: "unknown error" });
+            throw new JsonRpcError(
+              message.method,
+              parseJsonRpcError(decoded.error) ?? { code: -32603, message: "unknown error" },
+            );
           }
           if ("result" in decoded) {
             if (decoded.id === message.id || !this.serverRequestsAllowed) {
@@ -383,7 +391,10 @@ export class HttpTransport {
       const body: unknown = await response.json().catch(() => undefined);
       const decoded = decodeJsonRpcMessage(body);
       if (decoded && "error" in decoded) {
-        throw new JsonRpcError(message.method, parseJsonRpcError(decoded.error) ?? { code: -32603, message: "unknown error" });
+        throw new JsonRpcError(
+          message.method,
+          parseJsonRpcError(decoded.error) ?? { code: -32603, message: "unknown error" },
+        );
       }
       return;
     }

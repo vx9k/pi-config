@@ -117,7 +117,13 @@ test("ignores missing or non-socket agent paths and resolves symlinked ssh confi
     ),
     "/nix/store/abc/etc/ssh/ssh_config",
   );
-  assert.equal(resolveSystemSshConfigMask(() => false, (p) => p), undefined);
+  assert.equal(
+    resolveSystemSshConfigMask(
+      () => false,
+      (p) => p,
+    ),
+    undefined,
+  );
 });
 
 test("Windows ssh forwarding uses the user config with forward slashes and no /dev/null", () => {

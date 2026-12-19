@@ -20,7 +20,10 @@ test("previewFromArgs extracts write and edit arguments", () => {
 
   const edit = previewFromArgs("id2", "edit", {
     path: "src/b.ts",
-    edits: [{ oldText: "old", newText: "new" }, { oldText: "x", newText: "" }],
+    edits: [
+      { oldText: "old", newText: "new" },
+      { oldText: "x", newText: "" },
+    ],
   });
   assert.ok(edit);
   assert.equal(edit.toolName, "edit");
@@ -55,13 +58,19 @@ test("edit preview renders old/new lines then final diff", () => {
   });
   assert.ok(preview);
   const live = previewDisplayLines(preview, 10);
-  assert.deepEqual(live.lines.map((l) => l.kind), ["del", "del", "add", "add"]);
+  assert.deepEqual(
+    live.lines.map((l) => l.kind),
+    ["del", "del", "add", "add"],
+  );
   assert.equal(live.lines[2]?.text, "a");
   assert.equal(live.lines[3]?.text, "c");
 
   const done = withPreviewPhase(preview, "id", "done", { diff: "@@ -1,2 +1,2 @@\n a\n-b\n+c" });
   const final = previewDisplayLines(done, 10);
-  assert.deepEqual(final.lines.map((l) => l.kind), ["meta", "ctx", "del", "add"]);
+  assert.deepEqual(
+    final.lines.map((l) => l.kind),
+    ["meta", "ctx", "del", "add"],
+  );
   assert.equal(final.lines[3]?.text, "c");
 });
 
@@ -99,7 +108,10 @@ test("previewDisplayLines supports scrolling and edit stats", () => {
   });
   assert.ok(write);
   const scrolled = previewDisplayLines(write, 3, 4);
-  assert.deepEqual(scrolled.lines.map((l) => l.text), ["line 5", "line 6", "line 7"]);
+  assert.deepEqual(
+    scrolled.lines.map((l) => l.text),
+    ["line 5", "line 6", "line 7"],
+  );
   assert.equal(scrolled.start, 4);
   assert.equal(scrolled.total, 10);
   assert.equal(scrolled.maxStart, 7);

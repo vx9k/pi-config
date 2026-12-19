@@ -53,7 +53,10 @@ interface HostRunResult {
   error?: string | undefined;
 }
 
-function runHost(argv: readonly string[], options: { stdin?: string | undefined; timeoutMs: number }): Promise<HostRunResult> {
+function runHost(
+  argv: readonly string[],
+  options: { stdin?: string | undefined; timeoutMs: number },
+): Promise<HostRunResult> {
   return new Promise<HostRunResult>((resolvePromise) => {
     if (argv.length === 0 || argv.some((arg) => arg.includes("\u0000"))) {
       resolvePromise({ code: null, stdout: "", stderr: "", timedOut: false, error: "invalid command" });
@@ -125,10 +128,7 @@ function runHost(argv: readonly string[], options: { stdin?: string | undefined;
   });
 }
 
-function desktopOptions(
-  platform: PlatformInfo,
-  capabilities: PlatformCapabilities,
-): DesktopOptions {
+function desktopOptions(platform: PlatformInfo, capabilities: PlatformCapabilities): DesktopOptions {
   return {
     platform,
     clipboard: capabilities.clipboard,
@@ -278,7 +278,10 @@ export default function (pi: ExtensionAPI) {
         case "wsl": {
           if (!config.wsl) return failure("WSL listing is disabled in agent/platform.json.");
           if (!platform.isWindows) return failure(`WSL is Windows-only; this host is ${platform.os}.`);
-          const plan = planWslList({ ...options, ...(capabilities.wsl !== undefined ? { wsl: capabilities.wsl } : {}) });
+          const plan = planWslList({
+            ...options,
+            ...(capabilities.wsl !== undefined ? { wsl: capabilities.wsl } : {}),
+          });
           if (plan === undefined) return failure("wsl.exe was not found.");
           const run = await executePlan(plan, config.timeoutMs);
           if (run.error !== undefined) return failure(run.error);
@@ -289,7 +292,9 @@ export default function (pi: ExtensionAPI) {
           });
         }
         default:
-          return failure(`Unknown action "${action}". Use info, clipboard-read, clipboard-write, open, reveal, drives, or wsl.`);
+          return failure(
+            `Unknown action "${action}". Use info, clipboard-read, clipboard-write, open, reveal, drives, or wsl.`,
+          );
       }
     },
   });
@@ -310,4 +315,3 @@ export default function (pi: ExtensionAPI) {
     ctx.ui.setStatus("platform", undefined);
   });
 }
-

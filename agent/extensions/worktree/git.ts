@@ -2,13 +2,7 @@
 
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import {
-  branchName,
-  parseWorktreeList,
-  validateWorktreeName,
-  worktreePath,
-  type WorktreeEntry,
-} from "./ops.ts";
+import { branchName, parseWorktreeList, validateWorktreeName, worktreePath, type WorktreeEntry } from "./ops.ts";
 
 export interface CommandResult {
   ok: boolean;
@@ -116,9 +110,7 @@ export async function findWorktree(
   const match = entries.find(
     (entry) =>
       entry.ours &&
-      (entry.name === wanted ||
-        basename(entry.path) === wanted ||
-        resolve(entry.path) === resolve(workspace, wanted)),
+      (entry.name === wanted || basename(entry.path) === wanted || resolve(entry.path) === resolve(workspace, wanted)),
   );
   if (!match) throw new Error(`worktree: no worktree named "${name}".`);
   return match;

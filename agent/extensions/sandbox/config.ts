@@ -2,11 +2,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-  DEFAULT_PROCESS_CONFIG,
-  parseProcessConfig,
-  type ProcessConfig,
-} from "../shared/process.ts";
+import { DEFAULT_PROCESS_CONFIG, parseProcessConfig, type ProcessConfig } from "../shared/process.ts";
 import {
   DEFAULT_ALLOW_DOMAINS,
   DEFAULT_DENY_DOMAINS,
@@ -156,9 +152,7 @@ export function sandboxConfigPath(agentDir: string): string {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -187,11 +181,14 @@ export function parseSandboxConfig(raw: unknown): SandboxConfig {
   const permissions = asRecord(root["permissions"]);
   const windows = asRecord(root["windows"]);
   const d = DEFAULT_SANDBOX_CONFIG;
-  const bwrapPath = typeof root["bwrapPath"] === "string" && root["bwrapPath"].trim() !== "" ? root["bwrapPath"].trim() : undefined;
-  const shellPathRaw = typeof root["shellPath"] === "string" && root["shellPath"].trim() !== "" ? root["shellPath"].trim() : undefined;
+  const bwrapPath =
+    typeof root["bwrapPath"] === "string" && root["bwrapPath"].trim() !== "" ? root["bwrapPath"].trim() : undefined;
+  const shellPathRaw =
+    typeof root["shellPath"] === "string" && root["shellPath"].trim() !== "" ? root["shellPath"].trim() : undefined;
   const shellPath = shellPathRaw !== undefined ? expandConfigPath(shellPathRaw) : undefined;
   const trustPrompt =
-    typeof permissions["trustPrompt"] === "string" && (TRUST_PROMPT_MODES as readonly string[]).includes(permissions["trustPrompt"])
+    typeof permissions["trustPrompt"] === "string" &&
+    (TRUST_PROMPT_MODES as readonly string[]).includes(permissions["trustPrompt"])
       ? (permissions["trustPrompt"] as TrustPromptMode)
       : d.permissions.trustPrompt;
   const promptTimeoutMsRaw = permissions["promptTimeoutMs"];
@@ -205,7 +202,8 @@ export function parseSandboxConfig(raw: unknown): SandboxConfig {
       : d.permissions.maxGrants;
   const windowsBackend =
     windows["backend"] === "policy" || windows["backend"] === "wsl" ? windows["backend"] : d.windows.backend;
-  const windowsDistro = typeof windows["distro"] === "string" && windows["distro"].trim() !== "" ? windows["distro"].trim() : undefined;
+  const windowsDistro =
+    typeof windows["distro"] === "string" && windows["distro"].trim() !== "" ? windows["distro"].trim() : undefined;
   const windowsMountRoot =
     typeof windows["mountRoot"] === "string" && /^\/[A-Za-z0-9_./-]*$/.test(windows["mountRoot"])
       ? windows["mountRoot"].replace(/\/+$/, "")

@@ -63,11 +63,15 @@ function fakeRuntime(workspace: string): SandboxRuntime {
     home: platform.home,
     user: "test",
     platform,
-    capabilities: detectCapabilities(platform, {
-      exists: () => false,
-      isDirectory: () => false,
-      isExecutable: () => false,
-    }, { env: platform.env }),
+    capabilities: detectCapabilities(
+      platform,
+      {
+        exists: () => false,
+        isDirectory: () => false,
+        isExecutable: () => false,
+      },
+      { env: platform.env },
+    ),
   };
 }
 
@@ -168,11 +172,7 @@ test("expanded git command builders validate refs and flags", () => {
     "-m",
     "wip",
   ]);
-  assert.deepEqual(buildStashArgs({ stashAction: "pop", stashRef: "stash@{1}" }), [
-    "stash",
-    "pop",
-    "stash@{1}",
-  ]);
+  assert.deepEqual(buildStashArgs({ stashAction: "pop", stashRef: "stash@{1}" }), ["stash", "pop", "stash@{1}"]);
   assert.throws(() => buildStashArgs({ stashAction: "drop", stashRef: "--help" }), /Invalid stash ref/);
 });
 
@@ -263,7 +263,9 @@ test("detectDefaultBase prefers upstream, origin/HEAD, then candidates", async (
       config: parseDevtoolsConfig(undefined),
     };
     const upstream: typeof import("../git.ts").runGit = (_ctx, args) =>
-      Promise.resolve(runResult(args.includes("@{upstream}") ? "origin/main\n" : "", args.includes("@{upstream}") ? 0 : 1));
+      Promise.resolve(
+        runResult(args.includes("@{upstream}") ? "origin/main\n" : "", args.includes("@{upstream}") ? 0 : 1),
+      );
     assert.equal(await detectDefaultBase(ctx, upstream), "origin/main");
 
     const originHead: typeof import("../git.ts").runGit = (_ctx, args) => {

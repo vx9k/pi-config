@@ -114,11 +114,7 @@ export async function resolveInputRequired(
         signal: options.signal,
       });
       if (!response) {
-        throw new InputRequiredError(
-          options.method,
-          input.inputRequests,
-          `${request.method} was declined`,
-        );
+        throw new InputRequiredError(options.method, input.inputRequests, `${request.method} was declined`);
       }
       responses[key] = response;
     }

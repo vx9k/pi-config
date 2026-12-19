@@ -70,10 +70,7 @@ function outcomeOf(partial: Partial<McpToolCallOutcome> = {}): McpToolCallOutcom
 
 test("tool descriptions carry the server, hints and a stable snippet", () => {
   assert.equal(toolDescription("srv", definition), "[mcp:srv] Echo text (read-only, idempotent)");
-  assert.equal(
-    toolDescription("srv", { name: "plain", inputSchema: { type: "object" } }),
-    "[mcp:srv] plain",
-  );
+  assert.equal(toolDescription("srv", { name: "plain", inputSchema: { type: "object" } }), "[mcp:srv] plain");
   assert.equal(promptSnippet(definition), "MCP: Echo text");
   assert.equal(piToolName("my-server", "get.weather/v2"), "mcp__my_server__get_weather_v2");
   const long = { ...definition, description: "x".repeat(200) };
@@ -115,7 +112,10 @@ test("content conversion keeps text/images and summarizes binary/audio/link bloc
     assert.ok(path);
     assert.equal(await readFile(path, "utf8"), "BIN");
     assert.deepEqual(await readdir(join(dir, "blobs")), [path.split("/").at(-1) ?? ""]);
-    assert.equal(blocks.some((block) => block.type === "image"), true);
+    assert.equal(
+      blocks.some((block) => block.type === "image"),
+      true,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

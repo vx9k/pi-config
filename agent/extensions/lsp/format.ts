@@ -43,10 +43,7 @@ export function formatDiagnostic(d: DiagnosticLike): string {
   return `${file}${pos}${sev}${code}${source}: ${d.message.replace(/\s+/g, " ").trim()}`;
 }
 
-export function formatDiagnostics(
-  diagnostics: readonly (DiagnosticLike & { uri?: string })[],
-  maxItems = 200,
-): string {
+export function formatDiagnostics(diagnostics: readonly (DiagnosticLike & { uri?: string })[], maxItems = 200): string {
   if (diagnostics.length === 0) return "No diagnostics.";
   const sorted = [...diagnostics].sort((a, b) => {
     const au = a.uri ?? "";
@@ -161,11 +158,12 @@ function symbolLine(sym: SymbolLike, depth: number): string {
   const kind = SYMBOL_KINDS[sym.kind ?? 0] ?? "Symbol";
   const detail = sym.detail ? ` — ${sym.detail}` : "";
   const container = sym.containerName ? ` (${sym.containerName})` : "";
-  const loc = sym.location && "uri" in sym.location && sym.location.uri
-    ? ` ${formatUriPath(sym.location.uri)}:${sym.location.range.start.line + 1}:${sym.location.range.start.character + 1}`
-    : sym.selectionRange
-      ? ` :${sym.selectionRange.start.line + 1}:${sym.selectionRange.start.character + 1}`
-      : "";
+  const loc =
+    sym.location && "uri" in sym.location && sym.location.uri
+      ? ` ${formatUriPath(sym.location.uri)}:${sym.location.range.start.line + 1}:${sym.location.range.start.character + 1}`
+      : sym.selectionRange
+        ? ` :${sym.selectionRange.start.line + 1}:${sym.selectionRange.start.character + 1}`
+        : "";
   return `${"  ".repeat(depth)}${sym.name} [${kind}]${detail}${container}${loc}`;
 }
 
@@ -276,7 +274,12 @@ export function formatSignatureHelp(help: unknown): string {
   for (const [index, rawParam] of parameters.entries()) {
     if (!rawParam || typeof rawParam !== "object") continue;
     const param = rawParam as Record<string, unknown>;
-    const paramLabel = typeof param["label"] === "string" ? param["label"] : Array.isArray(param["label"]) ? param["label"].join("-") : `#${index + 1}`;
+    const paramLabel =
+      typeof param["label"] === "string"
+        ? param["label"]
+        : Array.isArray(param["label"])
+          ? param["label"].join("-")
+          : `#${index + 1}`;
     const marker = index === activeParameter ? "→ " : "  ";
     const paramDoc = documentationText(param["documentation"]);
     lines.push(`${marker}${paramLabel}${paramDoc.trim() ? ` — ${paramDoc.trim()}` : ""}`);

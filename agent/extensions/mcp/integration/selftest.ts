@@ -241,7 +241,9 @@ export function formatReport(report: SelftestReport, json = false): string {
     lines.push(`  server: ${report.serverName} ${report.serverVersion ?? ""}`.trimEnd());
   }
   lines.push(`  capabilities: ${report.capabilities}`);
-  lines.push(`  tools: ${String(report.tools.length)}${report.tools.length > 0 ? ` (${report.tools.slice(0, 8).join(", ")}${report.tools.length > 8 ? ", …" : ""})` : ""}`);
+  lines.push(
+    `  tools: ${String(report.tools.length)}${report.tools.length > 0 ? ` (${report.tools.slice(0, 8).join(", ")}${report.tools.length > 8 ? ", …" : ""})` : ""}`,
+  );
   lines.push(
     `  resources: ${String(report.resources)} · templates: ${String(report.resourceTemplates)} · prompts: ${String(report.prompts)}`,
   );
@@ -249,11 +251,7 @@ export function formatReport(report: SelftestReport, json = false): string {
   return lines.join("\n");
 }
 
-async function runOne(
-  server: McpServerConfig,
-  settings: McpClientSettings,
-  options: Options,
-): Promise<SelftestReport> {
+async function runOne(server: McpServerConfig, settings: McpClientSettings, options: Options): Promise<SelftestReport> {
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => {

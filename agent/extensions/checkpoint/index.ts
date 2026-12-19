@@ -100,7 +100,8 @@ export default function (pi: ExtensionAPI) {
     const ensured = await ensure();
     if (!ensured) throw new Error("checkpoint: not a git workspace.");
     const entries = await listCheckpoints(ensured.runner, ensured.identity.worktreeId, config.maxList);
-    const match = entries.find((entry) => entry.id === idPrefix) ?? entries.find((entry) => entry.id.startsWith(idPrefix));
+    const match =
+      entries.find((entry) => entry.id === idPrefix) ?? entries.find((entry) => entry.id.startsWith(idPrefix));
     if (!match) throw new Error(`checkpoint: no checkpoint matches "${idPrefix}".`);
     return match;
   };
@@ -119,7 +120,9 @@ export default function (pi: ExtensionAPI) {
     if (!config.enabled || !config.auto) return;
     if (event.toolName !== "write" && event.toolName !== "edit") return;
     const branch = ctx.sessionManager.getBranch();
-    const turn = branch.filter((entry) => entry.type === "message" && (entry as { message?: { role?: string } }).message?.role === "assistant").length;
+    const turn = branch.filter(
+      (entry) => entry.type === "message" && (entry as { message?: { role?: string } }).message?.role === "assistant",
+    ).length;
     if (turn === lastAutoTurn) return;
     lastAutoTurn = turn;
     try {

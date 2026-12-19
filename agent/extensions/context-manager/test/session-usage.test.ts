@@ -15,7 +15,14 @@ import {
   type UsageEntryLike,
 } from "../session-usage.ts";
 
-function assistant(input: number, output: number, cacheRead: number, cacheWrite: number, provider = "openrouter", model = "deepseek/deepseek-flash-latest"): UsageEntryLike {
+function assistant(
+  input: number,
+  output: number,
+  cacheRead: number,
+  cacheWrite: number,
+  provider = "openrouter",
+  model = "deepseek/deepseek-flash-latest",
+): UsageEntryLike {
   return {
     type: "message",
     message: {
@@ -47,7 +54,19 @@ test("collectUsage sums assistant usage and per-model buckets", () => {
     // Non-assistant messages (tool results) carry no usage.
     { type: "message", message: { role: "toolResult" } },
     // Usage entries (cache warming) count toward tokens/cost, not requests.
-    { type: "usage", provider: "openrouter", model: "deepseek/deepseek-flash-latest", usage: { input: 0, output: 0, cacheRead: 50000, cacheWrite: 0, totalTokens: 50000, cost: { cacheRead: 0.005, total: 0.005 } } },
+    {
+      type: "usage",
+      provider: "openrouter",
+      model: "deepseek/deepseek-flash-latest",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 50000,
+        cacheWrite: 0,
+        totalTokens: 50000,
+        cost: { cacheRead: 0.005, total: 0.005 },
+      },
+    },
   ]);
   assert.equal(report.totals.requests, 2);
   assert.equal(report.totals.input, 1500);
@@ -65,10 +84,10 @@ test("collectUsage keeps models apart and ignores empty usage", () => {
     assistant(200, 20, 0, 0, "openrouter", "b/two"),
     { type: "message", message: { role: "assistant", usage: undefined } },
   ]);
-  assert.deepEqual(
-    report.byModel.map((bucket) => `${bucket.provider}/${bucket.model}`).sort(),
-    ["openrouter/a/one", "openrouter/b/two"],
-  );
+  assert.deepEqual(report.byModel.map((bucket) => `${bucket.provider}/${bucket.model}`).sort(), [
+    "openrouter/a/one",
+    "openrouter/b/two",
+  ]);
   assert.equal(report.totals.requests, 2);
   assert.equal(collectUsage([]).totals.requests, 0);
   assert.deepEqual(collectUsage([]).totals, emptyTotals());
@@ -128,7 +147,13 @@ test("token and USD formatting", () => {
 
 test("formatCacheLine reports share, traffic and savings", () => {
   assert.equal(
-    formatCacheLine({ readShare: 0.68, cacheRead: 1_200_000, cacheWrite: 340_000, promptTokens: 2_200_000, savedUsd: 0.42 }),
+    formatCacheLine({
+      readShare: 0.68,
+      cacheRead: 1_200_000,
+      cacheWrite: 340_000,
+      promptTokens: 2_200_000,
+      savedUsd: 0.42,
+    }),
     "Cache: 68% of prompt tokens from cache · 1.2M read / 340k written · saved ~$0.420",
   );
   // Unpriced models: share only, savings omitted.

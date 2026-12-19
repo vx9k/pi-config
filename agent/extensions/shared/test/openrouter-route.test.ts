@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  clearRoute,
-  emptyRoute,
-  getRoute,
-  onRouteChange,
-  publishRoute,
-} from "../openrouter-route.ts";
+import { clearRoute, emptyRoute, getRoute, onRouteChange, publishRoute } from "../openrouter-route.ts";
 
 test("publishRoute merges patches and keeps one snapshot", () => {
   clearRoute();

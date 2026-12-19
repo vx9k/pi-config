@@ -9,12 +9,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { basename } from "node:path";
-import {
-  createSandboxRuntime,
-  findExecutable,
-  killProcessTree,
-  spawnSandboxedProcess,
-} from "../shared/sandbox.ts";
+import { createSandboxRuntime, findExecutable, killProcessTree, spawnSandboxedProcess } from "../shared/sandbox.ts";
 import { hostPlatform, planHostLaunch } from "../shared/runtime.ts";
 import { emitTelemetry } from "../shared/telemetry.ts";
 import { CachedLoader, TtlCache, type CacheStats } from "./cache.ts";
@@ -114,7 +109,9 @@ export interface McpConnectionOptions {
   fetchImpl?: typeof fetch | undefined;
   oauth?: McpOAuthHooks | undefined;
   /** Answers `elicitation/create` MRTR requests. */
-  elicit?: ((message: string, requestedSchema: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>) | undefined;
+  elicit?:
+    | ((message: string, requestedSchema: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>)
+    | undefined;
 }
 
 export interface McpToolCallOutcome {
@@ -392,11 +389,7 @@ export class McpConnection {
   }
 
   private async discover2026(signal?: AbortSignal): Promise<void> {
-    const result = await this.request2026(
-      "server/discover",
-      {},
-      { signal, timeoutMs: this.server.timeoutSec * 1000 },
-    );
+    const result = await this.request2026("server/discover", {}, { signal, timeoutMs: this.server.timeoutSec * 1000 });
     const versions = result["supportedVersions"];
     if (Array.isArray(versions) && versions.every((entry) => typeof entry === "string")) {
       const supported = versions.filter((entry): entry is string => typeof entry === "string");
@@ -576,10 +569,7 @@ export class McpConnection {
         const transportRetry = this.transport;
         if (!transportRetry) throw err;
         if (transportRetry.kind === "stdio") throw err;
-        return await transportRetry.request(
-          { jsonrpc: "2.0", id: this.nextRequestId(), method, params },
-          options,
-        );
+        return await transportRetry.request({ jsonrpc: "2.0", id: this.nextRequestId(), method, params }, options);
       }
       throw err;
     }
@@ -591,11 +581,7 @@ export class McpConnection {
     return this.legacyId;
   }
 
-  private async listen2026(
-    method: string,
-    params: Record<string, unknown>,
-    signal: AbortSignal,
-  ): Promise<void> {
+  private async listen2026(method: string, params: Record<string, unknown>, signal: AbortSignal): Promise<void> {
     const transport = this.transport;
     if (!transport) return;
     const meta = this.requestMeta(undefined);
@@ -629,19 +615,21 @@ export class McpConnection {
   ): Promise<Record<string, unknown>> {
     if (this.mode !== PROTOCOL_2026) {
       const legacyParams =
-        options.progressToken === undefined
-          ? params
-          : { ...params, _meta: { progressToken: options.progressToken } };
+        options.progressToken === undefined ? params : { ...params, _meta: { progressToken: options.progressToken } };
       return await this.requestLegacy(method, legacyParams, options);
     }
     const handlers = this.inputHandlers();
     return await resolveInputRequired(
       async (extra: InputResponseParams | undefined) =>
-        await this.request2026(method, { ...params, ...(extra ?? {}) }, {
-          ...options,
-          timeoutMs: options.timeoutMs,
-          progressToken: options.progressToken,
-        }),
+        await this.request2026(
+          method,
+          { ...params, ...(extra ?? {}) },
+          {
+            ...options,
+            timeoutMs: options.timeoutMs,
+            progressToken: options.progressToken,
+          },
+        ),
       {
         server: this.server.name,
         method,
@@ -778,11 +766,7 @@ export class McpConnection {
   ): Promise<CollectedPages<T>> {
     return await collectPages<T>(
       async (cursor) =>
-        pageItems(
-          await this.request2026OrLegacy(method, cursor === undefined ? {} : { cursor }, signal),
-          key,
-          parse,
-        ),
+        pageItems(await this.request2026OrLegacy(method, cursor === undefined ? {} : { cursor }, signal), key, parse),
       { maxPages: this.settings.maxPages },
     );
   }
@@ -892,11 +876,15 @@ export class McpConnection {
       const cached = this.readCache.get(key);
       if (cached) return cached;
     }
-    const result = await this.requestWithInput("resources/read", { uri }, {
-      ...(signal ? { signal } : {}),
-      name: uri,
-      timeoutMs: this.server.timeoutSec * 1000,
-    });
+    const result = await this.requestWithInput(
+      "resources/read",
+      { uri },
+      {
+        ...(signal ? { signal } : {}),
+        name: uri,
+        timeoutMs: this.server.timeoutSec * 1000,
+      },
+    );
     const contents: McpResourceContents[] = [];
     if (Array.isArray(result["contents"])) {
       for (const raw of result["contents"]) {
@@ -973,7 +961,7 @@ export class McpConnection {
     const definition = this.toolDefinitions.get(name);
     const timeoutMs = options.timeoutMs ?? this.settings.toolTimeoutSec * 1000;
     const token = this.settings.progress
-      ? options.progressToken ?? progressTokenString(this.nextProgressToken++)
+      ? (options.progressToken ?? progressTokenString(this.nextProgressToken++))
       : undefined;
     if (token !== undefined && options.onProgress) this.progressHandlers.set(token, options.onProgress);
     try {
@@ -1151,9 +1139,12 @@ function spawnUnsandboxed(
     }
     const pid = child.pid;
     killProcessTree(pid, platform, "SIGTERM");
-    const timer = setTimeout(() => {
-      killProcessTree(pid, platform, "SIGKILL");
-    }, Math.max(0, graceMs));
+    const timer = setTimeout(
+      () => {
+        killProcessTree(pid, platform, "SIGKILL");
+      },
+      Math.max(0, graceMs),
+    );
     timer.unref();
   };
   return { child, kill };

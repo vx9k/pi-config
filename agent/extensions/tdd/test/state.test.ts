@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TDD_DIMENSIONS, abort, beginGreen, createTddState, formatTddStatus, recordAttempt, setRedFile, slugifySpec, startRed } from "../state.ts";
+import {
+  TDD_DIMENSIONS,
+  abort,
+  beginGreen,
+  createTddState,
+  formatTddStatus,
+  recordAttempt,
+  setRedFile,
+  slugifySpec,
+  startRed,
+} from "../state.ts";
 import { lockTests } from "../lock.ts";
 
 test("4:1 state requires all four dimensions before green", () => {
@@ -12,7 +22,12 @@ test("4:1 state requires all four dimensions before green", () => {
   state = setRedFile(state, "failure", "test/tdd/x-failure.test.ts");
   assert.throws(() => beginGreen(state, lockTests(new Map())));
   state = setRedFile(state, "property", "test/tdd/x-property.test.ts");
-  const paths = ["test/tdd/x-contract.test.ts", "test/tdd/x-edge.test.ts", "test/tdd/x-failure.test.ts", "test/tdd/x-property.test.ts"];
+  const paths = [
+    "test/tdd/x-contract.test.ts",
+    "test/tdd/x-edge.test.ts",
+    "test/tdd/x-failure.test.ts",
+    "test/tdd/x-property.test.ts",
+  ];
   const lock = lockTests(new Map(paths.map((path) => [path, "test content"])));
   state = beginGreen(state, lock);
   assert.equal(state.phase, "green");

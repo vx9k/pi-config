@@ -34,8 +34,14 @@ test("TypeScript adapter extracts top-level symbols, methods and imports", () =>
   ]);
   assert.equal(parsed.symbols.find((symbol) => symbol.name === "run")?.container, "Runner");
   assert.deepEqual(parsed.imports, ["node:fs", "./foo"]);
-  assert.equal(parsed.symbols.every((symbol) => !symbol.signature.includes("return")), true);
-  assert.equal(parsed.symbols.some((symbol) => symbol.name === "local"), false);
+  assert.equal(
+    parsed.symbols.every((symbol) => !symbol.signature.includes("return")),
+    true,
+  );
+  assert.equal(
+    parsed.symbols.some((symbol) => symbol.name === "local"),
+    false,
+  );
 });
 
 test("Rust, Python and Go adapters handle their declarations", () => {
@@ -94,13 +100,7 @@ test("Rust, Python and Go adapters handle their declarations", () => {
 });
 
 test("noise masking hides comments and strings without shifting lines", () => {
-  const source = [
-    'const a = "class Fake {";',
-    "// function nope()",
-    "/* struct Nope {} */",
-    "real();",
-    "",
-  ].join("\n");
+  const source = ['const a = "class Fake {";', "// function nope()", "/* struct Nope {} */", "real();", ""].join("\n");
   const masked = maskNoise(source, "c");
   assert.equal(masked.split("\n").length, source.split("\n").length);
   assert.equal(masked.includes("class Fake"), false);

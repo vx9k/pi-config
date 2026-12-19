@@ -92,8 +92,6 @@ export function clearRoute(): void {
 }
 
 /** Subscribe to route changes; returns the unsubscribe function. */
-export function onRouteChange(
-  listener: (route: RouteSnapshot | undefined) => void,
-): () => void {
+export function onRouteChange(listener: (route: RouteSnapshot | undefined) => void): () => void {
   return routeBridge.subscribe(listener);
 }

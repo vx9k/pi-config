@@ -5,7 +5,10 @@ import { canonicalJson, canonicalKey, repoIdentity } from "../keys.ts";
 test("canonicalJson always returns a string for JSON-undefined values", () => {
   assert.equal(typeof canonicalJson(undefined), "string");
   assert.equal(canonicalJson(undefined), "null");
-  assert.equal(canonicalJson(() => 1), "null");
+  assert.equal(
+    canonicalJson(() => 1),
+    "null",
+  );
   assert.equal(canonicalJson(Symbol("x")), "null");
 });
 

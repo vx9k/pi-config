@@ -55,11 +55,7 @@ const FAIL_MARKER_RE = /(?:^|\n)\s*(?:not ok|✖|FAIL|failing|AssertionError|Err
 const PASS_MARKER_RE = /(?:^|\n)\s*(?:ok|✔|pass)\s+\d+/m;
 
 /** Classify a test run for the red phase: must fail by assertion, not by syntax. */
-export function classifyTestOutcome(input: {
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-}): TestOutcome {
+export function classifyTestOutcome(input: { exitCode: number | null; stdout: string; stderr: string }): TestOutcome {
   const output = `${input.stdout}\n${input.stderr}`;
   const clean = stripAnsi(output);
   const uncompilable = BROKEN_RE.test(clean);
@@ -67,7 +63,8 @@ export function classifyTestOutcome(input: {
   const passMarker = PASS_MARKER_RE.test(clean);
   const skipped = /#\s*skipped\s+[1-9]/i.test(clean) || /\bskipped\s+[1-9]/i.test(clean);
   const failed = (input.exitCode ?? 1) !== 0 && failedMarker && !uncompilable;
-  const vacuous = !failed && (uncompilable ? false : (input.exitCode ?? 0) === 0 || (!failedMarker && !passMarker) || skipped);
+  const vacuous =
+    !failed && (uncompilable ? false : (input.exitCode ?? 0) === 0 || (!failedMarker && !passMarker) || skipped);
   const reason = uncompilable
     ? "test suite failed to compile/import (red must fail on assertions)"
     : failed
@@ -105,10 +102,7 @@ function bin(workspace: string, name: string): string | undefined {
 }
 
 /** Detect the repository's existing commands; explicit config always wins. */
-export async function detectCommands(
-  workspace: string,
-  overrides: Partial<CommandSet>,
-): Promise<CommandSet> {
+export async function detectCommands(workspace: string, overrides: Partial<CommandSet>): Promise<CommandSet> {
   const pkg = await readJson(join(workspace, "package.json"));
   const scripts =
     pkg !== undefined && typeof pkg["scripts"] === "object" && pkg["scripts"] !== null
@@ -123,8 +117,8 @@ export async function detectCommands(
     ".eslintrc",
     ".eslintrc.json",
   ].find((name) => existsSync(join(workspace, name)));
-  const prettierConfig = [".prettierrc", ".prettierrc.json", "prettier.config.js", "prettier.config.mjs"].find(
-    (name) => existsSync(join(workspace, name)),
+  const prettierConfig = [".prettierrc", ".prettierrc.json", "prettier.config.js", "prettier.config.mjs"].find((name) =>
+    existsSync(join(workspace, name)),
   );
 
   const hasTests =
@@ -132,8 +126,7 @@ export async function detectCommands(
     existsSync(join(workspace, "tests")) ||
     existsSync(join(workspace, "agent", "extensions"));
   const test =
-    overrides.test ??
-    (typeof scripts["test"] === "string" ? "npm test" : hasTests ? "node --test" : undefined);
+    overrides.test ?? (typeof scripts["test"] === "string" ? "npm test" : hasTests ? "node --test" : undefined);
   const typecheck =
     overrides.typecheck ??
     (typeof scripts["typecheck"] === "string"

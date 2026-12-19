@@ -288,11 +288,7 @@ function baseCommon(name: string, raw: Record<string, unknown>, context: ParseSe
 }
 
 /** Parse one `mcpServers` entry; returns an error string when it is invalid. */
-export function parseServerConfig(
-  name: string,
-  raw: unknown,
-  context: ParseServerContext,
-): McpServerConfig | string {
+export function parseServerConfig(name: string, raw: unknown, context: ParseServerContext): McpServerConfig | string {
   return parseServerEntry(name, raw, context);
 }
 
@@ -537,7 +533,13 @@ export function effectiveExposure(server: McpServerConfig, tool: string): McpExp
 }
 
 function matchPattern(pattern: string, value: string): boolean {
-  const regex = new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "s");
+  const regex = new RegExp(
+    `^${pattern
+      .split("*")
+      .map((part) => part.replace(/[.+^${}()|[\]\\]/g, "\\$&"))
+      .join(".*")}$`,
+    "s",
+  );
   return regex.test(value);
 }
 

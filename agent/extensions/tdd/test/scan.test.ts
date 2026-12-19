@@ -3,10 +3,7 @@ import { test } from "node:test";
 import { addedLines, isConfigPath, isTestPath, scanCommand, scanDiff } from "../scan.ts";
 
 test("added-line scanner catches suppressions, any, double casts and non-null assertions", () => {
-  const before = [
-    "// legacy @ts-ignore is allowed because it is unchanged",
-    "const legacy = 1;",
-  ].join("\n");
+  const before = ["// legacy @ts-ignore is allowed because it is unchanged", "const legacy = 1;"].join("\n");
   const after = [
     before,
     "// @ts-ignore",

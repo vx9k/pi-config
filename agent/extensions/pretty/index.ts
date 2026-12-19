@@ -40,13 +40,7 @@ import {
   type ViewportTUI,
 } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import {
-  animationDelayMs,
-  lockedInIcon,
-  spinnerFrame,
-  turboWaveIntensity,
-  waveIntensity,
-} from "./animation.ts";
+import { animationDelayMs, lockedInIcon, spinnerFrame, turboWaveIntensity, waveIntensity } from "./animation.ts";
 import {
   addDeltaSample,
   createRateWindow,
@@ -167,7 +161,8 @@ function renderSpinner(theme: Theme, frame: number): string {
 
 function renderLockedInGlyph(theme: Theme, frame: number): string {
   const palette = [theme.colors.accent, theme.colors.warning, theme.colors.success];
-  const color = palette[((Math.trunc(frame) % palette.length) + palette.length) % palette.length] ?? theme.colors.accent;
+  const color =
+    palette[((Math.trunc(frame) % palette.length) + palette.length) % palette.length] ?? theme.colors.accent;
   return foregroundAnsi(color, theme.getColorMode()) + lockedInIcon(frame) + RESET_FG;
 }
 
@@ -325,8 +320,7 @@ export default function (pi: ExtensionAPI) {
     return session ? `π - ${session} - ${dir}` : `π - ${dir}`;
   };
 
-  const currentTps = (): number =>
-    config.lockedIn ? estimateTokensPerSecond(rateWindow, Date.now()) : 0;
+  const currentTps = (): number => (config.lockedIn ? estimateTokensPerSecond(rateWindow, Date.now()) : 0);
 
   const currentDegree = (): LockInDegree => lockInDegree(currentTps(), workingPhase);
 
@@ -339,8 +333,7 @@ export default function (pi: ExtensionAPI) {
   const currentPhase = (): DisplayPhase =>
     displayPhase({ working: isWorking, phase: workingPhase, toolName: currentToolName() });
 
-  const phaseStatus = (elapsed: string): string =>
-    `${phaseLabel(currentPhase()) || "idle"} ${elapsed}`;
+  const phaseStatus = (elapsed: string): string => `${phaseLabel(currentPhase()) || "idle"} ${elapsed}`;
 
   const lockedInActivityText = (): string => {
     let toolName: string | undefined;
@@ -412,7 +405,7 @@ export default function (pi: ExtensionAPI) {
         addDeltaSample(rateWindow, { at: now, chars: ev.delta.length });
       }
       const partialOut = ev.partial?.usage?.output;
-      const messageOut = ((message as { usage?: { output?: unknown } } | undefined)?.usage)?.output;
+      const messageOut = (message as { usage?: { output?: unknown } } | undefined)?.usage?.output;
       const outTokens =
         typeof partialOut === "number" ? partialOut : typeof messageOut === "number" ? messageOut : undefined;
       if (outTokens !== undefined && outTokens > observedOutputTokens) {
@@ -527,10 +520,7 @@ export default function (pi: ExtensionAPI) {
 
   // --- Activity + live code tracking ------------------------------------
 
-  const upsertActivity = (
-    id: string,
-    patch: Partial<Omit<ToolActivity, "id">> & { name: string },
-  ) => {
+  const upsertActivity = (id: string, patch: Partial<Omit<ToolActivity, "id">> & { name: string }) => {
     let item = activities.find((a) => a.id === id);
     if (!item) {
       item = {
@@ -599,11 +589,17 @@ export default function (pi: ExtensionAPI) {
         const label = summarizeToolCall(name, args, ctx.cwd);
         const status: ToolActivity["status"] = msg.isError ? "error" : "done";
         const durationMs = typeof msg.durationMs === "number" ? msg.durationMs : undefined;
-        const endedAt =
-          typeof msg.timestamp === "number" ? msg.timestamp : Date.parse(entry.timestamp) || Date.now();
+        const endedAt = typeof msg.timestamp === "number" ? msg.timestamp : Date.parse(entry.timestamp) || Date.now();
         const startedAt = durationMs !== undefined ? endedAt - durationMs : endedAt;
         const id = msg.toolCallId ?? entry.id;
-        upsertActivity(id, { name, label, status, startedAt, endedAt, ...(durationMs !== undefined ? { durationMs } : {}) });
+        upsertActivity(id, {
+          name,
+          label,
+          status,
+          startedAt,
+          endedAt,
+          ...(durationMs !== undefined ? { durationMs } : {}),
+        });
         if ((name === "write" || name === "edit") && args !== undefined) {
           const p = updatePreview(undefined, id, name, args, status === "error" ? "error" : "done");
           if (p) {
@@ -666,12 +662,7 @@ export default function (pi: ExtensionAPI) {
       const timing = typeof elapsed === "number" ? theme.fg("dim", ` · ${formatElapsed(elapsed)}`) : "";
       const label = activity.label ? ` ${theme.fg("muted", activity.label)}` : "";
       lines.push(
-        truncateToWidth(
-          `${icon} ${theme.fg("toolTitle", activity.name)}${label}${timing}`,
-          width,
-          "…",
-          false,
-        ),
+        truncateToWidth(`${icon} ${theme.fg("toolTitle", activity.name)}${label}${timing}`, width, "…", false),
       );
     }
     return lines;
@@ -795,7 +786,7 @@ export default function (pi: ExtensionAPI) {
         const theme = activeCtx?.ui.theme ?? ctx.ui.theme;
         const left = Math.max(0, Math.floor((width - 1) / 2));
         const right = Math.max(0, width - 1 - left);
-        const cell = `${' '.repeat(left)}│${' '.repeat(right)}`;
+        const cell = `${" ".repeat(left)}│${" ".repeat(right)}`;
         const color = dragging || hovered ? "accent" : "borderMuted";
         return Array.from({ length: Math.max(1, tui.terminal.rows) }, () => theme.fg(color, cell));
       },
@@ -860,7 +851,10 @@ export default function (pi: ExtensionAPI) {
         const next = Math.max(0, Math.min(sidebarScrollMax, sidebarScrollCurrent + delta));
         const following = codePreview.phase === "streaming" || codePreview.phase === "running";
         const autoStart = following ? sidebarScrollMax : 0;
-        if (next !== sidebarScrollCurrent || (following && next === sidebarScrollMax && sidebarScrollStart !== undefined)) {
+        if (
+          next !== sidebarScrollCurrent ||
+          (following && next === sidebarScrollMax && sidebarScrollStart !== undefined)
+        ) {
           sidebarScrollStart = next === autoStart ? undefined : next;
           tui.requestRender();
           return { handled: true, render: true };
@@ -921,8 +915,7 @@ export default function (pi: ExtensionAPI) {
         const thm = activeCtx?.ui.theme ?? ctx.ui.theme;
         const edge = (text: string) => this.borderColor(text);
         const degree = config.lockedIn && isWorking ? currentDegree() : 0;
-        const phraseColor =
-          degree >= 3 ? (frame % 2 === 0 ? "error" : "warning") : degree === 2 ? "warning" : "accent";
+        const phraseColor = degree >= 3 ? (frame % 2 === 0 ? "error" : "warning") : degree === 2 ? "warning" : "accent";
         const left = isWorking
           ? config.lockedIn
             ? ` ${renderLockedInGlyph(thm, frame)} ${thm.fg(phraseColor, `${lockedInPhrase(degree)} · ${lockedInActivityText()}`)} `
@@ -969,9 +962,7 @@ export default function (pi: ExtensionAPI) {
         const where = `${formatCwd(ctx.cwd)}${branch ? ` (${branch})` : ""}`;
         const cost = formatCost(getSessionCost(ctx));
         const compaction = formatCompactionLabel(getCompactionStatus());
-        const compactionSuffix = compaction
-          ? `${thm.fg("dim", " · ")}${thm.fg("muted", compaction)}`
-          : "";
+        const compactionSuffix = compaction ? `${thm.fg("dim", " · ")}${thm.fg("muted", compaction)}` : "";
         const tdd = formatTddLabel(getTddStatus());
         const tddSuffix = tdd ? `${thm.fg("dim", " · ")}${thm.fg("accent", tdd)}` : "";
         const right = ` ${thm.fg("muted", cost)}${thm.fg("dim", " · ")}${thm.fg(ctxColor, formatContextLabel(usage))}${compactionSuffix}${tddSuffix}${thm.fg("dim", " · ")}${thm.fg("muted", where)} `;
@@ -1034,17 +1025,14 @@ export default function (pi: ExtensionAPI) {
     return {
       ...base,
       renderCall(args, theme, context) {
-        if (
-          !config.sidePanel.enabled ||
-          !config.sidePanel.compactWriteEdit ||
-          context.expanded
-        ) {
+        if (!config.sidePanel.enabled || !config.sidePanel.compactWriteEdit || context.expanded) {
           return base?.renderCall
             ? base.renderCall(args, theme, context)
             : new Text(theme.fg("toolTitle", toolName), 0, 0);
         }
         const a = (args ?? {}) as Record<string, unknown>;
-        const rawPath = typeof a["file_path"] === "string" ? a["file_path"] : typeof a["path"] === "string" ? a["path"] : "";
+        const rawPath =
+          typeof a["file_path"] === "string" ? a["file_path"] : typeof a["path"] === "string" ? a["path"] : "";
         const shownPath = displayPath(rawPath, context.cwd) || "…";
         const streaming = !context.argsComplete;
         const title = `${theme.fg("accent", "✎ ")}${theme.fg("toolTitle", theme.bold(`${toolName} `))}${theme.fg("accent", shownPath)}`;
@@ -1065,14 +1053,8 @@ export default function (pi: ExtensionAPI) {
         );
       },
       renderResult(result, options, theme, context) {
-        if (
-          !config.sidePanel.enabled ||
-          !config.sidePanel.compactWriteEdit ||
-          options.expanded
-        ) {
-          return base?.renderResult
-            ? base.renderResult(result, options, theme, context)
-            : new Text("", 0, 0);
+        if (!config.sidePanel.enabled || !config.sidePanel.compactWriteEdit || options.expanded) {
+          return base?.renderResult ? base.renderResult(result, options, theme, context) : new Text("", 0, 0);
         }
         if (context.isError) {
           const text = extractResultText(result).replace(/\s+/g, " ").trim();
@@ -1091,9 +1073,7 @@ export default function (pi: ExtensionAPI) {
       ...(base ?? {}),
       renderResult(result, options, theme, context) {
         if (options.expanded) {
-          return base?.renderResult
-            ? base.renderResult(result, options, theme, context)
-            : new Text("", 0, 0);
+          return base?.renderResult ? base.renderResult(result, options, theme, context) : new Text("", 0, 0);
         }
         const text = extractResultText(result).trim();
         if (context.isError) {
@@ -1101,9 +1081,7 @@ export default function (pi: ExtensionAPI) {
         }
         const summary = compactToolResult(toolName, text);
         if (!summary) {
-          return base?.renderResult
-            ? base.renderResult(result, options, theme, context)
-            : new Text("", 0, 0);
+          return base?.renderResult ? base.renderResult(result, options, theme, context) : new Text("", 0, 0);
         }
         return new Text(
           `${theme.fg("dim", summary.summary)}${theme.fg("muted", ` · ${summary.totalLines} lines · ctrl+o`)}`,
@@ -1222,7 +1200,8 @@ export default function (pi: ExtensionAPI) {
     const label = summarizeToolCall(event.toolName, event.input, cwd);
     // Drop a placeholder created before the real toolCall id was known.
     activities = activities.filter(
-      (a) => !(a.id.startsWith("stream-") && a.name === event.toolName && a.label === label && a.status === "streaming"),
+      (a) =>
+        !(a.id.startsWith("stream-") && a.name === event.toolName && a.label === label && a.status === "streaming"),
     );
     upsertActivity(event.toolCallId, { name: event.toolName, label, status: "streaming" });
     if (config.lockedIn && isWorking) workingPhase = "toolcall";
@@ -1256,9 +1235,7 @@ export default function (pi: ExtensionAPI) {
     activeTools.delete(event.toolCallId);
     if (activeTools.size === 0 && isWorking) workingPhase = "waiting";
     const durationMs =
-      typeof event.durationMs === "number"
-        ? event.durationMs
-        : Math.max(0, now - (existing?.startedAt ?? now));
+      typeof event.durationMs === "number" ? event.durationMs : Math.max(0, now - (existing?.startedAt ?? now));
     upsertActivity(event.toolCallId, {
       name: event.toolName,
       status: event.isError ? "error" : "done",

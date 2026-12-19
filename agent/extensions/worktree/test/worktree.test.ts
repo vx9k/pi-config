@@ -89,8 +89,7 @@ test("create/list/diff/remove keeps the primary checkout untouched", async () =>
     assert.match(diff.text, /feature\.txt/);
 
     await assert.rejects(
-      async () =>
-        await removeWorktree({ runner: git, workspace: dir, prefix: "pi/", name: "feature" }),
+      async () => await removeWorktree({ runner: git, workspace: dir, prefix: "pi/", name: "feature" }),
       /uncommitted changes/,
     );
     const removed = await removeWorktree({

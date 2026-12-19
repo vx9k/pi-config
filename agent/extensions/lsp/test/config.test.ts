@@ -21,7 +21,18 @@ test("default presets cover the supported languages", () => {
   assert.equal(config.enabled, true);
   assert.equal(config.servers.length, DEFAULT_LSP_SERVERS.length);
   const ids = new Set(config.servers.map((s) => s.id));
-  for (const id of ["clangd", "rust-analyzer", "python", "typescript", "css", "html", "markdown", "bash", "nix", "zig"]) {
+  for (const id of [
+    "clangd",
+    "rust-analyzer",
+    "python",
+    "typescript",
+    "css",
+    "html",
+    "markdown",
+    "bash",
+    "nix",
+    "zig",
+  ]) {
     assert.ok(ids.has(id), `missing preset ${id}`);
   }
   assert.equal(serverForPath(config, "/p/a.cpp")?.id, "clangd");
@@ -124,9 +135,18 @@ test("language ids, workspace check and root detection", () => {
   assert.equal(isWithinWorkspace(resolve("/p-evil/a.ts"), ws), false);
   assert.equal(isWithinWorkspace(ws, ws), true);
   const existing = new Set([join(crate, "Cargo.toml")]);
-  assert.equal(findRoot(join(crate, "src", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)), crate);
-  assert.equal(findRoot(join(ws, "other", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)), ws);
-  assert.equal(findRoot(resolve("/outside/a.rs"), ws, ["Cargo.toml"], () => true), ws);
+  assert.equal(
+    findRoot(join(crate, "src", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)),
+    crate,
+  );
+  assert.equal(
+    findRoot(join(ws, "other", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)),
+    ws,
+  );
+  assert.equal(
+    findRoot(resolve("/outside/a.rs"), ws, ["Cargo.toml"], () => true),
+    ws,
+  );
 });
 
 test("invalid lsp config reports an error while falling back to defaults", async () => {
@@ -147,15 +167,10 @@ test("clangd points at generated compile_commands.json files", async () => {
     assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), []);
     await mkdir(join(root, "build"));
     await writeFile(join(root, "build", "compile_commands.json"), "[]", "utf8");
-    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), [
-      "--compile-commands-dir=build",
-    ]);
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), ["--compile-commands-dir=build"]);
     await writeFile(join(root, "compile_commands.json"), "[]", "utf8");
     assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: [] }, root), []);
-    assert.deepEqual(
-      clangdCompileCommandsArgs({ id: "clangd", args: ["--compile-commands-dir=other"] }, root),
-      [],
-    );
+    assert.deepEqual(clangdCompileCommandsArgs({ id: "clangd", args: ["--compile-commands-dir=other"] }, root), []);
     assert.deepEqual(clangdCompileCommandsArgs({ id: "rust-analyzer", args: [] }, root), []);
     const cmakeRoot = join(root, "cmake-project");
     await mkdir(cmakeRoot);
