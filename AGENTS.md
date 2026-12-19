@@ -10,13 +10,14 @@ paths under `agent/`. Changes require `/reload` or restart; extensions run with
 full user permissions.
 
 Core layout:
+
 - `agent/settings.json` — settings (disables `builtin:mcp` via `extensions: ["-builtin:mcp"]`).
 - `agent/extensions/guard.ts` — blocks direct network CLIs (`curl`, `wget`, `nc`, …) and `!` commands outside sandbox `network.mode: "allowlist"`.
 - `agent/extensions/tools/` — `rg`/`fd`/`eza`/`fzf` backends (`grep.ts`, `find.ts`, `ls.ts`, `registry.ts`, `config.ts`, `backends.ts`); `sandbox` owns `grep`/`find`/`ls` registration with built-in fallbacks. Config: `agent/tools.json`.
 - `agent/extensions/context-manager/` — memory injection, epoch-batched pruning (`mask.ts`), dynamic `autoCompact` (`compaction.ts`), hidden checkpoints before `ctx.compact()`, `/stats` (`/context`). Config: `agent/context-manager.json`; runtime data in ignored `agent/memory/`.
 - `agent/extensions/openrouter/` — request shaping, sticky `session_id`, provider cache hints, role/effort routing, and telemetry hooks (`config.ts`, `plan.ts`). Config: `agent/openrouter.json`.
 - `agent/extensions/tdd/` — 4:1 TDD state machine (`state.ts`), added-line anti-cheat scanner (`scan.ts`), and test-hash lock (`lock.ts`).
-- `agent/extensions/pretty/` — TUI editor, fullscreen split sidebar, compact tool renderers, `lockedIn` telemetry. Config: `agent/pretty.json`.
+- `agent/extensions/pretty/` — TUI editor, fullscreen split sidebar, compact tool renderers, phase-driven spinner/status. Config: `agent/pretty.json`.
 - `agent/extensions/sandbox/` — deny-by-default permissions + `bwrap`/Seatbelt/WSL process sandbox (`config.ts`, `guard.ts`, `bwrap.ts`, `seatbelt.ts`, `wsl.ts`). Config: `agent/sandbox.json`.
 - `agent/extensions/platform/` — fixed-argv OS actions (`ops.ts`). Config: `agent/platform.json`.
 - `agent/extensions/shared/` — cross-extension runtime (`platform.ts`, `runtime.ts`, `permissions.ts`, `sandbox.ts`, `process.ts`, `net.ts`, `ssh.ts`, `gh.ts`) plus `globalThis`-symbol UI/status bridges (`bridge.ts`, `openrouter-route.ts`, `compaction-status.ts`, `tdd-status.ts`). Route all subprocesses/servers through `shared/sandbox.ts`.

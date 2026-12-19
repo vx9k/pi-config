@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  LOCKED_IN_LABEL,
   formatCompactTokens,
   formatContextLabel,
   formatCost,
   formatCwd,
-  formatLockedInStatus,
   formatModelLabel,
   formatRouteCompact,
   formatRouteLine,
@@ -14,7 +12,6 @@ import {
   routeSegments,
   formatThinking,
   compactToolResult,
-  lockedInStreak,
 } from "../format.ts";
 
 test("compact token formatting", () => {
@@ -47,26 +44,6 @@ test("context/model/thinking labels", () => {
   assert.equal(formatModelLabel({ provider: "openrouter", id: "x" }), "openrouter/x");
   assert.equal(formatThinking("off"), "off");
   assert.equal(formatThinking("high"), "high");
-});
-
-test("locked-in status cycles streaks and keeps elapsed text", () => {
-  assert.equal(lockedInStreak(0), "≫");
-  assert.equal(lockedInStreak(1), "≫≫");
-  assert.equal(lockedInStreak(3), "≫≫≫≫");
-  assert.equal(lockedInStreak(4), "≫");
-  assert.equal(lockedInStreak(-1), "≫≫≫≫");
-  assert.equal(lockedInStreak(0, 3), "≫≫≫≫");
-  assert.equal(lockedInStreak(3, 3), "≫≫≫≫≫≫");
-  const status = formatLockedInStatus("0.4s", 2);
-  assert.ok(status.includes("LOCKED IN"));
-  assert.ok(status.includes("0.4s"));
-  assert.ok(status.includes("≫≫≫"));
-  assert.ok(LOCKED_IN_LABEL.includes("LOCKED THE HELL IN"));
-  const detailed = formatLockedInStatus("1.2s", 0, { degree: 3, spark: "▁▃▇", activity: "48 tok/s" });
-  assert.ok(detailed.includes("LOCKED THE FUCK IN"));
-  assert.ok(detailed.includes("▁▃▇"));
-  assert.ok(detailed.includes("48 tok/s"));
-  assert.ok(detailed.includes("1.2s"));
 });
 
 // --- OpenRouter route display ------------------------------------------------

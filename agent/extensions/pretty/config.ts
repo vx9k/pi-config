@@ -14,16 +14,12 @@ export interface SidePanelConfig {
 
 export interface PrettyConfig {
   enabled: boolean;
-  /** Animated shimmer moving along the editor's top border while working. */
-  shimmer: boolean;
   /** Animated braille spinner in the terminal title while working. */
   titlebarSpinner: boolean;
   /** Hide pi's footer (model/context/path move into the editor's bottom border). */
   hideFooter: boolean;
   /** Hide the built-in working row (spinner/status moves into the editor border). */
   hideWorkingRow: boolean;
-  /** Turbo "LOCKED THE HELL IN" working animation (faster, flashier). */
-  lockedIn: boolean;
   /** Show the last OpenRouter route (provider, fallbacks, cache) in the panel and border. */
   showRoute: boolean;
   /** Colour the working indicator by stage (thinking / writing / reading / tool). */
@@ -33,11 +29,9 @@ export interface PrettyConfig {
 
 export const DEFAULT_PRETTY_CONFIG: PrettyConfig = {
   enabled: true,
-  shimmer: true,
   titlebarSpinner: true,
   hideFooter: true,
   hideWorkingRow: true,
-  lockedIn: false,
   showRoute: true,
   phaseColors: true,
   sidePanel: {
@@ -73,11 +67,9 @@ export function parsePrettyConfig(raw: unknown): PrettyConfig {
   const d = DEFAULT_PRETTY_CONFIG;
   return {
     enabled: bool(root["enabled"], d.enabled),
-    shimmer: bool(root["shimmer"], d.shimmer),
     titlebarSpinner: bool(root["titlebarSpinner"], d.titlebarSpinner),
     hideFooter: bool(root["hideFooter"], d.hideFooter),
     hideWorkingRow: bool(root["hideWorkingRow"], d.hideWorkingRow),
-    lockedIn: bool(root["lockedIn"], d.lockedIn),
     showRoute: bool(root["showRoute"], d.showRoute),
     phaseColors: bool(root["phaseColors"], d.phaseColors),
     sidePanel: {

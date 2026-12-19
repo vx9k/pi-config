@@ -4,29 +4,24 @@ TUI polish + a zero-token full-height workbench sidebar for pi.
 
 ## Look
 
+Everything in the chrome is derived from the live agent state — no fake
+turbo mode, no decorative shimmer.
+
 - Custom editor border with model + thinking level (bottom-left) and session
   cost + context usage + cwd + git branch (bottom-right).
-- Animated gradient shimmer along the top border and a braille spinner while
-  pi is working (theme-aware colors).
-- Animated braille spinner in the terminal title while working.
-- Optional hiding of the built-in footer and working row, since that
-  information moves into the border.
-- **LOCKED IN mode** (`lockedIn: true` or `/lockedin`): data-driven turbo
-  working animation. While working it tracks live streaming deltas and
-  provider `usage.output`, showing estimated output tok/s (actual token growth
-  when available, otherwise ~4 chars/token), a rolling sparkline
-  (`▁▂▃▄▅▆▇█`), and the current phase (`waiting` / `thinking` / `streaming` /
-  `tool call` / active tool name + elapsed). The tick interval adapts to the
-  live rate (90ms waiting, 70ms tool, 45ms→20ms as tok/s climbs), and the
-  border shimmer wave advances proportionally to tok/s, so the whole border
-  visibly accelerates while the model is streaming and calms down while
-  waiting on a tool. Intensity escalates with live tok/s: `LOCKED IN` (calm) →
-  `LOCKED IN!` (active/streaming) → `LOCKED THE HELL IN` (20+ tok/s) →
-  `LOCKED THE FUCK IN` (55+ tok/s, hotter error/warning pulse + up to six
-  `≫` arrows). Top border shows `⚡ <phrase> · <activity>`, the terminal title
-  mirrors it (throttled to 100ms), and the sidebar footer shows
-  `⚡ <phrase> ≫≫… · <sparkline> · <activity> · <elapsed>` with cycling colors.
-  Idle appearance is unchanged.
+- While working, the top border shows a braille spinner plus the actual stage:
+  `waiting`, `thinking`, `writing`, `reading <tool>`, or `tool <name>`, in the
+  stage colour. Idle shows the static `✦ π` mark.
+- The same snapshot drives the terminal title (`⠋ reading main.ts · π - …`),
+  the sidebar status line (`reading main.ts · 4s`), the working indicator, and
+  the per-tool activity icons. The ticker runs only while the agent is working
+  and stops on `agent_settled`.
+- Optional hiding of the built-in footer/working row, since that information
+  moves into the border.
+
+There is no `lockedIn` mode, no shimmer, no sparkline, and no made-up tok/s.
+`phaseColors: false` collapses stages to the accent colour while keeping the
+same labels.
 
 ## Full-height split sidebar
 
@@ -70,7 +65,7 @@ full-height code workbench lives on the right:
   built-in diff/code view in the transcript, or set `compactWriteEdit: false`.
 
 The sidebar auto-hides below `minTerminalWidth`; regular (non-fullscreen) mode
-keeps the animated editor border but has no split sidebar.
+keeps the phase-driven editor border but has no split sidebar.
 
 Everything is visual and local: no model tokens are spent on tracking.
 
@@ -81,11 +76,9 @@ Everything is visual and local: no model tokens are spent on tracking.
 ```json
 {
   "enabled": true,
-  "shimmer": true,
   "titlebarSpinner": true,
   "hideFooter": true,
   "hideWorkingRow": true,
-  "lockedIn": false,
   "showRoute": true,
   "phaseColors": true,
   "sidePanel": {
@@ -98,11 +91,10 @@ Everything is visual and local: no model tokens are spent on tracking.
 ```
 
 Commands:
+
 - `/pretty` — show status
 - `/pretty on|off` — toggle immediately
 - `/pretty reload` — reload config and re-apply
-- `/pretty lockedin` (alias `/pretty locked`) or `/lockedin` — toggle LOCKED IN
-  turbo mode immediately and persist it in `pretty.json`
 
 ## Tests
 

@@ -1,10 +1,9 @@
-// phases.ts — visual phase model for the working indicator.
+// phases.ts — visual phase model for all working chrome.
 //
 // One concept, one colour: what is the agent doing right now. The phase drives
-// the spinner colour, the label in the editor's top border, and the sidebar
-// status line, so the stage is readable at a glance without extra chrome.
-import type { LockInPhase } from "./metrics.ts";
+// the spinner colour, the editor border, the sidebar status and the title.
 
+export type AgentPhase = "waiting" | "thinking" | "streaming" | "toolcall" | "tool";
 export type DisplayPhase = "idle" | "waiting" | "thinking" | "writing" | "reading" | "tool";
 
 /** Tools that only read state: colouring them "reading" makes the stage legible. */
@@ -36,7 +35,7 @@ export function toolPhase(toolName: string): "reading" | "writing" | "tool" {
 
 export interface PhaseInput {
   working: boolean;
-  phase: LockInPhase;
+  phase: AgentPhase;
   toolName?: string | null | undefined;
 }
 
@@ -89,7 +88,10 @@ export function phaseColor(phase: DisplayPhase, enabled = true): PhaseColor {
 }
 
 /** `thinking · 4s`, or `reading main.ts · 4s` when a detail is known. */
-export function formatPhaseStatus(phase: DisplayPhase, options: { elapsed?: string; detail?: string } = {}): string {
+export function formatPhaseStatus(
+  phase: DisplayPhase,
+  options: { elapsed?: string | undefined; detail?: string | undefined } = {},
+): string {
   const parts = [phaseLabel(phase) || "idle"];
   if (options.detail) parts.push(options.detail);
   if (options.elapsed) parts.push(options.elapsed);

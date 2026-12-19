@@ -77,33 +77,6 @@ export function formatModelLabel(model: { provider: string; id: string } | undef
   return model ? `${model.provider}/${model.id}` : "no model";
 }
 
-import { lockedInPhrase, type LockInDegree } from "./metrics.ts";
-
-export const LOCKED_IN_LABEL = lockedInPhrase(2);
-
-export function lockedInStreak(frame: number, degree: LockInDegree = 0): string {
-  const base = 1 + (((Math.trunc(frame) % 4) + 4) % 4);
-  const len = Math.min(6, base + degree);
-  return "≫".repeat(len);
-}
-
-export interface LockedInStatusDetails {
-  degree?: LockInDegree;
-  label?: string;
-  activity?: string;
-  spark?: string | undefined;
-}
-
-export function formatLockedInStatus(elapsed: string, frame: number, details: LockedInStatusDetails = {}): string {
-  const degree = details.degree ?? 0;
-  const label = details.label ?? lockedInPhrase(degree);
-  const parts = [`${label} ${lockedInStreak(frame, degree)}`];
-  if (details.spark) parts.push(details.spark);
-  if (details.activity) parts.push(details.activity);
-  parts.push(elapsed);
-  return parts.join(" · ");
-}
-
 // --- OpenRouter route display ------------------------------------------------
 
 export type RouteTone = "accent" | "muted" | "dim" | "success" | "warning" | "error";
