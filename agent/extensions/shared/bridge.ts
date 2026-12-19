@@ -28,21 +28,46 @@ interface BridgeState<T> {
   dropped: number;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isBridgeState<T>(value: unknown): value is BridgeState<T> {
+  return isRecord(value) && value["listeners"] instanceof Set && "value" in value;
+}
+
+/**
+ * Migrate a slot written by an older module graph. Raw status objects (the
+ * pre-generic compaction/TDD bridges) become the current value; the old route
+ * shape kept `snapshot` plus a listeners Set. A fresh state is used for any
+ * malformed value so one bad reload cannot wedge extension startup.
+ */
+function adoptState<T>(existing: unknown): BridgeState<T> {
+  if (isBridgeState<T>(existing)) return existing;
+  if (isRecord(existing)) {
+    const listeners = existing["listeners"];
+    if (listeners instanceof Set) {
+      const legacyValue = "value" in existing ? existing["value"] : existing["snapshot"];
+      return {
+        value: legacyValue as T | undefined,
+        listeners: listeners as Set<(value: T | undefined) => void>,
+        dropped: 0,
+      };
+    }
+    return { value: existing as T, listeners: new Set(), dropped: 0 };
+  }
+  return { value: undefined, listeners: new Set(), dropped: 0 };
+}
+
 /**
  * Create or attach to the bridge stored at `key`. Callers should use a
  * registered `Symbol.for("pi.<domain>.<name>")` so independently loaded module
  * copies agree on the slot.
  */
-export function createGlobalBridge<T>(
-  key: symbol,
-  options: GlobalBridgeOptions<T> = {},
-): GlobalBridge<T> {
-  let state = Reflect.get(globalThis, key) as BridgeState<T> | undefined;
-  if (!state) {
-    state = { value: undefined, listeners: new Set(), dropped: 0 };
-    Reflect.set(globalThis, key, state);
-  }
-  const current = state;
+export function createGlobalBridge<T>(key: symbol, options: GlobalBridgeOptions<T> = {}): GlobalBridge<T> {
+  const existing: unknown = Reflect.get(globalThis, key);
+  const current = adoptState<T>(existing);
+  if (current !== existing) Reflect.set(globalThis, key, current);
 
   const notify = (value: T | undefined): void => {
     // Snapshot: listeners may unsubscribe themselves or each other.
