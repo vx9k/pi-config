@@ -5,7 +5,9 @@ import {
   formatCompletions,
   formatDiagnostics,
   formatHover,
+  formatInlayHints,
   formatLocations,
+  formatSignatureHelp,
   formatSymbols,
 } from "../format.ts";
 
@@ -44,4 +46,30 @@ test("formatHover, locations, symbols and completions", () => {
   assert.match(symbols, / {2}bar \[Variable\] \/p\/a\.ts:1:1/);
   assert.match(formatCompletions([{ label: "alpha", detail: "string" }, { label: "beta" }]), /- alpha — string/);
   assert.match(formatCodeActions([{ title: "Fix", kind: "quickfix", isPreferred: true }]), /1\. Fix \(quickfix\) \[preferred\]/);
+});
+
+test("formatInlayHints and formatSignatureHelp handle server payloads", () => {
+  const hints = formatInlayHints([
+    { position: { line: 1, character: 4 }, label: ": u32" },
+    { position: { line: 0, character: 2 }, label: [{ value: "x", location: { uri: "file:///p/a.zig" } }, { value: ": i32" }] },
+  ]);
+  assert.match(hints, /1:3 x: i32/);
+  assert.match(hints, /2:5 : u32/);
+  assert.equal(formatInlayHints([]), "No inlay hints.");
+
+  const help = formatSignatureHelp({
+    activeSignature: 0,
+    activeParameter: 1,
+    signatures: [
+      {
+        label: "fn add(a: i32, b: i32) i32",
+        documentation: { value: "Adds numbers." },
+        parameters: [{ label: "a: i32" }, { label: "b: i32", documentation: "second" }],
+      },
+    ],
+  });
+  assert.match(help, /fn add/);
+  assert.match(help, /Adds numbers/);
+  assert.match(help, /→ b: i32 — second/);
+  assert.equal(formatSignatureHelp(null), "No signature help.");
 });

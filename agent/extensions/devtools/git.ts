@@ -195,10 +195,26 @@ export async function getGitBranches(ctx: GitContext): Promise<{ result: RunResu
 }
 
 /** Recursive untracked file list (unlike porcelain status, which collapses new directories). */
-export async function getUntrackedFiles(ctx: GitContext): Promise<string[]> {
-  const result = await runGit(ctx, ["ls-files", "--others", "--exclude-standard", "-z"], { network: false });
+export async function getUntrackedFiles(ctx: GitContext, runner: typeof runGit = runGit): Promise<string[]> {
+  const result = await runner(ctx, ["ls-files", "--others", "--exclude-standard", "-z"], { network: false });
   if (!isGitOk(result)) return [];
   return result.stdout.split("\0").filter((path) => path !== "");
+}
+
+/** Tracked changes plus untracked files, relative to the workspace. */
+export async function getChangedFiles(ctx: GitContext, runner: typeof runGit = runGit): Promise<string[]> {
+  const nullDevice = ctx.runtime.platform.isWindows ? "NUL" : "/dev/null";
+  const head = await runner(ctx, ["rev-parse", "--verify", "--quiet", "HEAD"], { network: false });
+  let base = "HEAD";
+  if (!isGitOk(head)) {
+    const empty = await runner(ctx, ["hash-object", "-t", "tree", nullDevice], { network: false });
+    if (!isGitOk(empty)) return [];
+    base = empty.stdout.trim();
+  }
+  const diff = await runner(ctx, ["diff", "--name-only", "-z", base], { network: false });
+  const tracked = isGitOk(diff) ? diff.stdout.split("\0").filter((path) => path !== "") : [];
+  const untracked = await getUntrackedFiles(ctx, runner);
+  return [...new Set([...tracked, ...untracked])];
 }
 
 /** Best-effort default review base: upstream, origin/HEAD, then origin/main|master|local main|master. */

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyTextEdits,
+  documentRange,
   isLspTextEdit,
   offsetToPosition,
   pathToUri,
@@ -22,6 +23,10 @@ test("position/offset conversion handles lines and UTF-16 characters", () => {
   assert.equal(positionToOffset(text, pos), offset);
   assert.deepEqual(toLspPosition(text, 2, 7), { line: 1, character: 6 });
   assert.deepEqual(toLspPosition(text, 0, 0), { line: 0, character: 0 });
+  assert.deepEqual(documentRange("a\r\nb\r\n"), {
+    start: { line: 0, character: 0 },
+    end: { line: 2, character: 0 },
+  });
 });
 
 test("applyTextEdits handles multiple descending edits", () => {

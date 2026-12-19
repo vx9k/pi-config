@@ -1,6 +1,6 @@
 # LSP extension
 
-Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes diagnostics, hover, definition, references, document/workspace symbols, rename, code actions, formatting and completion for the workspace.
+Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes diagnostics, hover, definition, references, document/workspace symbols, rename, code actions, formatting, completion, inlay hints and signature help for the workspace.
 
 ## Supported languages (auto-detected presets)
 
@@ -8,6 +8,7 @@ Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes di
 |---|---|---|---|
 | C/C++ | `.c .h .cc .cpp .cxx .hh .hpp .hxx` | `clangd` | `compile_commands.json`, `.clangd`, `CMakeLists.txt`, `meson.build`, `Makefile` |
 | Rust | `.rs` | `rust-analyzer` | `Cargo.toml` |
+| Zig | `.zig .zon` | `zls` | `build.zig`, `build.zig.zon`, `.zls.json` |
 | Python | `.py .pyi` | `pyright-langserver` (fallback `basedpyright-langserver`) | `pyproject.toml`, `pyrightconfig.json`, `setup.py`, `setup.cfg`, `requirements.txt` |
 | JS/TS | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `typescript-language-server` | `package.json`, `tsconfig.json`, `jsconfig.json`, `deno.json` |
 | CSS | `.css .scss .less` | `vscode-css-language-server` | `package.json` |
@@ -22,6 +23,7 @@ Servers are selected by file extension; the project root is the nearest ancestor
 |---|---|
 | `clangd` | `clangd` (LLVM / clang-tools) |
 | `rust-analyzer` | `rustup component add rust-analyzer` |
+| `zig` | install `zig` and `zls` (`pacman -S zig zls`, `apt install zig zls`, `brew install zig zls`) |
 | `python` | `npm install -g pyright` |
 | `typescript` | `npm install -g typescript typescript-language-server` |
 | `css` / `html` | `npm install -g vscode-langservers-extracted` |
@@ -46,6 +48,8 @@ lsp action=rename path=src/main.ts line=12 character=5 newName=parseFile
 lsp action=code_actions path=src/main.ts line=12 character=5
 lsp action=format path=src/main.ts [apply=true]
 lsp action=completion path=src/main.ts line=12 character=5
+lsp action=inlay_hints path=src/main.rs
+lsp action=signature_help path=src/main.rs line=12 character=5
 lsp action=restart [server=typescript]
 ```
 
@@ -59,7 +63,7 @@ Each language server runs inside `bwrap` via the shared sandbox runtime unless e
 
 - network isolated by default (`network: true` per server opts in)
 - minimal read-only root, private `$HOME`/tmp, cleared environment (`buildSafeEnv`), no capabilities, `--disable-userns`
-- workspace mounted at its real path; configured `extraReadOnly`/`extraWritable` allow caches/registries
+- workspace mounted at its real path; configured `extraReadOnly`/`extraWritable` allow caches/registries (the Rust preset mounts `~/.cargo` and `~/.rustup` read-only for rustup toolchains, Zig mounts `~/.local/bin`; their `bin` directories are prepended to `PATH`)
 - sensitive paths inside mounted roots (sandbox `files.denyPaths`) masked
 - protocol client only supports file URIs inside the workspace; server-initiated edits are rejected (`workspace/applyEdit` returns not applied); rename/format edits are applied locally after path validation
 - server stderr is captured; shutdown sends `shutdown`/`exit`, waits briefly, then terminates gracefully (SIGTERM -> grace -> SIGKILL) via the shared process supervisor; active servers are also cleaned up on `session_shutdown`/`/reload` and process exit. When the sandbox `process.backend` resolves to `systemd`, each server runs in its own transient user scope cgroup with the configured limits.

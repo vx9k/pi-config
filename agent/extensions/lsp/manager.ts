@@ -2,9 +2,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+
 import {
   createSandboxRuntime,
+  expandConfiguredPath,
   findExecutable,
   killProcessTree,
   spawnSandboxedProcess,
@@ -94,10 +96,24 @@ export class LspManager {
     );
   }
 
+  private serverEnv(server: LspServerConfig, runtime: SandboxRuntime): Record<string, string> {
+    const env = { ...server.env };
+    if (env["PATH"] !== undefined) return env;
+    const binDirs = server.extraReadOnly
+      .map((raw) => join(expandConfiguredPath(raw, runtime.home, runtime.platform), "bin"))
+      .filter((dir) => existsSync(dir));
+    if (binDirs.length === 0) return env;
+    const hostPath = process.env["PATH"] ?? "/usr/bin:/bin";
+    const entries = [...new Set([...binDirs, ...hostPath.split(runtime.platform.pathDelimiter)])];
+    env["PATH"] = entries.join(runtime.platform.pathDelimiter);
+    return env;
+  }
+
   private async spawnServerProcess(server: LspServerConfig, root: string): Promise<LspProcessHandle> {
     const command = this.resolveCommand(server);
     if (server.sandbox) {
       const runtime = await this.getRuntime();
+      const env = this.serverEnv(server, runtime);
       return await spawnSandboxedProcess({
         agentDir: this.agentDir,
         workspace: this.workspace,
@@ -105,7 +121,7 @@ export class LspManager {
         network: server.network,
         extraReadOnly: server.extraReadOnly,
         extraWritable: server.extraWritable,
-        env: server.env,
+        env,
         argv: [command, ...server.args],
         hostname: "pi-lsp",
         kind: `lsp-${server.id}`,

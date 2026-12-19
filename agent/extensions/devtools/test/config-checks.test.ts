@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { DEFAULT_DEVTOOLS_CONFIG, parseDevtoolsConfig } from "../config.ts";
-import { detectChecks, discoverChecks, formatCheckList, resolveChecks } from "../checks.ts";
+import { DEFAULT_DEVTOOLS_CONFIG, loadDevtoolsConfigResult, parseDevtoolsConfig } from "../config.ts";
+import { detectChecks, discoverChecks, formatCheckList, resolveChecks, checkAvailability, checkTouchesChanges } from "../checks.ts";
 
 test("devtools config defaults and validation", () => {
   assert.deepEqual(parseDevtoolsConfig(undefined), DEFAULT_DEVTOOLS_CONFIG);
@@ -64,7 +64,7 @@ test("diagnostic patterns are parsed and invalid entries are ignored", () => {
 
 test("auto detects Go, Swift, Maven, Gradle and Ruby checks", () => {
   const checks = detectChecks({
-    files: ["go.mod", "Package.swift", "pom.xml", "gradlew", "Gemfile", "spec"],
+    files: ["go.mod", "Package.swift", "pom.xml", "gradlew", "Gemfile", "spec", "build.zig"],
   });
   const ids = checks.map((check) => check.id);
   assert.ok(ids.includes("go:test"));
@@ -73,6 +73,9 @@ test("auto detects Go, Swift, Maven, Gradle and Ruby checks", () => {
   assert.ok(ids.includes("maven:test"));
   assert.ok(ids.includes("gradle:test"));
   assert.ok(ids.includes("ruby:rspec"));
+  assert.ok(ids.includes("zig:build"));
+  assert.ok(ids.includes("zig:test"));
+  assert.ok(ids.includes("zig:fmt"));
   assert.equal(checks.find((check) => check.id === "gradle:test")?.command, "./gradlew test");
 });
 
@@ -97,6 +100,7 @@ test("auto detects package scripts, cargo, nix, make and python checks", () => {
   assert.ok(ids.includes("cargo:check"));
   assert.ok(ids.includes("cargo:test"));
   assert.ok(ids.includes("cargo:clippy"));
+  assert.ok(ids.includes("cargo:fmt"));
   assert.ok(ids.includes("nix:flake-check"));
   assert.ok(ids.includes("make:check"));
   assert.ok(ids.includes("python:pytest"));
@@ -177,4 +181,34 @@ test("config checks override auto checks and disable entries", () => {
   assert.equal(testCheck.source, "config");
   const extra = resolved.find((c) => c.id === "extra");
   assert.equal(extra?.enabled, false);
+});
+
+test("invalid devtools config reports an error while falling back to defaults", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "devtools-config-error-"));
+  try {
+    await writeFile(join(agentDir, "devtools.json"), "{ invalid", "utf8");
+    const loaded = loadDevtoolsConfigResult(agentDir);
+    assert.deepEqual(loaded.config, DEFAULT_DEVTOOLS_CONFIG);
+    assert.match(loaded.error ?? "", /devtools\.json/);
+  } finally {
+    await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+test("check availability marks missing tools and changed filtering respects cwd", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "devtools-availability-test-"));
+  try {
+    const missing = checkAvailability({ command: "./gradlew test", cwd: "packages/app" }, workspace);
+    assert.equal(missing.available, false);
+    assert.equal(missing.requiredExecutable, "./gradlew");
+    const unknown = checkAvailability({ command: "FOO=1 echo hi" }, workspace);
+    assert.equal(unknown.available, true);
+    assert.equal(checkTouchesChanges({ cwd: "packages/app" }, ["packages/app/src/main.zig"]), true);
+    assert.equal(checkTouchesChanges({ cwd: "packages/app" }, ["packages/other/src/main.zig"]), false);
+    assert.equal(checkTouchesChanges({}, ["README.md"]), true);
+    const checks = detectChecks({ files: ["package.json"], packageJson: { scripts: { test: "node --test" } } });
+    assert.match(formatCheckList(checks.map((check) => ({ ...check, available: false, requiredExecutable: "npm" }))), /\[missing: npm\]/);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });

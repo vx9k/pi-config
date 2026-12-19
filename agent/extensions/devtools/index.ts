@@ -10,12 +10,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createSandboxRuntime, findExecutable, type SandboxRuntime } from "../shared/sandbox.ts";
-import { loadDevtoolsConfig, devtoolsConfigPath } from "./config.ts";
+import { loadDevtoolsConfig, loadDevtoolsConfigResult, devtoolsConfigPath } from "./config.ts";
 import {
   discoverChecks,
   executeCheck,
   formatCheckList,
   formatCheckResults,
+  checkTouchesChanges,
   type CheckRunResult,
 } from "./checks.ts";
 import {
@@ -33,6 +34,7 @@ import {
   formatGitBranches,
   formatGitStatus,
   getGitBranches,
+  getChangedFiles,
   getGitStatus,
   getUntrackedFiles,
   gitFailure,
@@ -667,17 +669,18 @@ export default function (pi: ExtensionAPI) {
     name: "checks",
     label: "Checks",
     description:
-      "Discover and run sandboxed project checks (tests, typecheck, lint, build). Auto-detects root and monorepo package scripts plus Cargo, Go, Swift, Maven/Gradle, Ruby, Python, Nix, Make and .NET; supports custom commands, bounded parallel runs, and streamed progress.",
+      "Discover and run sandboxed project checks (tests, typecheck, lint, build). Auto-detects root and monorepo package scripts plus Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, Python, Nix, Make and .NET; supports custom commands, changed-package filtering, bounded parallel runs, and streamed progress.",
     promptSnippet: "List or run project checks (tests/typecheck/lint/build) in the sandbox",
     promptGuidelines: [
       "Use checks list to see available project checks and checks run to execute selected checks in the sandbox instead of ad-hoc shell commands.",
-      "checks run defaults to sequential execution; pass concurrency (1-8) only for independent checks that do not share build directories, ports, or output files.",
+      "checks run defaults to sequential execution; pass concurrency (1-8) only for independent checks that do not share build directories, ports, or output files. Pass changed=true to run only checks whose package cwd contains changed files.",
     ],
     parameters: Type.Object({
       action: StringEnum(["list", "run"] as const),
       name: Type.Optional(Type.String({ description: "Run a single check id" })),
       names: Type.Optional(Type.Array(Type.String({ description: "Run selected check ids" }))),
       concurrency: Type.Optional(Type.Number({ description: "Max checks to run in parallel (1-8, default 1)" })),
+      changed: Type.Optional(Type.Boolean({ description: "Only run checks whose cwd contains changed files" })),
       timeoutSec: Type.Optional(Type.Number({ description: "Timeout override per check" })),
     }),
     executionMode: "sequential",
@@ -711,6 +714,34 @@ export default function (pi: ExtensionAPI) {
         };
       }
       const runtime = await createSandboxRuntime(agentDir, workspace);
+      if (params.changed) {
+        const gitCtx: GitContext = { agentDir, workspace, runtime, config, signal };
+        const changed = await getChangedFiles(gitCtx);
+        if (changed.length === 0) {
+          return {
+            content: [{ type: "text" as const, text: "No changed files detected; nothing to run." }],
+            details: { action: "run", changed: true, results: [] },
+          };
+        }
+        selected = selected.filter((check) => checkTouchesChanges(check, changed));
+        if (selected.length === 0) {
+          return {
+            content: [{ type: "text" as const, text: "No enabled checks match the changed files." }],
+            details: { action: "run", changed: true, results: [] },
+          };
+        }
+      }
+      if (requested.length === 0) {
+        const missing = selected.filter((check) => check.available === false);
+        selected = selected.filter((check) => check.available !== false);
+        if (selected.length === 0) {
+          const detail = missing.map((check) => `${check.id} (${check.requiredExecutable ?? "missing tool"})`).join(", ");
+          return {
+            content: [{ type: "text" as const, text: `No runnable checks; missing: ${detail}` }],
+            details: { action: "run", results: [] },
+          };
+        }
+      }
       const requestedConcurrency = Number.isFinite(params.concurrency) ? (params.concurrency ?? 1) : 1;
       const concurrency = Math.min(8, Math.max(1, Math.floor(requestedConcurrency)));
       const results: (CheckRunResult | undefined)[] = new Array<CheckRunResult | undefined>(selected.length);
@@ -775,6 +806,7 @@ export default function (pi: ExtensionAPI) {
         details: {
           action: "run",
           concurrency,
+          changed: Boolean(params.changed),
           results: completed.map((r) => ({
             id: r.id,
             kind: r.kind,
@@ -1116,7 +1148,8 @@ export default function (pi: ExtensionAPI) {
     description: "Show devtools config: /devtools [status]",
     handler: async (_args, ctx: ExtensionContext) => {
       const agentDir = getAgentDir();
-      const config = loadDevtoolsConfig(agentDir);
+      const loaded = loadDevtoolsConfigResult(agentDir);
+      const config = loaded.config;
       let ghProbe: GhProbe | null = null;
       let gitProbe: GitProbe | null = null;
       if (config.enabled) {
@@ -1142,6 +1175,7 @@ export default function (pi: ExtensionAPI) {
         `diagnostics: ${config.diagnostics.enabled ? `lsp=${config.diagnostics.includeLsp}, checks=${config.diagnostics.includeChecks}, patterns=${config.diagnostics.patterns.length}` : "disabled"}`,
         `review: ${config.review.enabled ? `enabled, maxDiff=${config.review.maxDiffBytes}` : "disabled"}`,
         `config: ${devtoolsConfigPath(agentDir)}`,
+        ...(loaded.error ? [`config error: ${loaded.error}`] : []),
       ];
       ctx.ui.notify(lines.join("\n"), "info");
       return Promise.resolve();

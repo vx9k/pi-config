@@ -201,6 +201,72 @@ export function formatCompletions(items: readonly CompletionItemLike[], maxItems
   return lines.join("\n");
 }
 
+function inlayLabel(label: unknown): string {
+  if (typeof label === "string") return label;
+  if (!Array.isArray(label)) return "";
+  return label
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && typeof (part as { value?: unknown }).value === "string") {
+        return (part as { value: string }).value;
+      }
+      return "";
+    })
+    .join("");
+}
+
+export function formatInlayHints(hints: readonly unknown[], maxItems = 100): string {
+  const rows: { line: number; character: number; label: string }[] = [];
+  for (const raw of hints) {
+    if (!raw || typeof raw !== "object") continue;
+    const hint = raw as { position?: { line?: unknown; character?: unknown }; label?: unknown };
+    const line = hint.position?.line;
+    const character = hint.position?.character;
+    if (typeof line !== "number" || typeof character !== "number") continue;
+    const label = inlayLabel(hint.label);
+    if (!label) continue;
+    rows.push({ line, character, label });
+  }
+  if (rows.length === 0) return "No inlay hints.";
+  rows.sort((a, b) => a.line - b.line || a.character - b.character);
+  const lines = rows.slice(0, maxItems).map((hint) => `${hint.line + 1}:${hint.character + 1} ${hint.label}`);
+  if (rows.length > maxItems) lines.push(`... ${rows.length - maxItems} more inlay hint(s)`);
+  return lines.join("\n");
+}
+
+function documentationText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && typeof (value as { value?: unknown }).value === "string") {
+    return (value as { value: string }).value;
+  }
+  return "";
+}
+
+export function formatSignatureHelp(help: unknown): string {
+  if (!help || typeof help !== "object") return "No signature help.";
+  const record = help as Record<string, unknown>;
+  const signatures = Array.isArray(record["signatures"]) ? record["signatures"] : [];
+  if (signatures.length === 0) return "No signature help.";
+  const activeIndex = typeof record["activeSignature"] === "number" ? record["activeSignature"] : 0;
+  const active = (signatures[activeIndex] ?? signatures[0]) as Record<string, unknown> | undefined;
+  if (!active) return "No signature help.";
+  const label = typeof active["label"] === "string" ? active["label"] : "(unnamed signature)";
+  const activeParameter = typeof record["activeParameter"] === "number" ? record["activeParameter"] : -1;
+  const lines = [label];
+  const doc = documentationText(active["documentation"]);
+  if (doc.trim()) lines.push(doc.trim());
+  const parameters = Array.isArray(active["parameters"]) ? active["parameters"] : [];
+  for (const [index, rawParam] of parameters.entries()) {
+    if (!rawParam || typeof rawParam !== "object") continue;
+    const param = rawParam as Record<string, unknown>;
+    const paramLabel = typeof param["label"] === "string" ? param["label"] : Array.isArray(param["label"]) ? param["label"].join("-") : `#${index + 1}`;
+    const marker = index === activeParameter ? "→ " : "  ";
+    const paramDoc = documentationText(param["documentation"]);
+    lines.push(`${marker}${paramLabel}${paramDoc.trim() ? ` — ${paramDoc.trim()}` : ""}`);
+  }
+  return lines.join("\n");
+}
+
 export interface CodeActionLike {
   title: string;
   kind?: string | undefined;

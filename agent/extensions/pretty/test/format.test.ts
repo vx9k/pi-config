@@ -13,6 +13,7 @@ import {
   formatPipelineStage,
   routeSegments,
   formatThinking,
+  compactToolResult,
   lockedInStreak,
 } from "../format.ts";
 
@@ -123,4 +124,17 @@ test("formatRouteLine joins segments; formatRouteCompact stays short", () => {
     "⇄together#3·HIT·+",
   );
   assert.equal(formatRouteCompact({ provider: null }), "");
+});
+
+test("compact devtools result summaries", () => {
+  assert.deepEqual(compactToolResult("checks", "== PASS test ==\n$ npm test\nok\n2/2 check(s) passed."), {
+    summary: "2/2 check(s) passed.",
+    totalLines: 4,
+  });
+  assert.equal(compactToolResult("diagnostics", "No diagnostics found.")?.summary, "No diagnostics found.");
+  assert.equal(
+    compactToolResult("review", "== Diff summary (working tree) ==\n2 file(s) changed, +4 -1\nDiff:\n...")?.summary,
+    "== Diff summary (working tree) == · 2 file(s) changed, +4 -1",
+  );
+  assert.equal(compactToolResult("git", "whatever"), undefined);
 });

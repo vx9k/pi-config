@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { detectPlatform } from "../../shared/platform.ts";
@@ -7,6 +9,7 @@ import {
   findRoot,
   isWithinWorkspace,
   languageIdForPath,
+  loadLspConfigResult,
   parseLspConfig,
   serverForPath,
   serverInstallHint,
@@ -17,11 +20,13 @@ test("default presets cover the supported languages", () => {
   assert.equal(config.enabled, true);
   assert.equal(config.servers.length, DEFAULT_LSP_SERVERS.length);
   const ids = new Set(config.servers.map((s) => s.id));
-  for (const id of ["clangd", "rust-analyzer", "python", "typescript", "css", "html", "markdown", "bash", "nix"]) {
+  for (const id of ["clangd", "rust-analyzer", "python", "typescript", "css", "html", "markdown", "bash", "nix", "zig"]) {
     assert.ok(ids.has(id), `missing preset ${id}`);
   }
   assert.equal(serverForPath(config, "/p/a.cpp")?.id, "clangd");
   assert.equal(serverForPath(config, "/p/a.rs")?.id, "rust-analyzer");
+  assert.equal(serverForPath(config, "/p/a.zig")?.id, "zig");
+  assert.equal(serverForPath(config, "/p/build.zig.zon")?.id, "zig");
   assert.equal(serverForPath(config, "/p/a.py")?.id, "python");
   assert.equal(serverForPath(config, "/p/a.tsx")?.id, "typescript");
   assert.equal(serverForPath(config, "/p/a.js")?.id, "typescript");
@@ -76,6 +81,17 @@ test("missing preset servers expose install hints", () => {
   assert.match(serverInstallHint(rust, linux) ?? "", /rustup component add rust-analyzer/);
   assert.match(serverInstallHint(rust, mac) ?? "", /rustup component add rust-analyzer/);
   assert.match(serverInstallHint(rust, win) ?? "", /rustup component add rust-analyzer/);
+  assert.deepEqual(rust.initializationOptions, {
+    cargo: { buildScripts: { enable: true, rebuildOnSave: true } },
+    procMacro: { enable: true, attributes: { enable: true } },
+  });
+  assert.ok(rust.extraReadOnly.includes("~/.rustup"));
+  const zig = config.servers.find((s) => s.id === "zig");
+  assert.ok(zig);
+  assert.equal(zig.command, "zls");
+  assert.match(serverInstallHint(zig, linux) ?? "", /zls/);
+  assert.match(serverInstallHint(zig, win) ?? "", /zls/);
+  assert.match(serverInstallHint(zig, mac) ?? "", /zls/);
   const nix = config.servers.find((s) => s.id === "nix");
   assert.ok(nix);
   assert.match(serverInstallHint(nix, linux) ?? "", /nixd/);
@@ -93,6 +109,8 @@ test("language ids, workspace check and root detection", () => {
   assert.equal(languageIdForPath("/p/a.cpp"), "cpp");
   assert.equal(languageIdForPath("/p/a.tsx"), "typescriptreact");
   assert.equal(languageIdForPath("/p/a.nix"), "nix");
+  assert.equal(languageIdForPath("/p/a.zig"), "zig");
+  assert.equal(languageIdForPath("/p/build.zig.zon"), "zig");
   // Use native paths so the test is meaningful on every platform.
   const ws = resolve("/p");
   const crate = join(ws, "crate");
@@ -103,4 +121,16 @@ test("language ids, workspace check and root detection", () => {
   assert.equal(findRoot(join(crate, "src", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)), crate);
   assert.equal(findRoot(join(ws, "other", "main.rs"), ws, ["Cargo.toml"], (p) => existing.has(p)), ws);
   assert.equal(findRoot(resolve("/outside/a.rs"), ws, ["Cargo.toml"], () => true), ws);
+});
+
+test("invalid lsp config reports an error while falling back to defaults", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "lsp-config-error-"));
+  try {
+    await writeFile(join(agentDir, "lsp.json"), "{ invalid", "utf8");
+    const loaded = loadLspConfigResult(agentDir);
+    assert.equal(loaded.config.servers.length, DEFAULT_LSP_SERVERS.length);
+    assert.match(loaded.error ?? "", /lsp\.json/);
+  } finally {
+    await rm(agentDir, { recursive: true, force: true });
+  }
 });

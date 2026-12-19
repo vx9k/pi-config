@@ -76,6 +76,7 @@ import {
   formatModelLabel,
   formatRouteCompact,
   formatThinking,
+  compactToolResult,
   routeSegments,
 } from "./format.ts";
 import { displayPhase, phaseColor, phaseLabel, type DisplayPhase } from "./phases.ts";
@@ -1068,6 +1069,37 @@ export default function (pi: ExtensionAPI) {
           return new Text(theme.fg("error", `✗ ${truncate(text || "tool failed", 110)}`), 0, 0);
         }
         return new Text("", 0, 0);
+      },
+    };
+  });
+
+  // Compact result rows for long devtools output; ctrl+o expands.
+  pi.registerToolRenderer((toolName, next) => {
+    const base = next();
+    if (toolName !== "checks" && toolName !== "diagnostics" && toolName !== "review") return base;
+    return {
+      ...(base ?? {}),
+      renderResult(result, options, theme, context) {
+        if (options.expanded) {
+          return base?.renderResult
+            ? base.renderResult(result, options, theme, context)
+            : new Text("", 0, 0);
+        }
+        const text = extractResultText(result).trim();
+        if (context.isError) {
+          return new Text(theme.fg("error", `✗ ${truncate(text.replace(/\s+/g, " ") || "tool failed", 110)}`), 0, 0);
+        }
+        const summary = compactToolResult(toolName, text);
+        if (!summary) {
+          return base?.renderResult
+            ? base.renderResult(result, options, theme, context)
+            : new Text("", 0, 0);
+        }
+        return new Text(
+          `${theme.fg("dim", summary.summary)}${theme.fg("muted", ` · ${summary.totalLines} lines · ctrl+o`)}`,
+          0,
+          0,
+        );
       },
     };
   });

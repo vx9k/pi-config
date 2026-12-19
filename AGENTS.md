@@ -47,7 +47,8 @@ Layout:
   pi compaction. Crawl index + capability/refactor plan: `docs/openrouter/`.
 - `agent/extensions/pretty/` — animated editor border/shimmer, titlebar
   spinner, full-height draggable split sidebar (live `write`/`edit` code +
-  activity tracker) in fullscreen mode, and compact main-chat tool renderers.
+  activity tracker) in fullscreen mode, and compact main-chat renderers for
+  `write`/`edit` plus checks/diagnostics/review summaries.
   Config: `agent/pretty.json`.
 - `agent/extensions/sandbox/` — deny-by-default permissions + platform process
   sandbox. Nothing outside a granted path is readable/writable: the workspace is
@@ -72,8 +73,12 @@ Layout:
   `net.ts`, `ssh.ts`, `gh.ts`. Any new extension that executes commands or
   starts servers must route through `shared/sandbox.ts`.
 - `agent/extensions/lsp/` — sandboxed multi-language LSP (`lsp` tool, `/lsp`
-  command). Presets for C/C++/Rust/Python/JS-TS/CSS/HTML/Markdown/Bash/Nix;
-  config overrides/additions in `agent/lsp.json`. Pure modules: `config.ts`,
+  command). Presets for C/C++/Rust/Zig/Python/JS-TS/CSS/HTML/Markdown/Bash/Nix;
+  config overrides/additions in `agent/lsp.json`. Rust enables cargo
+  build-scripts/proc-macros and mounts `~/.cargo`/`~/.rustup` read-only; Zig
+  enables ZLS semantic tokens/snippets. The tool covers diagnostics, hover,
+  definitions, references, symbols, rename, code actions, formatting,
+  completion, inlay hints and signature help. Pure modules: `config.ts`,
   `protocol.ts`, `text.ts`, `format.ts`; client/manager in `client.ts` /
   `manager.ts`; `/reload`/`session_shutdown` shut down all servers.
 - `agent/extensions/devtools/` — sandboxed `git`, `gh`, `checks`,
@@ -91,10 +96,11 @@ Layout:
   for the current repo and other actions fail with an install hint. Diagnostics
   calls the `lsp` tool via `ctx.executeTool` and parses check output; check
   detection covers package scripts (including nested monorepo packages with
-  path-scoped ids and `cwd`), Cargo, Go, Swift, Maven/Gradle, Ruby, pytest
+  path-scoped ids and `cwd`), Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, pytest
   (`python` on Windows, `python3` elsewhere), .NET (`dotnet`), PowerShell Pester
-  (Windows), Nix flake and Makefile targets. Checks stream progress and support
-  bounded `concurrency`; diagnostics parse JSON/SARIF/ESLint/LSP/Ruff
+  (Windows), Nix flake and Makefile targets. Checks stream progress, support
+  bounded `concurrency` and `changed` package scoping, and mark missing
+  executables; diagnostics parse JSON/SARIF/ESLint/LSP/Ruff
   automatically and accept configurable `diagnostics.patterns`; review includes
   size-capped untracked files and works without commits via the empty tree.
 - `agent/extensions/settings-menu/` — `/config` and `/preferences` immersive TUI

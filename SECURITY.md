@@ -128,7 +128,11 @@ validated at runtime rather than trusted to its TypeScript type:
 - LSP text edits must have a string `newText` and numeric positions;
   server-initiated edits are rejected.
 - Git refs, paths and pathspec magic are validated before use.
-- `gh api` methods are checked against an allowlist.
+- `gh api` methods are checked against an allowlist in the structured `api`
+  action; the generic `gh run` action deliberately bypasses that allowlist and
+  exposes the installed CLI (including `gh extension` and `gh auth token`).
+  Likewise `git run` bypasses structured path/ref validation. Both stay inside
+  the sandbox; review their invocations as you would shell commands.
 - Persisted session data is read defensively.
 
 **Code quality gate.** `node agent/bin/pi-extensions-ci.mjs` (or the

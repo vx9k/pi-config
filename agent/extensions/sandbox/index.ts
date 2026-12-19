@@ -56,7 +56,7 @@ import { findBackend, grepBackend, lsBackend, type RunOutcome, type RunRequest }
 import { loadToolsConfig } from "../tools/config.ts";
 import { chooseImplementation, detectBinaries } from "../tools/registry.ts";
 import {
-  loadSandboxConfig,
+  loadSandboxConfigResult,
   parseSandboxConfig,
   sandboxConfigPath,
   type SandboxConfig,
@@ -136,6 +136,7 @@ export default function (pi: ExtensionAPI) {
   const agentDir = getAgentDir();
   const platform = hostPlatform();
   let config: SandboxConfig = parseSandboxConfig(undefined);
+  let configError: string | undefined;
   let workspaceRoot = resolve(process.cwd());
   let workspaceReal = workspaceRoot;
   let policy: SandboxPathPolicy | undefined;
@@ -346,7 +347,9 @@ export default function (pi: ExtensionAPI) {
 
   const refreshRuntime = async (ctx?: ExtensionContext): Promise<void> => {
     if (ctx !== undefined) liveCtx = ctx;
-    config = loadSandboxConfig(agentDir);
+    const loaded = loadSandboxConfigResult(agentDir);
+    config = loaded.config;
+    configError = loaded.error;
     const previous = permissions;
     permissions = buildStore();
     // Preserve session grants across a config reload.
@@ -763,7 +766,9 @@ export default function (pi: ExtensionAPI) {
   // user answers a single "Do you trust this folder?" question.
   pi.on("project_trust", async (event, ctx) => {
     // project_trust fires before session_start, so load the real config first.
-    config = loadSandboxConfig(agentDir);
+    const loaded = loadSandboxConfigResult(agentDir);
+    config = loaded.config;
+    configError = loaded.error;
     if (!config.enabled || !config.permissions.enabled) return { trusted: "undecided" as const };
     if (config.permissions.trustPrompt === "never") return { trusted: "undecided" as const };
     if (ctx.mode !== "tui" || !ctx.hasUI) return { trusted: "undecided" as const };
@@ -870,6 +875,7 @@ export default function (pi: ExtensionAPI) {
       `permissions: ${config.permissions.enabled ? `${String(store?.grants().length ?? 0)} grant(s), prompt=${config.permissions.trustPrompt}` : "disabled"}`,
       `files: ${config.files.enabled ? "deny-by-default" : "disabled"}`,
       `config: ${sandboxConfigPath(agentDir)}`,
+      ...(configError ? [`config error: ${configError}`] : []),
     ];
     if (platform.isWindows) {
       lines.push(

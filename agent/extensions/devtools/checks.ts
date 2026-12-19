@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isInside, resolveWritableDir } from "../sandbox/guard.ts";
-import { runSandboxed, type RunResult, type SandboxRuntime } from "../shared/sandbox.ts";
+import { findExecutable, runSandboxed, type RunResult, type SandboxRuntime } from "../shared/sandbox.ts";
 import { hostPlatform } from "../shared/runtime.ts";
 import type { CheckKind, DevtoolsConfig } from "./config.ts";
 
@@ -20,6 +20,9 @@ export interface CheckDefinition {
   network?: boolean;
   cwd?: string;
   env?: Record<string, string>;
+  /** Whether the command's first executable is available on the host PATH. */
+  available?: boolean;
+  requiredExecutable?: string;
 }
 
 export interface ProjectPackage {
@@ -94,6 +97,39 @@ function looksLikeCheckScript(name: string): boolean {
   return /^(typecheck|type-check|lint|test|build|check)(:.+)?$/i.test(name);
 }
 
+function commandToken(command: string): string | undefined {
+  const match = /^\s*(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command);
+  const token = match?.[1] ?? match?.[2] ?? match?.[3];
+  if (!token || /[=&|;<>]/.test(token)) return undefined;
+  return token;
+}
+
+export function checkAvailability(
+  check: Pick<CheckDefinition, "command" | "cwd">,
+  workspace: string,
+): { available: boolean; requiredExecutable?: string } {
+  const token = commandToken(check.command);
+  if (!token) return { available: true };
+  if (token.startsWith("~") || token.includes("$")) return { available: true, requiredExecutable: token };
+  if (token.startsWith("./") || token.startsWith(".\\") || token.startsWith("/") || /^[A-Za-z]:[\\/]/.test(token)) {
+    const base = check.cwd ? resolve(workspace, check.cwd) : workspace;
+    return { available: existsSync(resolve(base, token)), requiredExecutable: token };
+  }
+  return { available: Boolean(findExecutable(token)), requiredExecutable: token };
+}
+
+export function checkTouchesChanges(
+  check: Pick<CheckDefinition, "cwd">,
+  changed: readonly string[],
+): boolean {
+  if (!check.cwd || check.cwd === ".") return true;
+  const cwd = check.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+  return changed.some((path) => {
+    const normalized = path.replace(/\\/g, "/");
+    return normalized === cwd || normalized.startsWith(`${cwd}/`);
+  });
+}
+
 export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
   const checks: CheckDefinition[] = [];
   const platform = hostPlatform();
@@ -160,6 +196,16 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       enabled: true,
       diagnostic: true,
     });
+    checks.push({
+      id: "cargo:fmt",
+      name: "cargo fmt --check",
+      kind: "lint",
+      command: "cargo fmt --all -- --check",
+      description: "Check Rust formatting",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
+    });
   }
   if (files.has("go.mod")) {
     checks.push(
@@ -196,6 +242,40 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       enabled: true,
       diagnostic: false,
     });
+  }
+  if (files.has("build.zig") || files.has("build.zig.zon")) {
+    checks.push(
+      {
+        id: "zig:build",
+        name: "zig build",
+        kind: "build",
+        command: "zig build",
+        description: "Build the Zig project",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+      {
+        id: "zig:test",
+        name: "zig build test",
+        kind: "test",
+        command: "zig build test",
+        description: "Run Zig build test step",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+      {
+        id: "zig:fmt",
+        name: "zig fmt --check",
+        kind: "lint",
+        command: "zig fmt --check .",
+        description: "Check Zig formatting",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+    );
   }
   if (files.has("pom.xml")) {
     checks.push({
@@ -433,7 +513,7 @@ export async function discoverChecks(
       timeoutSec: 900,
     });
   }
-  return resolveChecks(config, auto);
+  return resolveChecks(config, auto).map((check) => ({ ...check, ...checkAvailability(check, workspace) }));
 }
 
 export interface CheckRunResult {
@@ -540,7 +620,8 @@ export function formatCheckList(checks: readonly CheckDefinition[]): string {
       const state = c.enabled ? "" : " [disabled]";
       const diag = c.diagnostic ? " [diagnostic]" : "";
       const cwd = c.cwd ? ` [cwd: ${c.cwd}]` : "";
-      return `- ${c.id}${state}${diag}${cwd}: ${c.command} (${c.kind}, ${c.source})${c.description ? ` — ${c.description}` : ""}`;
+      const missing = c.available === false ? ` [missing${c.requiredExecutable ? `: ${c.requiredExecutable}` : ""}]` : "";
+      return `- ${c.id}${state}${diag}${cwd}${missing}: ${c.command} (${c.kind}, ${c.source})${c.description ? ` — ${c.description}` : ""}`;
     })
     .join("\n");
 }

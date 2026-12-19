@@ -16,7 +16,7 @@ settings.
 │   ├── pretty.json            pretty/workbench tuning
 │   ├── sandbox.json           tool sandbox tuning
 │   ├── lsp.json               LSP server overrides/options
-│   ├── devtools.json          git/checks/diagnostics/review tuning
+│   ├── devtools.json          git/gh/checks/diagnostics/review tuning
 │   ├── web.json               OpenRouter web tools tuning
 │   ├── mcp.json               curated MCP server config (empty/disabled by default)
 │   ├── bin/pi-sandbox         whole-process sandbox launcher (Linux bwrap; WSL on Windows)
@@ -42,11 +42,11 @@ settings.
 |---|---|
 | **guard.ts** | Blocks direct network tools in `bash` (`curl`, `wget`, `nc`, …) so web access goes through the `web_search`/`web_fetch` tools. Also intercepts `!` commands. |
 | **context-manager** | Persistent project/global memory injected as a `<memory>` prompt section; prunes stale bulky tool results via `context_edit` placeholders; `/context` stats. |
-| **pretty** | Animated editor border/shimmer, terminal title spinner, full-height draggable split sidebar in fullscreen mode that streams `write`/`edit` code live, activity tracker, and compact write/edit rows in the main chat. |
+| **pretty** | Animated editor border/shimmer, terminal title spinner, full-height draggable split sidebar in fullscreen mode that streams `write`/`edit` code live, activity tracker, and compact main-chat rows for write/edit plus checks/diagnostics/review summaries. |
 | **sandbox** | Deny-by-default permissions (folder trust + per-path prompts) and a platform-selected process sandbox: bubblewrap on Linux, Seatbelt on macOS, policy/WSL on Windows. Path-guards `read`/`write`/`edit`/`ls`/`grep`/`find`. |
 | **platform** | OS detection plus platform-exclusive actions: clipboard, open/reveal, drive listing, WSL distribution listing (Windows), `pbpaste`/`open` (macOS), `wl-copy`/`xdg-open` (Linux). |
 | **lsp** | Sandboxed multi-language language servers (C/C++ `clangd`, Rust, Python, JS/TS, CSS, HTML, Markdown, Bash, Nix) with one `lsp` tool for diagnostics, hover, definition, references, symbols, rename, code actions, format and completion. |
-| **devtools** | Sandbox-aware `git` (status/diff/log/show/branches/add/unstage/commit), structured `checks` runner (auto-detected tests/typecheck/lint/build + custom commands), `diagnostics` aggregator (LSP + parsed check output), and `review` diff/risk/test helper. |
+| **devtools** | Sandbox-aware `git` and `gh` tools (structured common actions plus full-CLI `run`/`help`/`version` passthrough), a `checks` runner (auto-detected root/monorepo tests/typecheck/lint/build with streaming and optional concurrency), a `diagnostics` aggregator (LSP + JSON/SARIF/text parsing with custom patterns), and a `review` diff/risk/test helper (untracked files, no-commit repos, `base: "auto"`). |
 | **settings-menu** | Immersive `/config` (alias `/preferences`) TUI menu: category hub, submenus with search, clickable options in fullscreen, per-option explanations, immediate safe persistence to `agent/*.json`. (`/settings` remains built-in.) |
 | **web** | OpenRouter-only `web_search` and `web_fetch` tools built on `openrouter:web_search` (+ `openrouter:datetime`) and `openrouter:web_fetch` server tools: engine/mode choice, context and result caps, domain filters, freshness, citations, page extraction, grounded answers, and `/web status\|search\|fetch`. No gateway or local fetch; borrows pi's OpenRouter credential per request. |
 
@@ -173,11 +173,15 @@ allow/deny/mask policy and run network-isolated by default.
 ## Language servers (LSP)
 
 The `lsp` extension auto-detects servers by file extension with presets for
-C/C++ (`clangd`), Rust (`rust-analyzer`), Python (`pyright-langserver` /
-`basedpyright-langserver`), JS/TS (`typescript-language-server`), CSS
-(`vscode-css-language-server`), HTML (`vscode-html-language-server`),
-Markdown (`marksman`), Bash (`bash-language-server`), and Nix (`nixd` / `nil`).
-Install the server packages in your NixOS profile; `/lsp status` shows which
+C/C++ (`clangd`), Rust (`rust-analyzer`), Zig (`zls`), Python
+(`pyright-langserver` / `basedpyright-langserver`), JS/TS
+(`typescript-language-server`), CSS (`vscode-css-language-server`), HTML
+(`vscode-html-language-server`), Markdown (`marksman`), Bash
+(`bash-language-server`), and Nix (`nixd` / `nil`). The Rust preset enables
+rust-analyzer cargo build-scripts/proc-macros and mounts `~/.cargo`/`~/.rustup`
+read-only; the Zig preset enables modern ZLS semantic tokens/snippets. The tool
+also supports inlay hints and signature help.
+Install the server packages with your platform package manager; `/lsp status` shows which
 are available. Each server is spawned through `bwrap` with cleared env, private
 home/tmp, workspace bind, path masks, no network by default, and no further
 user namespaces. Rename/format edits are validated inside the workspace and
@@ -188,10 +192,11 @@ applied via `withFileMutationQueue`; server-initiated edits are rejected.
 
 ## Devtools
 
-- `git` tool: sandboxed structured status/diff/log/show/branches/add/unstage/commit with path validation (no escapes, option injection, or pathspec magic). Network isolated by default; set `git.network: true` in `agent/devtools.json` only when needed. Signed commits require SSH key/agent mounts or deliberate `sign: false`; hooks that need network can run with `network: true` or `skipHooks`.
-- `checks` tool: auto-discovers package scripts, Cargo, pytest, Nix flake check, and Makefile check targets; custom commands live under `checks.commands` in `agent/devtools.json`; runs sequentially in the sandbox with timeouts and truncated structured output.
-- `diagnostics` tool: aggregates LSP diagnostics (via the `lsp` tool) and parsed check output (TypeScript, Rust, clang/gcc, pyright, mypy, flake8/ruff, eslint, generic lines) into sorted structured diagnostics with summaries.
-- `review` tool: diff summary + patch for working tree/staged/branch comparison, risks (added secrets, sensitive filenames, large changes), lockfiles, and tests touched.
+- `git` tool: sandboxed structured status/diff/log/show/branches/add/unstage/commit/fetch/pull/push/checkout/tag/stash with path validation (no escapes, option injection, or pathspec magic), plus `run` (omit `command` for full argv), `help`, and `version` for the installed CLI. Network is isolated by default; set `git.network: true` in `agent/devtools.json` when needed. Signed commits require SSH key/agent mounts or deliberate `sign: false`; hooks that need network can run with `network: true` or `skipHooks`.
+- `gh` tool: structured auth/repo/PR/issue/Actions/API actions, plus `run`/`help`/`version` passthrough for the full installed CLI. Host auth is injected only into the sandboxed invocation; `repo_view` falls back to `git remote` when `gh` is absent. See `/devtools status` for cached version/auth probes.
+- `checks` tool: auto-discovers root and nested monorepo package scripts plus Cargo, Go, Swift, Maven/Gradle, Ruby, Zig, pytest, .NET, Pester, Nix flake and Makefile targets; custom commands live under `checks.commands` in `agent/devtools.json`. Runs are sandboxed with timeouts, streamed output tails, optional bounded `concurrency` (default sequential), `changed=true` package scoping, and missing-executable markers.
+- `diagnostics` tool: aggregates LSP diagnostics (via the `lsp` tool) and parsed check output into sorted structured diagnostics. Recognizes JSON/SARIF/ESLint/LSP/Ruff/golangci-lint and common compiler text automatically; `diagnostics.patterns` adds regex parsers for new tools.
+- `review` tool: diff summary + patch for working tree/staged/branch comparison (`base: "auto"` resolves upstream/default branches), includes untracked files, works in repositories without commits, and reports risks (added secrets, sensitive filenames, large changes), lockfiles, and tests touched.
 
 ## MCP
 

@@ -11,13 +11,15 @@ import { Type } from "typebox";
 import { createSandboxRuntime, findExecutable } from "../shared/sandbox.ts";
 import { resolveReadPath, resolveWritePath } from "../sandbox/guard.ts";
 import { isLspTextEdit, type LspTextEdit } from "./text.ts";
-import { applyTextEdits, pathToUri, toLspPosition, uriToPath } from "./text.ts";
+import { applyTextEdits, documentRange, pathToUri, toLspPosition, uriToPath } from "./text.ts";
 import {
   formatCodeActions,
   formatCompletions,
   formatDiagnostics,
   formatHover,
+  formatInlayHints,
   formatLocations,
+  formatSignatureHelp,
   formatSymbols,
   type CompletionItemLike,
   type HoverLike,
@@ -27,7 +29,7 @@ import {
 import {
   isWithinWorkspace,
   languageIdForPath,
-  loadLspConfig,
+  loadLspConfigResult,
   serverInstallHint,
   type LspConfig,
 } from "./config.ts";
@@ -168,12 +170,16 @@ function normalizeCompletionItems(result: unknown): CompletionItemLike[] {
 }
 
 export default function (pi: ExtensionAPI) {
-  let config: LspConfig = loadLspConfig(getAgentDir());
+  const initial = loadLspConfigResult(getAgentDir());
+  let config: LspConfig = initial.config;
+  let configError: string | undefined = initial.error;
   let workspace = resolve(process.cwd());
   let manager: LspManager | undefined;
 
   const refreshConfig = () => {
-    config = loadLspConfig(getAgentDir());
+    const loaded = loadLspConfigResult(getAgentDir());
+    config = loaded.config;
+    configError = loaded.error;
     manager?.updateConfig(config);
   };
 
@@ -182,11 +188,12 @@ export default function (pi: ExtensionAPI) {
     if (manager?.workspace !== ws) {
       if (manager) void manager.shutdownAll();
       workspace = ws;
-      config = loadLspConfig(getAgentDir());
+      const loaded = loadLspConfigResult(getAgentDir());
+      config = loaded.config;
+      configError = loaded.error;
       manager = new LspManager(getAgentDir(), ws, config);
     } else {
-      config = loadLspConfig(getAgentDir());
-      manager.updateConfig(config);
+      refreshConfig();
     }
     return manager;
   };
@@ -198,6 +205,7 @@ export default function (pi: ExtensionAPI) {
     refreshConfig();
     const lines: string[] = [];
     lines.push(`LSP: ${config.enabled ? "enabled" : "disabled"} · workspace ${mgr.workspace}`);
+    if (configError) lines.push(`config error: ${configError}`);
     for (const server of config.servers) {
       const executable = [server.command, ...server.fallbackCommands]
         .map((name) => findExecutable(name))
@@ -239,6 +247,8 @@ export default function (pi: ExtensionAPI) {
       "code_actions",
       "format",
       "completion",
+      "inlay_hints",
+      "signature_help",
       "restart",
       "status",
     ] as const),
@@ -258,11 +268,11 @@ export default function (pi: ExtensionAPI) {
     name: "lsp",
     label: "LSP",
     description:
-      "Query a sandboxed language server for the workspace: diagnostics, hover, definition, references, symbols, rename, code actions, formatting, completion, restart, status.",
+      "Query a sandboxed language server for the workspace: diagnostics, hover, definition, references, symbols, rename, code actions, formatting, completion, inlay hints, signature help, restart, status.",
     promptSnippet: "Query LSP diagnostics, definitions, references, symbols, hover, rename, format",
     promptGuidelines: [
       "Use lsp diagnostics after edits to catch type/lint errors before finishing; use lsp definition/references to navigate instead of guessing.",
-      "Use lsp rename for semantic renames (it validates and applies workspace edits atomically); use lsp status if a server is missing.",
+      "Use lsp rename for semantic renames (it validates and applies workspace edits atomically); use lsp inlay_hints or signature_help for server-specific type/signature information; use lsp status if a server is missing.",
     ],
     parameters: LspParams,
     executionMode: "sequential",
@@ -383,6 +393,22 @@ export default function (pi: ExtensionAPI) {
       const languageId = languageIdForPath(file, active.server);
       const text = await readFile(file, "utf8");
       const position = toLspPosition(text, params.line, params.character);
+
+      if (action === "inlay_hints") {
+        const result = await active.client.inlayHints(file, documentRange(text), languageId, signal);
+        const hints = Array.isArray(result) ? result : [];
+        return {
+          content: [{ type: "text" as const, text: formatInlayHints(hints) }],
+          details: { action, server: active.server.id, hints },
+        };
+      }
+      if (action === "signature_help") {
+        const result = await active.client.signatureHelp(file, position, languageId, signal);
+        return {
+          content: [{ type: "text" as const, text: formatSignatureHelp(result) }],
+          details: { action, server: active.server.id, signatureHelp: result },
+        };
+      }
 
       if (action === "hover") {
         const result = await active.client.hover(file, position, languageId, signal);

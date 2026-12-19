@@ -143,6 +143,15 @@ export class LspClient {
           },
           formatting: {},
           completion: { completionItem: { snippetSupport: false } },
+          inlayHint: { dynamicRegistration: false },
+          signatureHelp: {
+            dynamicRegistration: false,
+            signatureInformation: {
+              documentationFormat: ["markdown", "plaintext"],
+              parameterInformation: { labelOffsetSupport: true },
+            },
+            contextSupport: true,
+          },
         },
       },
       ...(this.server.initializationOptions ? { initializationOptions: this.server.initializationOptions } : {}),
@@ -452,6 +461,36 @@ export class LspClient {
   async documentSymbols(path: string, languageId: string, signal?: AbortSignal): Promise<unknown> {
     await this.syncFile(path, languageId);
     return await this.request("textDocument/documentSymbol", { textDocument: { uri: pathToUri(path) } }, undefined, signal);
+  }
+
+  async inlayHints(
+    path: string,
+    range: LspRange,
+    languageId: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    await this.syncFile(path, languageId);
+    return await this.request(
+      "textDocument/inlayHint",
+      { textDocument: { uri: pathToUri(path) }, range },
+      8000,
+      signal,
+    );
+  }
+
+  async signatureHelp(
+    path: string,
+    position: LspPosition,
+    languageId: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    await this.syncFile(path, languageId);
+    return await this.request(
+      "textDocument/signatureHelp",
+      { textDocument: { uri: pathToUri(path) }, position, context: { triggerKind: 1 } },
+      8000,
+      signal,
+    );
   }
 
   async workspaceSymbols(query: string, signal?: AbortSignal): Promise<unknown> {

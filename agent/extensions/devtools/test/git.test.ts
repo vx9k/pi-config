@@ -18,6 +18,7 @@ import {
   detectDefaultBase,
   formatGitBranches,
   formatGitStatus,
+  getChangedFiles,
   parseGitVersion,
   validateGitPaths,
   validateRef,
@@ -279,6 +280,29 @@ test("detectDefaultBase prefers upstream, origin/HEAD, then candidates", async (
 
     const none: typeof import("../git.ts").runGit = () => Promise.resolve(runResult("", 1));
     assert.equal(await detectDefaultBase(ctx, none), undefined);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("getChangedFiles merges tracked and untracked paths", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "devtools-changed-test-"));
+  try {
+    const config = parseDevtoolsConfig(undefined);
+    const ctx: GitContext = {
+      agentDir: workspace,
+      workspace,
+      runtime: fakeRuntime(workspace),
+      config,
+    };
+    const runner: typeof import("../git.ts").runGit = (_ctx, args) => {
+      if (args[0] === "rev-parse") return Promise.resolve(runResult("abc\n", 0));
+      if (args[0] === "diff") return Promise.resolve(runResult("src/a.ts\0pkg/b.rs\0", 0));
+      if (args[0] === "ls-files") return Promise.resolve(runResult("new.txt\0", 0));
+      return Promise.resolve(runResult("", 1));
+    };
+    const changed = await getChangedFiles(ctx, runner);
+    assert.deepEqual([...changed].sort(), ["new.txt", "pkg/b.rs", "src/a.ts"]);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

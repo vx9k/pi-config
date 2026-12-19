@@ -244,10 +244,26 @@ export function parseDevtoolsConfig(raw: unknown): DevtoolsConfig {
   };
 }
 
+export interface DevtoolsConfigLoad {
+  config: DevtoolsConfig;
+  error?: string;
+}
+
 export function loadDevtoolsConfig(agentDir: string): DevtoolsConfig {
+  return loadDevtoolsConfigResult(agentDir).config;
+}
+
+export function loadDevtoolsConfigResult(agentDir: string): DevtoolsConfigLoad {
+  const path = devtoolsConfigPath(agentDir);
   try {
-    return parseDevtoolsConfig(JSON.parse(readFileSync(devtoolsConfigPath(agentDir), "utf8")));
-  } catch {
-    return parseDevtoolsConfig(undefined);
+    return { config: parseDevtoolsConfig(JSON.parse(readFileSync(path, "utf8"))) };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return { config: parseDevtoolsConfig(undefined) };
+    }
+    return {
+      config: parseDevtoolsConfig(undefined),
+      error: `${path}: ${err instanceof Error ? err.message : String(err)}`,
+    };
   }
 }

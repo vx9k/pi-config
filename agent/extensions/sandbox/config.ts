@@ -270,10 +270,26 @@ export function parseSandboxConfig(raw: unknown): SandboxConfig {
   };
 }
 
+export interface SandboxConfigLoad {
+  config: SandboxConfig;
+  error?: string;
+}
+
 export function loadSandboxConfig(agentDir: string): SandboxConfig {
+  return loadSandboxConfigResult(agentDir).config;
+}
+
+export function loadSandboxConfigResult(agentDir: string): SandboxConfigLoad {
+  const path = sandboxConfigPath(agentDir);
   try {
-    return parseSandboxConfig(JSON.parse(readFileSync(sandboxConfigPath(agentDir), "utf8")));
-  } catch {
-    return parseSandboxConfig(undefined);
+    return { config: parseSandboxConfig(JSON.parse(readFileSync(path, "utf8"))) };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return { config: parseSandboxConfig(undefined) };
+    }
+    return {
+      config: parseSandboxConfig(undefined),
+      error: `${path}: ${err instanceof Error ? err.message : String(err)}`,
+    };
   }
 }

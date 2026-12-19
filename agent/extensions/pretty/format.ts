@@ -34,6 +34,27 @@ export function formatThinking(level: string): string {
   return level === "off" ? "off" : level;
 }
 
+export interface CompactToolResult {
+  summary: string;
+  totalLines: number;
+}
+
+/** One-line summary for long devtools results; undefined for other tools. */
+export function compactToolResult(toolName: string, text: string): CompactToolResult | undefined {
+  if (toolName !== "checks" && toolName !== "diagnostics" && toolName !== "review") return undefined;
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return undefined;
+  const raw =
+    toolName === "review"
+      ? lines.slice(0, 2).join(" · ")
+      : (lines.at(-1) ?? "");
+  const summary = raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
+  return { summary, totalLines: lines.length };
+}
+
 export function formatCost(amount: number): string {
   if (!Number.isFinite(amount) || amount <= 0) return "$0.000";
   if (amount < 0.001) return `$${amount.toFixed(4)}`;

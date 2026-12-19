@@ -113,6 +113,16 @@ export function toLspPosition(text: string, line?: number, character?: number): 
   return { line: lineIndex, character: charIndex };
 }
 
+/** Full-document range for requests such as textDocument/inlayHint. */
+export function documentRange(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  const last = lines.at(-1) ?? "";
+  return {
+    start: { line: 0, character: 0 },
+    end: { line: Math.max(0, lines.length - 1), character: last.length },
+  };
+}
+
 export function formatUriPath(uri: string): string {
   try {
     return uriToPath(uri);

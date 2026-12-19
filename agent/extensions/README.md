@@ -54,7 +54,7 @@ agent/extensions/
     test/               # node --test suites for shared pure modules
     package.json        # "type": "module" + test script only; no "pi" field, so never auto-loaded
   lsp/                  # sandboxed multi-language LSP tool + /lsp command
-  devtools/             # sandboxed git, checks, diagnostics, review/diff tools
+  devtools/             # sandboxed git, gh, checks, diagnostics, review/diff tools
   web/                  # OpenRouter-only web_search/web_fetch tools + /web command
   settings-menu/        # immersive categorized /config TUI menu (pi-tui SettingsList)
 

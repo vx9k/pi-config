@@ -57,8 +57,33 @@ export const DEFAULT_LSP_SERVERS: LspServerConfig[] = [
     network: false,
     sandbox: true,
     env: {},
-    extraReadOnly: [],
+    extraReadOnly: ["~/.cargo", "~/.rustup"],
     extraWritable: [],
+    initializationOptions: {
+      cargo: { buildScripts: { enable: true, rebuildOnSave: true } },
+      procMacro: { enable: true, attributes: { enable: true } },
+    },
+  },
+  {
+    id: "zig",
+    language: "zig",
+    extensions: [".zig", ".zon"],
+    markers: ["build.zig", "build.zig.zon", ".zls.json"],
+    command: "zls",
+    fallbackCommands: [],
+    args: [],
+    enabled: true,
+    network: false,
+    sandbox: true,
+    env: {},
+    extraReadOnly: ["~/.local/bin"],
+    extraWritable: [],
+    initializationOptions: {
+      semantic_tokens: "full",
+      enable_snippets: true,
+      enable_argument_placeholders: true,
+      completion_label_details: true,
+    },
   },
   {
     id: "python",
@@ -306,11 +331,27 @@ function finalize(root: Record<string, unknown>, servers: LspServerConfig[]): Ls
   };
 }
 
+export interface LspConfigLoad {
+  config: LspConfig;
+  error?: string;
+}
+
 export function loadLspConfig(agentDir: string): LspConfig {
+  return loadLspConfigResult(agentDir).config;
+}
+
+export function loadLspConfigResult(agentDir: string): LspConfigLoad {
+  const path = lspConfigPath(agentDir);
   try {
-    return parseLspConfig(JSON.parse(readFileSync(lspConfigPath(agentDir), "utf8")));
-  } catch {
-    return parseLspConfig(undefined);
+    return { config: parseLspConfig(JSON.parse(readFileSync(path, "utf8"))) };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return { config: parseLspConfig(undefined) };
+    }
+    return {
+      config: parseLspConfig(undefined),
+      error: `${path}: ${err instanceof Error ? err.message : String(err)}`,
+    };
   }
 }
 
@@ -324,6 +365,8 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   ".hpp": "cpp",
   ".hxx": "cpp",
   ".rs": "rust",
+  ".zig": "zig",
+  ".zon": "zig",
   ".py": "python",
   ".pyi": "python",
   ".ts": "typescript",
@@ -364,6 +407,7 @@ export function serverById(config: LspConfig, id: string): LspServerConfig | und
 const INSTALL_HINTS: Record<string, string> = {
   clangd: "install clangd (clang-tools / LLVM)",
   "rust-analyzer": "rustup component add rust-analyzer",
+  zig: "install zig and zls (pacman -S zig zls / apt install zig zls)",
   python: "npm install -g pyright",
   typescript: "npm install -g typescript typescript-language-server",
   css: "npm install -g vscode-langservers-extracted",
@@ -376,6 +420,7 @@ const INSTALL_HINTS: Record<string, string> = {
 const WINDOWS_INSTALL_HINTS: Record<string, string> = {
   clangd: "winget install LLVM.LLVM (clangd) or scoop install llvm",
   "rust-analyzer": "rustup component add rust-analyzer",
+  zig: "winget install zig.zig; install zls from the Zig tools releases",
   python: "npm install -g pyright",
   typescript: "npm install -g typescript typescript-language-server",
   css: "npm install -g vscode-langservers-extracted",
@@ -388,6 +433,7 @@ const WINDOWS_INSTALL_HINTS: Record<string, string> = {
 const MACOS_INSTALL_HINTS: Record<string, string> = {
   clangd: "brew install llvm",
   "rust-analyzer": "rustup component add rust-analyzer",
+  zig: "brew install zig zls",
   python: "npm install -g pyright",
   typescript: "npm install -g typescript typescript-language-server",
   css: "npm install -g vscode-langservers-extracted",
