@@ -8,12 +8,14 @@ import {
   buildCheckoutArgs,
   buildCommitCommand,
   buildFetchArgs,
+  buildGitHelpArgs,
   buildPullArgs,
   buildPushArgs,
   buildStashArgs,
   buildTagCommand,
   formatGitBranches,
   formatGitStatus,
+  parseGitVersion,
   validateGitPaths,
   validateRef,
 } from "../git.ts";
@@ -180,4 +182,14 @@ test("git status/branch formatting", () => {
     /\* main -> origin\/main abc msg/,
   );
   assert.equal(parseDevtoolsConfig(undefined).review.maxDiffBytes > 1024, true);
+});
+
+test("git help and version helpers avoid man/network dependencies", () => {
+  assert.deepEqual(buildGitHelpArgs(), ["help", "-a"]);
+  assert.deepEqual(buildGitHelpArgs({ topic: "stash push" }), ["stash", "push", "-h"]);
+  assert.deepEqual(buildGitHelpArgs({ topic: "commit" }), ["commit", "-h"]);
+  assert.throws(() => buildGitHelpArgs({ topic: "--help" }), /Invalid git help topic/);
+  assert.throws(() => buildGitHelpArgs({ topic: "a b c d e" }), /too long/);
+  assert.equal(parseGitVersion("git version 2.49.0\n"), "2.49.0");
+  assert.equal(parseGitVersion("unknown"), null);
 });

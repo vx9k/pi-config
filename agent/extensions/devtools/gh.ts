@@ -28,6 +28,8 @@ export type GhFieldValue = string | number | boolean | null;
 
 export interface GhCommandParams {
   action: string;
+  command?: string;
+  topic?: string;
   host?: string;
   repo?: string;
   target?: string | number;
@@ -57,6 +59,25 @@ export interface GhCommandParams {
 const GH_STATES = new Set(["open", "closed", "merged", "all"]);
 const GH_API_METHODS = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
 const GH_MERGE_METHODS = new Set(["merge", "squash", "rebase"]);
+const PROBE_TTL_MS = 5 * 60_000;
+const PROBE_MISSING_TTL_MS = 30_000;
+
+export type GhAuthSource = "env" | "gh-cli" | "none";
+
+export interface GhProbe {
+  available: boolean;
+  executable: string | null;
+  version: string | null;
+  authSource: GhAuthSource;
+  error: string | null;
+}
+
+interface CachedGhProbe {
+  checkedAt: number;
+  probe: GhProbe;
+}
+
+const probeCache = new Map<string, CachedGhProbe>();
 
 function nonEmpty(value: string, label: string): string {
   const clean = value.trim();
@@ -64,6 +85,34 @@ function nonEmpty(value: string, label: string): string {
     throw new Error(`Invalid ${label}: ${JSON.stringify(value)}`);
   }
   return clean;
+}
+
+function validateGhCommand(raw: string): string {
+  const clean = raw.trim();
+  if (!/^[a-z][a-z0-9-]*$/.test(clean)) {
+    throw new Error(`Invalid gh command: ${JSON.stringify(raw)}`);
+  }
+  return clean;
+}
+
+function validateGhHelpTopic(raw: string): string[] {
+  const clean = raw.trim();
+  if (!clean) return [];
+  const tokens = clean.split(/\s+/);
+  if (tokens.length > 4) throw new Error("gh help topic is too long (max 4 words).");
+  return tokens.map((token) => {
+    if (!/^[a-z][a-z0-9-]*$/.test(token)) {
+      throw new Error(`Invalid gh help topic: ${JSON.stringify(raw)}`);
+    }
+    return token;
+  });
+}
+
+function validateGhArgs(raw: readonly string[]): string[] {
+  return raw.map((arg) => {
+    if (/[\0\r\n]/.test(arg)) throw new Error("Invalid gh argument.");
+    return arg;
+  });
 }
 
 export function validateGhHost(raw: string): string {
@@ -147,6 +196,13 @@ function addTitleBody(args: string[], title: string | undefined, body: string | 
 
 export function buildGhArgs(params: GhCommandParams): string[] {
   const action = params.action;
+  if (action === "run") {
+    if (!params.command) throw new Error("run requires a command (e.g. \"release\").");
+    return [validateGhCommand(params.command), ...validateGhArgs(params.args ?? [])];
+  }
+  if (action === "help") {
+    return ["help", ...validateGhHelpTopic(params.topic ?? "")];
+  }
   if (action === "auth_status") {
     const args = ["auth", "status"];
     if (params.host) args.push("--hostname", validateGhHost(params.host));
@@ -295,13 +351,123 @@ export function buildGhArgs(params: GhCommandParams): string[] {
   throw new Error(`Unsupported gh action: ${action}`);
 }
 
+export function parseGhVersion(output: string): string | null {
+  const match = /gh version\s+(\S+)/.exec(output);
+  return match?.[1] ?? null;
+}
+
+function ghAuthSource(ctx: GhContext): GhAuthSource {
+  const cfg = ctx.config.gh;
+  const envToken =
+    cfg.env["GH_TOKEN"] ??
+    cfg.env["GITHUB_TOKEN"] ??
+    process.env["GH_TOKEN"] ??
+    process.env["GITHUB_TOKEN"];
+  if (envToken?.trim()) return "env";
+  if (!cfg.tokenFromHost) return "none";
+  const auth = resolveGhAuthToken({
+    env: process.env,
+    findExecutable: (name) => findExecutable(name, ctx.runtime.user),
+  });
+  return auth?.source ?? "none";
+}
+
+/** Probe the installed gh version and auth availability; results are cached briefly. */
+export async function probeGh(ctx: GhContext, options: { force?: boolean } = {}): Promise<GhProbe> {
+  const executable = findExecutable("gh", ctx.runtime.user) ?? null;
+  const key = executable ?? "<missing>";
+  const cached = probeCache.get(key);
+  const ttl = cached?.probe.available ? PROBE_TTL_MS : PROBE_MISSING_TTL_MS;
+  if (!options.force && cached && Date.now() - cached.checkedAt < ttl) return cached.probe;
+
+  let version: string | null = null;
+  let error: string | null = null;
+  if (executable) {
+    try {
+      const result = await runSandboxed({
+        agentDir: ctx.agentDir,
+        workspace: ctx.workspace,
+        runtime: ctx.runtime,
+        cwd: ctx.workspace,
+        network: false,
+        env: {
+          CI: "1",
+          NO_COLOR: "1",
+          PAGER: "cat",
+          GH_PAGER: "cat",
+          GH_PROMPT_DISABLED: "1",
+          GH_NO_UPDATE_NOTIFIER: "1",
+          GH_TELEMETRY: "0",
+        },
+        argv: [executable, "--version"],
+        timeoutSec: 15,
+        maxOutputBytes: 8 * 1024,
+        signal: ctx.signal,
+        kind: "gh-probe",
+      });
+      version = parseGhVersion(result.combined || result.stdout || result.stderr);
+      if (!version) error = result.error ?? `gh --version exited ${result.exitCode ?? "?"}`;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  let authSource: GhAuthSource = "none";
+  if (executable) {
+    try {
+      authSource = ghAuthSource(ctx);
+    } catch {
+      authSource = "none";
+    }
+  }
+  const probe: GhProbe = {
+    available: executable !== null,
+    executable,
+    version,
+    authSource,
+    error,
+  };
+  probeCache.set(key, { checkedAt: Date.now(), probe });
+  return probe;
+}
+
+/** Parse an origin URL (https/ssh/git/scp-like) into host + owner/repo. */
+export function parseGitRemote(raw: string): { host: string; repo: string; url: string } | undefined {
+  const url = raw.trim();
+  if (!url || /[\0\r\n]/.test(url)) return undefined;
+  let host: string | undefined;
+  let path: string | undefined;
+  const scpLike = /^(?:[^@/\s]+@)?([^:/\s]+):(.+)$/.exec(url);
+  if (scpLike && !url.includes("://")) {
+    host = scpLike[1];
+    path = scpLike[2];
+  } else {
+    try {
+      const parsed = new URL(url);
+      if (!["http:", "https:", "ssh:", "git:"].includes(parsed.protocol)) return undefined;
+      host = parsed.hostname;
+      path = parsed.pathname;
+    } catch {
+      return undefined;
+    }
+  }
+  if (!host || !path) return undefined;
+  const cleanPath = path.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanPath)) return undefined;
+  return { host, repo: cleanPath, url };
+}
+
 export async function runGh(
   ctx: GhContext,
   args: readonly string[],
   options: GhRunOptions = {},
 ): Promise<RunResult> {
   const gh = findExecutable("gh", ctx.runtime.user);
-  if (!gh) throw new Error("gh (GitHub CLI) executable not found on PATH.");
+  if (!gh) {
+    throw new Error(
+      "gh (GitHub CLI) executable not found on PATH. Install GitHub CLI (https://cli.github.com) for GitHub operations; use the git tool for local repository work.",
+    );
+  }
   const cfg = ctx.config.gh;
   const env: Record<string, string> = {
     CI: "1",

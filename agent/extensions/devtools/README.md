@@ -19,6 +19,8 @@ Structured git operations **inside the bubblewrap sandbox**:
 - `checkout` (`branch`, `ref`, `create`, `startPoint`)
 - `tag` (`name`, `message`, `annotated`, `sign`, `ref`)
 - `stash` (`stashAction`: push/list/pop/apply/drop/show, `message`, `includeUntracked`, `stashRef`)
+- `version` — installed git path/version
+- `help` (`topic`, e.g. `stash push`) — `git <topic> -h` (no man page needed); omit `topic` to list commands with `git help -a`
 
 Path validation rejects option-like paths, pathspec magic, `..` escapes, symlink escapes, and sandbox-denied paths. Refs/remotes/tags are validated and passed as argv (no shell). The tool runs in `executionMode: "sequential"`. Network is isolated by default (`git.network: true` opts in; required for fetch/pull/push). SSH-signed commits require `ssh.enabled: true` in `agent/sandbox.json` (exposes `~/.ssh` and forwarded `SSH_AUTH_SOCK` read-only, bypasses system `ssh_config`), or `sign: false` as a deliberate opt-out; hooks run inside the sandbox and may need `network` or `skipHooks`.
 
@@ -30,7 +32,12 @@ Sandboxed GitHub CLI (`gh`) operations with host auth forwarded only to that inv
 - `issue_list`, `issue_view`, `issue_create`, `issue_comment`, `issue_close`
 - `run_list`, `run_view` (logs)
 - `api` (`method`, `endpoint`, `fields`, `headers`) for arbitrary GitHub REST endpoints
-- `raw` (`args[]`) for other gh subcommands (argv only, no shell)
+- `run` (`command`, `args[]`) for any gh subcommand (argv only, no shell), e.g. `command: "release"`, `args: ["list"]`
+- `help` (`topic`, e.g. `release create`) — runs `gh help <topic>` for the installed version
+- `version` — installed gh path/version and detected auth source
+- `raw` (`args[]`) — compatibility alias for full argv; prefer `run`/`help`
+
+The generic `run`/`help` actions delegate to the installed gh, so new commands and flags work without extension changes. Results are version/command-surface discovery rather than a frozen hand-written map. Use the `version` action (or `/devtools status`) to check availability; typed actions fail with an install hint when gh is absent. `repo_view` for the current repository falls back to `git remote get-url origin` + branch when gh is not installed (reported as `details.fallback: "git"`); other GitHub operations have no git equivalent and fail explicitly.
 
 The tool resolves the host token from `GH_TOKEN`/`GITHUB_TOKEN` or `gh auth token` and passes it only as `GH_TOKEN` to the sandboxed gh process (never prints/stores it). With an injected token only the host `config.yml` is mounted read-only (not `hosts.yml`, avoiding bogus keyring-account errors in `auth status`). Output is non-interactive (`GH_PROMPT_DISABLED=1`, `GH_PAGER=cat`). GitHub network access is controlled by `gh.network` (default false; enabled in this config).
 

@@ -9,7 +9,7 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { createSandboxRuntime, type SandboxRuntime } from "../shared/sandbox.ts";
+import { createSandboxRuntime, findExecutable, type SandboxRuntime } from "../shared/sandbox.ts";
 import { loadDevtoolsConfig, devtoolsConfigPath } from "./config.ts";
 import {
   discoverChecks,
@@ -22,6 +22,7 @@ import {
   buildCheckoutArgs,
   buildCommitCommand,
   buildFetchArgs,
+  buildGitHelpArgs,
   buildPullArgs,
   buildPushArgs,
   buildStashArgs,
@@ -32,20 +33,25 @@ import {
   getGitStatus,
   gitFailure,
   isGitOk,
+  probeGit,
   runGit,
   validateGitPaths,
   validateRef,
   type GitContext,
+  type GitProbe,
   type GitStashAction,
 } from "./git.ts";
 import {
   buildGhArgs,
   ghFailure,
   isGhOk,
+  parseGitRemote,
+  probeGh,
   runGh,
   type GhCommandParams,
   type GhContext,
   type GhMergeMethod,
+  type GhProbe,
 } from "./gh.ts";
 import {
   formatProjectDiagnostics,
@@ -73,6 +79,10 @@ function toWorkspaceRelative(path: string, workspace: string): string {
   return path.split(sep).join("/");
 }
 
+function redactRemoteUrl(remote: string): string {
+  return remote.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/i, "$1***@");
+}
+
 function nestedText(result: NestedToolResult | undefined): string {
   if (!result?.content) return "";
   return result.content
@@ -86,6 +96,52 @@ function severityFromLspNumber(severity: unknown): "error" | "warning" | "info" 
   if (severity === 3) return "info";
   if (severity === 4) return "hint";
   return "error";
+}
+
+function formatGitProbe(probe: GitProbe): string {
+  if (!probe.available) return "not installed on PATH";
+  const version = probe.version ? `v${probe.version}` : "version unknown";
+  const where = probe.executable ? ` (${probe.executable})` : "";
+  return `${version}${where}${probe.error ? `, probe error: ${probe.error}` : ""}`;
+}
+
+function formatGhProbe(probe: GhProbe): string {
+  if (!probe.available) return "not installed on PATH";
+  const version = probe.version ? `v${probe.version}` : "version unknown";
+  const where = probe.executable ? ` (${probe.executable})` : "";
+  const auth = probe.authSource === "none" ? "no token detected" : `auth=${probe.authSource}`;
+  return `${version}${where}, ${auth}${probe.error ? `, probe error: ${probe.error}` : ""}`;
+}
+
+async function gitRepoViewFallback(ctx: GitContext): Promise<{ text: string; details: Record<string, unknown> }> {
+  const remoteResult = await runGit(ctx, ["remote", "get-url", "origin"], { network: false });
+  if (!isGitOk(remoteResult)) {
+    throw new Error(
+      "gh is not installed and this repository has no usable 'origin' remote. Install GitHub CLI (https://cli.github.com) for GitHub operations, or use the git tool for local work.",
+    );
+  }
+  const remote = remoteResult.stdout.trim();
+  const displayRemote = redactRemoteUrl(remote);
+  const info = parseGitRemote(remote);
+  const branchResult = await runGit(ctx, ["rev-parse", "--abbrev-ref", "HEAD"], { network: false });
+  const branch = isGitOk(branchResult) ? branchResult.stdout.trim() : "";
+  const lines = [
+    `repo: ${info?.repo ?? "(unrecognized remote)"}`,
+    `remote: ${displayRemote}`,
+    ...(info ? [`host: ${info.host}`] : []),
+    ...(branch ? [`branch: ${branch}`] : []),
+    "gh is not installed; showing git remote details instead.",
+  ];
+  return {
+    text: lines.join("\n"),
+    details: {
+      fallback: "git",
+      repo: info?.repo ?? null,
+      host: info?.host ?? null,
+      remote: displayRemote,
+      branch,
+    },
+  };
 }
 
 function convertLspDiagnostics(
@@ -162,10 +218,11 @@ export default function (pi: ExtensionAPI) {
     name: "git",
     label: "Git",
     description:
-      "Sandbox-aware structured git operations: status, diff, log, show, branches, add, unstage, commit, fetch, pull, push, checkout, tag, stash. Runs git inside the bubblewrap sandbox.",
+      "Sandbox-aware structured git operations: status, diff, log, show, branches, add, unstage, commit, fetch, pull, push, checkout, tag, stash, plus version/help for on-demand docs. Runs git inside the bubblewrap sandbox.",
     promptSnippet: "Inspect or update git state with structured output",
     promptGuidelines: [
       "Use git status/diff/log/show/branches instead of raw bash git for common inspection; use git add/commit/push when asked to commit or publish changes.",
+      "Use git help with a command (e.g. \"stash push\") or without a topic to list commands, and git version to check the installed git, before relying on unfamiliar flags. Use web_search for upstream release notes.",
       "The git tool is sandboxed: network is disabled in agent/devtools.json unless git.network is true; enable sandbox.json ssh for SSH signing/agent forwarding.",
     ],
     parameters: Type.Object({
@@ -184,7 +241,10 @@ export default function (pi: ExtensionAPI) {
         "checkout",
         "tag",
         "stash",
+        "version",
+        "help",
       ] as const),
+      topic: Type.Optional(Type.String({ description: "Command/subcommand for help, e.g. \"stash push\"" })),
       paths: Type.Optional(Type.Array(Type.String({ description: "Workspace-relative paths" }))),
       path: Type.Optional(Type.String({ description: "Single path filter / target" })),
       staged: Type.Optional(Type.Boolean({ description: "Diff staged changes" })),
@@ -232,6 +292,23 @@ export default function (pi: ExtensionAPI) {
         signal,
       };
       const action = params.action as string;
+      if (action === "version") {
+        const probe = await probeGit(gitCtx);
+        return {
+          content: [{ type: "text" as const, text: `git: ${formatGitProbe(probe)}` }],
+          details: { action, ...probe },
+        };
+      }
+      if (action === "help") {
+        const args = buildGitHelpArgs({ topic: params.topic });
+        const result = await runGit(gitCtx, args, { timeoutSec: params.timeoutSec, network: false });
+        const text = result.combined.trim() || result.stdout.trim();
+        if (!isGitOk(result) && !text) throw gitFailure(result, "help");
+        return {
+          content: [{ type: "text" as const, text: text || "(no help output)" }],
+          details: { action, args, exitCode: result.exitCode, truncated: result.truncated },
+        };
+      }
       const rawPaths = [...(params.paths ?? []), ...(params.path ? [params.path] : [])];
       if (action === "status") {
         const { status, result } = await getGitStatus(gitCtx);
@@ -414,11 +491,12 @@ export default function (pi: ExtensionAPI) {
     name: "gh",
     label: "GitHub CLI",
     description:
-      "Sandbox-aware GitHub CLI (gh): auth status, repo view, pull requests, issues, Actions runs, and GitHub REST API. Runs gh inside bubblewrap with the host gh token forwarded only to this invocation.",
-    promptSnippet: "Use gh for GitHub PRs, issues, Actions runs, and API queries",
+      "Sandbox-aware GitHub CLI (gh): auth/repo/PR/issue/Actions actions, arbitrary API, and run/help/version passthrough for the full CLI. Probes the installed gh version/auth and falls back to git remote details for repo_view when gh is absent. Runs gh inside bubblewrap with the host gh token forwarded only to this invocation.",
+    promptSnippet: "Use gh for GitHub PRs, issues, Actions runs, API queries, and any other gh command",
     promptGuidelines: [
       "Use gh instead of raw curl/network commands for GitHub operations; it runs sandboxed with controlled network access and host gh auth.",
-      "Use gh api for arbitrary GitHub REST endpoints and raw only for gh subcommands not covered by structured actions.",
+      "Use gh run for any gh subcommand without a structured action, and gh help <topic> to discover flags for the installed version instead of guessing. Use gh version to check the installed version/auth state, and web_search for upstream release notes.",
+      "Use gh api for arbitrary GitHub REST endpoints and raw only as a compatibility alias for full argv. If gh is not installed, use the git tool for local repository work.",
     ],
     parameters: Type.Object({
       action: StringEnum([
@@ -440,6 +518,9 @@ export default function (pi: ExtensionAPI) {
         "run_view",
         "api",
         "raw",
+        "version",
+        "help",
+        "run",
       ] as const),
       host: Type.Optional(Type.String({ description: "GitHub hostname for auth_status" })),
       repo: Type.Optional(Type.String({ description: "GitHub repo (owner/repo)" })),
@@ -471,7 +552,9 @@ export default function (pi: ExtensionAPI) {
       headers: Type.Optional(Type.Array(Type.String({ description: "Extra HTTP header (Name: value)" }))),
       log: Type.Optional(Type.Boolean({ description: "run_view --log" })),
       logFailed: Type.Optional(Type.Boolean({ description: "run_view --log-failed" })),
-      args: Type.Optional(Type.Array(Type.String({ description: "Arguments for action=raw" }))),
+      args: Type.Optional(Type.Array(Type.String({ description: "Arguments for action=raw or action=run" }))),
+      command: Type.Optional(Type.String({ description: "gh command for action=run, e.g. \"release\"" })),
+      topic: Type.Optional(Type.String({ description: "Help topic/command path for action=help, e.g. \"release create\"" })),
       timeoutSec: Type.Optional(Type.Number({ description: "Timeout override in seconds" })),
     }),
     executionMode: "sequential",
@@ -491,8 +574,29 @@ export default function (pi: ExtensionAPI) {
         config,
         signal,
       };
+      if (action === "version") {
+        const probe = await probeGh(ghCtx);
+        return {
+          content: [{ type: "text" as const, text: `gh: ${formatGhProbe(probe)}` }],
+          details: { action, ...probe },
+        };
+      }
+      if (findExecutable("gh", runtime.user) === undefined) {
+        if (action === "repo_view" && !params.repo) {
+          const fallback = await gitRepoViewFallback({ agentDir, workspace, runtime, config, signal });
+          return {
+            content: [{ type: "text" as const, text: fallback.text }],
+            details: { action, ...fallback.details },
+          };
+        }
+        throw new Error(
+          "gh (GitHub CLI) is not installed or not on PATH. Install GitHub CLI (https://cli.github.com) for GitHub operations; use the git tool for local repository work.",
+        );
+      }
       const ghParams: GhCommandParams = {
         action,
+        ...(params.command !== undefined ? { command: params.command } : {}),
+        ...(params.topic !== undefined ? { topic: params.topic } : {}),
         ...(params.host !== undefined ? { host: params.host } : {}),
         ...(params.repo !== undefined ? { repo: params.repo } : {}),
         ...(params.target !== undefined ? { target: params.target } : {}),
@@ -518,7 +622,10 @@ export default function (pi: ExtensionAPI) {
         ...(params.args !== undefined ? { args: params.args } : {}),
       };
       const args = buildGhArgs(ghParams);
-      const result = await runGh(ghCtx, args, { timeoutSec: params.timeoutSec });
+      const result = await runGh(ghCtx, args, {
+        timeoutSec: params.timeoutSec,
+        ...(action === "help" ? { network: false } : {}),
+      });
       if (!isGhOk(result)) {
         const failingChecks =
           action === "pr_checks" &&
@@ -910,16 +1017,34 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerCommand("devtools", {
     description: "Show devtools config: /devtools [status]",
-    handler: (_args, ctx: ExtensionContext) => {
-      const config = loadDevtoolsConfig(getAgentDir());
+    handler: async (_args, ctx: ExtensionContext) => {
+      const agentDir = getAgentDir();
+      const config = loadDevtoolsConfig(agentDir);
+      let ghProbe: GhProbe | null = null;
+      let gitProbe: GitProbe | null = null;
+      if (config.enabled) {
+        try {
+          const workspace = resolve(ctx.cwd);
+          const runtime = await createSandboxRuntime(agentDir, workspace);
+          const base = { agentDir, workspace, runtime, config };
+          const probes = await Promise.all([
+            config.gh.enabled ? probeGh(base) : null,
+            config.git.enabled ? probeGit(base) : null,
+          ]);
+          ghProbe = probes[0];
+          gitProbe = probes[1];
+        } catch {
+          // Best-effort probes; config still prints when the sandbox cannot start.
+        }
+      }
       const lines = [
         `devtools: ${config.enabled ? "enabled" : "disabled"}`,
-        `git: ${config.git.enabled ? `enabled, network=${config.git.network ? "shared" : "isolated"}` : "disabled"}`,
-        `gh: ${config.gh.enabled ? `enabled, network=${config.gh.network ? "shared" : "isolated"}, tokenFromHost=${config.gh.tokenFromHost}, configDir=${config.gh.configDir}` : "disabled"}`,
+        `git: ${config.git.enabled ? `enabled, ${gitProbe ? formatGitProbe(gitProbe) : "probe unavailable"}, network=${config.git.network ? "shared" : "isolated"}` : "disabled"}`,
+        `gh: ${config.gh.enabled ? `enabled, ${ghProbe ? formatGhProbe(ghProbe) : "probe unavailable"}, network=${config.gh.network ? "shared" : "isolated"}, tokenFromHost=${config.gh.tokenFromHost}, configDir=${config.gh.configDir}` : "disabled"}`,
         `checks: ${config.checks.enabled ? `enabled, auto=${config.checks.auto}, custom=${Object.keys(config.checks.commands).length}` : "disabled"}`,
         `diagnostics: ${config.diagnostics.enabled ? `lsp=${config.diagnostics.includeLsp}, checks=${config.diagnostics.includeChecks}` : "disabled"}`,
         `review: ${config.review.enabled ? `enabled, maxDiff=${config.review.maxDiffBytes}` : "disabled"}`,
-        `config: ${devtoolsConfigPath(getAgentDir())}`,
+        `config: ${devtoolsConfigPath(agentDir)}`,
       ];
       ctx.ui.notify(lines.join("\n"), "info");
       return Promise.resolve();

@@ -179,12 +179,81 @@ export function formatGitBranches(branches: readonly GitBranchInfo[]): string {
     .join("\n");
 }
 
+export function parseGitVersion(output: string): string | null {
+  const match = /git version\s+(\S+)/.exec(output);
+  return match?.[1] ?? null;
+}
+
+const PROBE_TTL_MS = 5 * 60_000;
+const PROBE_MISSING_TTL_MS = 30_000;
+
+export interface GitProbe {
+  available: boolean;
+  executable: string | null;
+  version: string | null;
+  error: string | null;
+}
+
+interface CachedGitProbe {
+  checkedAt: number;
+  probe: GitProbe;
+}
+
+const probeCache = new Map<string, CachedGitProbe>();
+
+/** Probe the installed git version; results are cached briefly. */
+export async function probeGit(ctx: GitContext, options: { force?: boolean } = {}): Promise<GitProbe> {
+  const executable = findExecutable("git", ctx.runtime.user) ?? null;
+  const key = executable ?? "<missing>";
+  const cached = probeCache.get(key);
+  const ttl = cached?.probe.available ? PROBE_TTL_MS : PROBE_MISSING_TTL_MS;
+  if (!options.force && cached && Date.now() - cached.checkedAt < ttl) return cached.probe;
+
+  let version: string | null = null;
+  let error: string | null = null;
+  if (executable) {
+    try {
+      const result = await runGit(ctx, ["--version"], { network: false, timeoutSec: 15, maxOutputBytes: 8 * 1024 });
+      version = parseGitVersion(result.combined || result.stdout || result.stderr);
+      if (!version) error = result.error ?? `git --version exited ${result.exitCode ?? "?"}`;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+  const probe: GitProbe = {
+    available: executable !== null,
+    executable,
+    version,
+    error,
+  };
+  probeCache.set(key, { checkedAt: Date.now(), probe });
+  return probe;
+}
+
 export function validateRef(ref: string): string {
   const clean = ref.trim();
   if (!clean || clean.startsWith("-") || /[\s\0;`$|&<>]/.test(clean) || /[:?*[\\]/.test(clean) || clean.includes("..")) {
     throw new Error(`Invalid git ref: ${JSON.stringify(ref)}`);
   }
   return clean;
+}
+
+export interface GitHelpOptions {
+  topic?: string | undefined;
+}
+
+/** Build `git help -a` (topic omitted) or `git <topic> -h` (portable, no man page needed). */
+export function buildGitHelpArgs(options: GitHelpOptions = {}): string[] {
+  const topic = options.topic?.trim();
+  if (!topic) return ["help", "-a"];
+  const tokens = topic.split(/\s+/);
+  if (tokens.length > 4) throw new Error("git help topic is too long (max 4 words).");
+  for (const token of tokens) {
+    if (!/^[a-z][a-z0-9-]*$/.test(token)) {
+      throw new Error(`Invalid git help topic: ${JSON.stringify(options.topic)}`);
+    }
+  }
+  return [...tokens, "-h"];
 }
 
 export interface GitCommitOptions {

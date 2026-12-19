@@ -80,14 +80,18 @@ Layout:
   `diagnostics`, `review` tools; config in `agent/devtools.json`; pure
   parsers/config/tests. `git` covers status/diff/log/show/branches/add/unstage/
   commit (amend `--no-edit`, signing)/fetch/pull/push/checkout/tag/stash with
-  validated refs/argv. `gh` wraps auth status, repo/PR/issue/Actions actions,
-  generic `api`, and `raw`; host auth (`GH_TOKEN`/`GITHUB_TOKEN` or host
-  `gh auth token`) is injected only into that sandboxed process as `GH_TOKEN`
-  (mount only `config.yml` when token is injected, never `hosts.yml`; default
-  `gh.network: false`, enabled in this config). Diagnostics calls the `lsp`
-  tool via `ctx.executeTool` and parses check output; check detection covers
-  package scripts, Cargo, pytest (`python` on Windows, `python3` elsewhere),
-  .NET (`dotnet`), PowerShell Pester (Windows), Nix flake and Makefile targets.
+  validated refs/argv, plus `version`/`help` for on-demand docs. `gh` wraps auth
+  status, repo/PR/issue/Actions actions, generic `api`, `run`/`help`/`version`
+  passthrough for the full CLI, and `raw`; host auth (`GH_TOKEN`/`GITHUB_TOKEN`
+  or host `gh auth token`) is injected only into that sandboxed process as
+  `GH_TOKEN` (mount only `config.yml` when token is injected, never `hosts.yml`;
+  default `gh.network: false`, enabled in this config). Version/auth probes are
+  cached briefly; when `gh` is absent, `repo_view` falls back to `git remote`
+  for the current repo and other actions fail with an install hint. Diagnostics
+  calls the `lsp` tool via `ctx.executeTool` and parses check output; check
+  detection covers package scripts, Cargo, pytest (`python` on Windows,
+  `python3` elsewhere), .NET (`dotnet`), PowerShell Pester (Windows), Nix flake
+  and Makefile targets.
 - `agent/extensions/settings-menu/` — `/config` and `/preferences` immersive TUI
   menu using `pi-tui` `SettingsList` (categories, submenus, search, mouse) with
   per-option explanations; writes `agent/*.json` via `withFileMutationQueue`.
