@@ -117,6 +117,26 @@ const RG_JSON = [
   JSON.stringify({ type: "summary", data: { elapsed_total: { human: "0.001s" } } }),
 ].join("\n");
 
+test("formatGrep deduplicates overlapping context lines and prefers matches", () => {
+  const result: GrepParseResult = {
+    hits: [
+      { path: "a.ts", line: 10, column: 0, text: "before", context: true },
+      { path: "a.ts", line: 11, column: 3, text: "hit", context: false },
+      { path: "a.ts", line: 10, column: 0, text: "before", context: true },
+      { path: "a.ts", line: 11, column: 3, text: "hit-again", context: false },
+      { path: "a.ts", line: 12, column: 0, text: "after", context: true },
+    ],
+    files: ["a.ts"],
+    counts: [{ path: "a.ts", count: 1 }],
+    matchCount: 1,
+  };
+  const text = formatGrep(result, { mode: "content", maxResults: 20, maxBytes: 4096 });
+  assert.equal(text.split("\n").filter((line) => line.includes("before")).length, 1);
+  assert.equal(text.split("\n").filter((line) => line.includes("hit")).length, 1);
+  assert.match(text, /a\.ts:11:3:hit-again/);
+  assert.match(text, /a\.ts-12-after/);
+});
+
 test("parseGrepJson: matches, context, multiline text, files and counts", () => {
   const parsed = parseGrepJson(RG_JSON);
   assert.equal(parsed.matchCount, 2);

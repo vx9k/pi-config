@@ -114,6 +114,30 @@ export interface GrepParseResult {
   matchCount: number;
 }
 
+/**
+ * Collapse overlapping context windows. rg can repeat the same physical line
+ * for adjacent matches; a match wins over context, later matches on the same
+ * line win over earlier duplicates, and one line is rendered once.
+ */
+export function dedupeGrepHits(hits: readonly GrepHit[]): GrepHit[] {
+  const byLine = new Map<string, number>();
+  const out: GrepHit[] = [];
+  for (const hit of hits) {
+    const key = hit.path + "\u0000" + String(hit.line);
+    const index = byLine.get(key);
+    if (index === undefined) {
+      byLine.set(key, out.length);
+      out.push(hit);
+      continue;
+    }
+    const existing = out[index];
+    if (existing === undefined) continue;
+    if (existing.context && !hit.context) out[index] = hit;
+    else if (!existing.context && !hit.context) out[index] = hit;
+  }
+  return out;
+}
+
 function decodeField(field: unknown): string {
   if (field === null || typeof field !== "object") return "";
   const record = field as Record<string, unknown>;
@@ -257,10 +281,11 @@ export function formatGrep(result: GrepParseResult, opts: GrepFormatOptions): st
   }
 
   const cap = Math.max(1, opts.maxResults);
+  const distinctHits = dedupeGrepHits(result.hits);
   // Keep whole file groups: cut on a match boundary, never mid-group.
   let matchedShown = 0;
   let lastHitIndex = -1;
-  for (const [i, hit] of result.hits.entries()) {
+  for (const [i, hit] of distinctHits.entries()) {
     if (!hit.context) {
       if (matchedShown >= cap) break;
       matchedShown++;
@@ -269,7 +294,7 @@ export function formatGrep(result: GrepParseResult, opts: GrepFormatOptions): st
       lastHitIndex = i;
     }
   }
-  const hits = result.hits.slice(0, lastHitIndex + 1);
+  const hits = distinctHits.slice(0, lastHitIndex + 1);
 
   const lines: string[] = [];
   let currentPath = "";
