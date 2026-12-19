@@ -81,8 +81,8 @@ Layout:
   parsers/config/tests. `git` covers status/diff/log/show/branches/add/unstage/
   commit (amend `--no-edit`, signing)/fetch/pull/push/checkout/tag/stash with
   validated refs/argv, plus `run`/`version`/`help` for the full installed CLI
-  and on-demand docs. `gh` wraps auth
-  status, repo/PR/issue/Actions actions, generic `api`, `run`/`help`/`version`
+  and on-demand docs. `gh` wraps auth status, repo/PR/issue/Actions actions,
+  generic `api`, `run`/`help`/`version`
   passthrough for the full CLI, and `raw`; host auth (`GH_TOKEN`/`GITHUB_TOKEN`
   or host `gh auth token`) is injected only into that sandboxed process as
   `GH_TOKEN` (mount only `config.yml` when token is injected, never `hosts.yml`;
@@ -90,9 +90,13 @@ Layout:
   cached briefly; when `gh` is absent, `repo_view` falls back to `git remote`
   for the current repo and other actions fail with an install hint. Diagnostics
   calls the `lsp` tool via `ctx.executeTool` and parses check output; check
-  detection covers package scripts, Cargo, pytest (`python` on Windows,
-  `python3` elsewhere), .NET (`dotnet`), PowerShell Pester (Windows), Nix flake
-  and Makefile targets.
+  detection covers package scripts (including nested monorepo packages with
+  path-scoped ids and `cwd`), Cargo, Go, Swift, Maven/Gradle, Ruby, pytest
+  (`python` on Windows, `python3` elsewhere), .NET (`dotnet`), PowerShell Pester
+  (Windows), Nix flake and Makefile targets. Checks stream progress and support
+  bounded `concurrency`; diagnostics parse JSON/SARIF/ESLint/LSP/Ruff
+  automatically and accept configurable `diagnostics.patterns`; review includes
+  size-capped untracked files and works without commits via the empty tree.
 - `agent/extensions/settings-menu/` — `/config` and `/preferences` immersive TUI
   menu using `pi-tui` `SettingsList` (categories, submenus, search, mouse) with
   per-option explanations; writes `agent/*.json` via `withFileMutationQueue`.

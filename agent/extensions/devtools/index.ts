@@ -28,10 +28,13 @@ import {
   buildPushArgs,
   buildStashArgs,
   buildTagCommand,
+  collectUntrackedReview,
+  detectDefaultBase,
   formatGitBranches,
   formatGitStatus,
   getGitBranches,
   getGitStatus,
+  getUntrackedFiles,
   gitFailure,
   isGitOk,
   probeGit,
@@ -664,19 +667,21 @@ export default function (pi: ExtensionAPI) {
     name: "checks",
     label: "Checks",
     description:
-      "Discover and run sandboxed project checks (tests, typecheck, lint, build). Supports auto-detection plus custom commands from agent/devtools.json.",
+      "Discover and run sandboxed project checks (tests, typecheck, lint, build). Auto-detects root and monorepo package scripts plus Cargo, Go, Swift, Maven/Gradle, Ruby, Python, Nix, Make and .NET; supports custom commands, bounded parallel runs, and streamed progress.",
     promptSnippet: "List or run project checks (tests/typecheck/lint/build) in the sandbox",
     promptGuidelines: [
       "Use checks list to see available project checks and checks run to execute selected checks in the sandbox instead of ad-hoc shell commands.",
+      "checks run defaults to sequential execution; pass concurrency (1-8) only for independent checks that do not share build directories, ports, or output files.",
     ],
     parameters: Type.Object({
       action: StringEnum(["list", "run"] as const),
       name: Type.Optional(Type.String({ description: "Run a single check id" })),
       names: Type.Optional(Type.Array(Type.String({ description: "Run selected check ids" }))),
+      concurrency: Type.Optional(Type.Number({ description: "Max checks to run in parallel (1-8, default 1)" })),
       timeoutSec: Type.Optional(Type.Number({ description: "Timeout override per check" })),
     }),
     executionMode: "sequential",
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const agentDir = getAgentDir();
       const config = loadDevtoolsConfig(agentDir);
       if (!config.enabled || !config.checks.enabled) {
@@ -706,11 +711,40 @@ export default function (pi: ExtensionAPI) {
         };
       }
       const runtime = await createSandboxRuntime(agentDir, workspace);
-      const results: CheckRunResult[] = [];
-      for (const check of selected) {
-        if (signal?.aborted) break;
-        results.push(
-          await executeCheck({
+      const requestedConcurrency = Number.isFinite(params.concurrency) ? (params.concurrency ?? 1) : 1;
+      const concurrency = Math.min(8, Math.max(1, Math.floor(requestedConcurrency)));
+      const results: (CheckRunResult | undefined)[] = new Array<CheckRunResult | undefined>(selected.length);
+      const running = new Map<string, string>();
+      let lastUpdateAt = 0;
+      const emitProgress = (force = false) => {
+        if (!onUpdate) return;
+        const now = Date.now();
+        if (!force && now - lastUpdateAt < 200) return;
+        lastUpdateAt = now;
+        const done = results.filter((result) => result !== undefined).length;
+        const tails = [...running.entries()].map(([id, tail]) => `  ${id}: ${tail}`);
+        const text = `Running checks (${done}/${selected.length}, concurrency ${concurrency})...${tails.length > 0 ? `\n${tails.join("\n")}` : ""}`;
+        onUpdate({
+          content: [{ type: "text" as const, text }],
+          details: {
+            phase: "checks",
+            done,
+            total: selected.length,
+            concurrency,
+            running: [...running.keys()],
+          },
+        });
+      };
+      let cursor = 0;
+      const worker = async () => {
+        while (!signal?.aborted) {
+          const index = cursor;
+          cursor += 1;
+          const check = selected[index];
+          if (!check) return;
+          running.set(check.id, "starting...");
+          emitProgress(true);
+          const result = await executeCheck({
             agentDir,
             workspace,
             runtime,
@@ -718,14 +752,30 @@ export default function (pi: ExtensionAPI) {
             check,
             timeoutOverrideSec: params.timeoutSec,
             signal,
-          }),
-        );
-      }
+            onData: (chunk, stream) => {
+              const line = chunk
+                .toString("utf8")
+                .split(/\r?\n/)
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .at(-1);
+              if (line) running.set(check.id, `${stream === "stderr" ? "!" : ""}${line.slice(0, 160)}`);
+              emitProgress();
+            },
+          });
+          running.delete(check.id);
+          results[index] = result;
+          emitProgress(true);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, selected.length) }, () => worker()));
+      const completed = results.filter((result): result is CheckRunResult => result !== undefined);
       return {
-        content: [{ type: "text" as const, text: formatCheckResults(results) }],
+        content: [{ type: "text" as const, text: formatCheckResults(completed) }],
         details: {
           action: "run",
-          results: results.map((r) => ({
+          concurrency,
+          results: completed.map((r) => ({
             id: r.id,
             kind: r.kind,
             command: r.command,
@@ -746,10 +796,10 @@ export default function (pi: ExtensionAPI) {
     name: "diagnostics",
     label: "Diagnostics",
     description:
-      "Aggregate project diagnostics from active LSP servers and configured checks (typecheck/lint/check), grouped by file/line/severity.",
+      "Aggregate project diagnostics from active LSP servers and configured checks (typecheck/lint/check), grouped by file/line/severity. Auto-parses JSON, SARIF, ESLint/LSP/Ruff output plus common compiler text and custom regex patterns.",
     promptSnippet: "Aggregate LSP + check diagnostics across the project",
     promptGuidelines: [
-      "Use diagnostics after larger edits to aggregate LSP and typecheck/lint failures before reporting completion.",
+      "Use diagnostics after larger edits to aggregate LSP and typecheck/lint failures before reporting completion. Structured tool output (JSON/SARIF) is parsed automatically; use diagnostics.patterns for tools with custom text formats.",
     ],
     parameters: Type.Object({
       path: Type.Optional(Type.String({ description: "Limit to a workspace file or directory" })),
@@ -819,7 +869,7 @@ export default function (pi: ExtensionAPI) {
               if (fromDetails.length > 0) diagnostics.push(...fromDetails);
               else {
                 const text = nestedText(nested);
-                diagnostics.push(...parseDiagnostics(text, "lsp", workspace));
+                diagnostics.push(...parseDiagnostics(text, "lsp", workspace, { patterns: config.diagnostics.patterns }));
               }
             } else {
               lspInfo["ok"] = false;
@@ -866,7 +916,7 @@ export default function (pi: ExtensionAPI) {
             timedOut: result.timedOut,
             durationMs: result.durationMs,
           });
-          diagnostics.push(...parseDiagnostics(result.combined, `check:${check.id}`, workspace));
+          diagnostics.push(...parseDiagnostics(result.combined, `check:${check.id}`, workspace, { patterns: config.diagnostics.patterns }));
         }
       }
 
@@ -898,14 +948,16 @@ export default function (pi: ExtensionAPI) {
     name: "review",
     label: "Review",
     description:
-      "Code review/diff helper: summarize changed files, totals, tests touched, untracked files, secret/sensitive-file risks, and diff patch.",
+      "Code review/diff helper: summarize changed files, totals, tests touched, untracked files, secret/sensitive-file risks, and diff patch. Includes untracked files in working-tree diffs and supports repositories without commits.",
     promptSnippet: "Review current or branch diff with risk and test-file summary",
     promptGuidelines: [
       "Use review before committing or when asked to review changes; it provides structured diff stats and risk warnings without leaving the sandbox.",
     ],
     parameters: Type.Object({
       action: StringEnum(["diff", "review"] as const),
-      base: Type.Optional(Type.String({ description: "Base ref for branch review (merge-base .. HEAD)" })),
+      base: Type.Optional(
+        Type.String({ description: "Base ref for branch review (merge-base .. HEAD), or \"auto\"" }),
+      ),
       staged: Type.Optional(Type.Boolean({ description: "Review staged changes only" })),
       path: Type.Optional(Type.String({ description: "Limit to a workspace path" })),
       maxBytes: Type.Optional(Type.Number({ description: "Max diff bytes (default from config)" })),
@@ -933,34 +985,63 @@ export default function (pi: ExtensionAPI) {
       const safePaths = params.path
         ? await validateGitPaths([params.path], { workspace, runtime })
         : [];
+      const requestedBase =
+        params.base === "auto" ? await detectDefaultBase(gitCtx) : params.base;
+      if (params.base === "auto" && !requestedBase) {
+        throw new Error("Could not detect a default base branch; pass base explicitly.");
+      }
+      const hasBase = requestedBase !== undefined;
+      let reviewBase = "HEAD";
+      let headExists = true;
+      if (!hasBase) {
+        const headRes = await runGit(gitCtx, ["rev-parse", "--verify", "--quiet", "HEAD"], { network: false });
+        headExists = isGitOk(headRes);
+        if (!headExists) {
+          const nullDevice = runtime.platform.isWindows ? "NUL" : "/dev/null";
+          const emptyTree = await runGit(gitCtx, ["hash-object", "-t", "tree", nullDevice], { network: false });
+          if (!isGitOk(emptyTree)) throw gitFailure(emptyTree, "hash-object");
+          reviewBase = emptyTree.stdout.trim();
+        }
+      }
       let diffFlags: string[];
       let scopeLabel: string;
-      if (params.base) {
-        const base = validateRef(params.base);
+      if (requestedBase) {
+        const base = validateRef(requestedBase);
         const mergeBaseRes = await runGit(gitCtx, ["merge-base", base, "HEAD"]);
         if (!isGitOk(mergeBaseRes)) throw gitFailure(mergeBaseRes, "merge-base");
         const mergeBase = mergeBaseRes.stdout.trim();
         diffFlags = [mergeBase, "HEAD"];
         scopeLabel = `${base}...HEAD`;
       } else if (params.staged) {
-        diffFlags = ["--cached", "HEAD"];
-        scopeLabel = "staged";
+        diffFlags = ["--cached", reviewBase];
+        scopeLabel = headExists ? "staged" : "staged (no commits)";
       } else {
-        diffFlags = ["HEAD"];
-        scopeLabel = "working tree";
+        diffFlags = [reviewBase];
+        scopeLabel = headExists ? "working tree" : "working tree (no commits)";
       }
       const numstatArgs = ["diff", ...diffFlags, "--numstat"];
       if (safePaths.length > 0) numstatArgs.push("--", ...safePaths);
       const numstatRes = await runGit(gitCtx, numstatArgs);
       if (!isGitOk(numstatRes)) throw gitFailure(numstatRes, "diff --numstat");
-      const files = parseNumstat(numstatRes.stdout);
+      let files = parseNumstat(numstatRes.stdout);
       const diffArgs = ["diff", ...diffFlags];
       if (safePaths.length > 0) diffArgs.push("--", ...safePaths);
       const diffRes = await runGit(gitCtx, diffArgs, { maxOutputBytes: maxBytes });
       if (!isGitOk(diffRes)) throw gitFailure(diffRes, "diff");
-      const diffText = diffRes.stdout;
-      const statusRes = await getGitStatus(gitCtx).catch(() => undefined);
-      const untracked = statusRes?.status.untracked ?? [];
+      let diffText = diffRes.stdout;
+      let diffTruncated = diffRes.truncated;
+      const untracked = !hasBase && !params.staged ? await getUntrackedFiles(gitCtx).catch(() => []) : [];
+      if (!hasBase && !params.staged && untracked.length > 0 && !diffTruncated) {
+        const remaining = maxBytes - Buffer.byteLength(diffText);
+        if (remaining > 0) {
+          const added = await collectUntrackedReview(gitCtx, untracked, safePaths, remaining);
+          files = [...files, ...added.files];
+          if (added.diff) diffText = `${diffText.trimEnd()}\n${added.diff}`;
+          diffTruncated = added.truncated;
+        } else {
+          diffTruncated = true;
+        }
+      }
       const risks: DiffRisk[] = scanDiffRisks(diffText);
       for (const file of files) {
         if (/(^|\/)(\.env(\.|$)|id_rsa|id_ed25519|credentials|secrets?\.(json|ya?ml)|.*\.(pem|key))$/i.test(file.path)) {
@@ -995,7 +1076,7 @@ export default function (pi: ExtensionAPI) {
           `  ${file.binary ? "BIN" : `+${file.insertions} -${file.deletions}`} ${file.path}`,
         );
       }
-      if (untracked.length > 0 && !params.base) {
+      if (untracked.length > 0 && !hasBase) {
         lines.push(`Untracked (${untracked.length}): ${untracked.slice(0, 30).join(", ")}${untracked.length > 30 ? " ..." : ""}`);
       }
       if (testFiles.length > 0) lines.push(`Tests touched: ${testFiles.join(", ")}`);
@@ -1009,7 +1090,7 @@ export default function (pi: ExtensionAPI) {
         );
       }
       if (diffText.trim()) {
-        lines.push(diffRes.truncated ? `Diff excerpt (truncated at ${maxBytes} bytes):` : "Diff:");
+        lines.push(diffTruncated ? `Diff excerpt (truncated at ${maxBytes} bytes):` : "Diff:");
         lines.push(diffText.trimEnd());
       } else {
         lines.push("(no diff)");
@@ -1025,7 +1106,7 @@ export default function (pi: ExtensionAPI) {
           lockFiles,
           untracked,
           risks,
-          truncated: diffRes.truncated,
+          truncated: diffTruncated,
         },
       };
     },
@@ -1058,7 +1139,7 @@ export default function (pi: ExtensionAPI) {
         `git: ${config.git.enabled ? `enabled, ${gitProbe ? formatGitProbe(gitProbe) : "probe unavailable"}, network=${config.git.network ? "shared" : "isolated"}` : "disabled"}`,
         `gh: ${config.gh.enabled ? `enabled, ${ghProbe ? formatGhProbe(ghProbe) : "probe unavailable"}, network=${config.gh.network ? "shared" : "isolated"}, tokenFromHost=${config.gh.tokenFromHost}, configDir=${config.gh.configDir}` : "disabled"}`,
         `checks: ${config.checks.enabled ? `enabled, auto=${config.checks.auto}, custom=${Object.keys(config.checks.commands).length}` : "disabled"}`,
-        `diagnostics: ${config.diagnostics.enabled ? `lsp=${config.diagnostics.includeLsp}, checks=${config.diagnostics.includeChecks}` : "disabled"}`,
+        `diagnostics: ${config.diagnostics.enabled ? `lsp=${config.diagnostics.includeLsp}, checks=${config.diagnostics.includeChecks}, patterns=${config.diagnostics.patterns.length}` : "disabled"}`,
         `review: ${config.review.enabled ? `enabled, maxDiff=${config.review.maxDiffBytes}` : "disabled"}`,
         `config: ${devtoolsConfigPath(agentDir)}`,
       ];

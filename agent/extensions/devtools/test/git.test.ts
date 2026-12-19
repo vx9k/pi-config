@@ -14,15 +14,18 @@ import {
   buildPushArgs,
   buildStashArgs,
   buildTagCommand,
+  collectUntrackedReview,
+  detectDefaultBase,
   formatGitBranches,
   formatGitStatus,
   parseGitVersion,
   validateGitPaths,
   validateRef,
+  type GitContext,
 } from "../git.ts";
 import { parseGitStatusPorcelain } from "../parsers.ts";
 import { DEFAULT_SANDBOX_CONFIG } from "../../sandbox/config.ts";
-import type { SandboxRuntime } from "../../shared/sandbox.ts";
+import type { RunResult, SandboxRuntime } from "../../shared/sandbox.ts";
 import { detectCapabilities, detectPlatform } from "../../shared/platform.ts";
 import { PermissionStore } from "../../shared/permissions.ts";
 
@@ -199,4 +202,84 @@ test("git help, run and version helpers avoid man/network dependencies", () => {
   assert.throws(() => buildGitRunArgs({ command: "status", args: ["bad\narg"] }), /Invalid git argument/);
   assert.equal(parseGitVersion("git version 2.49.0\n"), "2.49.0");
   assert.equal(parseGitVersion("unknown"), null);
+});
+
+function runResult(stdout: string, exitCode: number): RunResult {
+  return {
+    ok: exitCode === 0,
+    exitCode,
+    signal: null,
+    timedOut: false,
+    aborted: false,
+    durationMs: 1,
+    stdout,
+    stderr: "",
+    combined: stdout,
+    truncated: false,
+    command: "git",
+  };
+}
+
+test("collectUntrackedReview filters paths and parses no-index output", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "devtools-review-test-"));
+  try {
+    const config = parseDevtoolsConfig(undefined);
+    const ctx: GitContext = {
+      agentDir: workspace,
+      workspace,
+      runtime: fakeRuntime(workspace),
+      config,
+    };
+    const calls: string[][] = [];
+    const runner: typeof import("../git.ts").runGit = (_ctx, args) => {
+      calls.push([...args]);
+      if (args.includes("--numstat")) {
+        const path = args.at(-1) ?? "";
+        return Promise.resolve(runResult(`3\t1\t/dev/null => ${path}\n`, 1));
+      }
+      return Promise.resolve(runResult("diff --git a/new.txt b/new.txt\n+hello\n", 1));
+    };
+    const result = await collectUntrackedReview(ctx, ["new.txt", "skip.txt"], ["new.txt"], 10_000, runner);
+    assert.deepEqual(result.files, [{ path: "new.txt", insertions: 3, deletions: 1, binary: false }]);
+    assert.match(result.diff, /\+hello/);
+    assert.equal(result.truncated, false);
+    assert.equal(calls.length, 2);
+    const budgetZero = await collectUntrackedReview(ctx, ["new.txt"], [], 0, runner);
+    assert.equal(budgetZero.truncated, true);
+    assert.deepEqual(budgetZero.files, []);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("detectDefaultBase prefers upstream, origin/HEAD, then candidates", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "devtools-base-test-"));
+  try {
+    const ctx: GitContext = {
+      agentDir: workspace,
+      workspace,
+      runtime: fakeRuntime(workspace),
+      config: parseDevtoolsConfig(undefined),
+    };
+    const upstream: typeof import("../git.ts").runGit = (_ctx, args) =>
+      Promise.resolve(runResult(args.includes("@{upstream}") ? "origin/main\n" : "", args.includes("@{upstream}") ? 0 : 1));
+    assert.equal(await detectDefaultBase(ctx, upstream), "origin/main");
+
+    const originHead: typeof import("../git.ts").runGit = (_ctx, args) => {
+      if (args[0] === "symbolic-ref") return Promise.resolve(runResult("refs/remotes/origin/HEAD\n", 0));
+      return Promise.resolve(runResult("", 1));
+    };
+    assert.equal(await detectDefaultBase(ctx, originHead), "origin/HEAD");
+
+    const fallback: typeof import("../git.ts").runGit = (_ctx, args) => {
+      if (args[0] === "rev-parse" && args.at(-1) === "origin/main") return Promise.resolve(runResult("abc\n", 0));
+      return Promise.resolve(runResult("", 1));
+    };
+    assert.equal(await detectDefaultBase(ctx, fallback), "origin/main");
+
+    const none: typeof import("../git.ts").runGit = () => Promise.resolve(runResult("", 1));
+    assert.equal(await detectDefaultBase(ctx, none), undefined);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });

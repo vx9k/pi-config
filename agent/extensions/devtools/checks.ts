@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { isInside } from "../sandbox/guard.ts";
+import { isInside, resolveWritableDir } from "../sandbox/guard.ts";
 import { runSandboxed, type RunResult, type SandboxRuntime } from "../shared/sandbox.ts";
 import { hostPlatform } from "../shared/runtime.ts";
 import type { CheckKind, DevtoolsConfig } from "./config.ts";
@@ -22,11 +22,44 @@ export interface CheckDefinition {
   env?: Record<string, string>;
 }
 
+export interface ProjectPackage {
+  /** Workspace-relative package directory; "." for the root package. */
+  dir: string;
+  packageJson: Record<string, unknown>;
+}
+
 export interface ProjectSignals {
   files: readonly string[];
   packageJson?: Record<string, unknown> | undefined;
   makefileContent?: string | undefined;
+  /** Root plus nested package manifests (monorepos). */
+  packages?: readonly ProjectPackage[] | undefined;
 }
+
+const IGNORED_SCAN_DIRS = new Set([
+  "node_modules",
+  "target",
+  "dist",
+  "build",
+  "out",
+  "coverage",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  ".nx",
+  ".cache",
+  "vendor",
+  "Pods",
+  "DerivedData",
+  "__pycache__",
+  ".venv",
+  "venv",
+  "tmp",
+  "temp",
+]);
+const MAX_PACKAGE_DEPTH = 4;
+const MAX_PACKAGE_MANIFESTS = 50;
+const MAX_SCANNED_DIRS = 500;
 
 function shellQuote(value: string): string {
   if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
@@ -65,26 +98,36 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
   const checks: CheckDefinition[] = [];
   const platform = hostPlatform();
   const files = new Set(signals.files);
-  const pkg = signals.packageJson ?? {};
-  const scripts =
-    pkg["scripts"] && typeof pkg["scripts"] === "object" && !Array.isArray(pkg["scripts"])
-      ? (pkg["scripts"] as Record<string, unknown>)
-      : {};
+  const packages =
+    signals.packages && signals.packages.length > 0
+      ? signals.packages
+      : signals.packageJson
+        ? [{ dir: ".", packageJson: signals.packageJson }]
+        : [];
   const pm = packageManager(signals.files);
-  for (const [name, value] of Object.entries(scripts)) {
-    if (typeof value !== "string" || !looksLikeCheckScript(name)) continue;
-    const command = packageScriptCommand(pm, name);
-    const kind = classifyScript(name, value);
-    checks.push({
-      id: `${pm}:${name}`,
-      name: `${pm} script "${name}"`,
-      kind,
-      command,
-      description: value.trim().slice(0, 160),
-      source: "auto",
-      enabled: true,
-      diagnostic: kind === "typecheck" || kind === "lint" || kind === "check",
-    });
+  for (const pkg of packages) {
+    const scriptsRaw = pkg.packageJson["scripts"];
+    const scripts =
+      scriptsRaw && typeof scriptsRaw === "object" && !Array.isArray(scriptsRaw)
+        ? (scriptsRaw as Record<string, unknown>)
+        : {};
+    const prefix = pkg.dir === "." ? "" : `${pkg.dir}:`;
+    for (const [name, value] of Object.entries(scripts)) {
+      if (typeof value !== "string" || !looksLikeCheckScript(name)) continue;
+      const command = packageScriptCommand(pm, name);
+      const kind = classifyScript(name, value);
+      checks.push({
+        id: `${prefix}${pm}:${name}`,
+        name: `${pkg.dir === "." ? "" : `${pkg.dir}: `}${pm} script "${name}"`,
+        kind,
+        command,
+        description: value.trim().slice(0, 160),
+        source: "auto",
+        enabled: true,
+        diagnostic: kind === "typecheck" || kind === "lint" || kind === "check",
+        ...(pkg.dir !== "." ? { cwd: pkg.dir } : {}),
+      });
+    }
   }
   if (files.has("Cargo.toml")) {
     checks.push({
@@ -116,6 +159,84 @@ export function detectChecks(signals: ProjectSignals): CheckDefinition[] {
       source: "auto",
       enabled: true,
       diagnostic: true,
+    });
+  }
+  if (files.has("go.mod")) {
+    checks.push(
+      {
+        id: "go:test",
+        name: "go test",
+        kind: "test",
+        command: "go test ./...",
+        description: "Run Go tests",
+        source: "auto",
+        enabled: true,
+        diagnostic: false,
+      },
+      {
+        id: "go:vet",
+        name: "go vet",
+        kind: "check",
+        command: "go vet ./...",
+        description: "Vet Go packages",
+        source: "auto",
+        enabled: true,
+        diagnostic: true,
+      },
+    );
+  }
+  if (files.has("Package.swift")) {
+    checks.push({
+      id: "swift:test",
+      name: "swift test",
+      kind: "test",
+      command: "swift test",
+      description: "Run Swift package tests",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
+    });
+  }
+  if (files.has("pom.xml")) {
+    checks.push({
+      id: "maven:test",
+      name: "mvn test",
+      kind: "test",
+      command: "mvn -q test",
+      description: "Run Maven tests",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
+    });
+  }
+  if (
+    files.has("gradlew") ||
+    files.has("gradlew.bat") ||
+    files.has("build.gradle") ||
+    files.has("build.gradle.kts")
+  ) {
+    const gradle = files.has("gradlew") ? "./gradlew" : files.has("gradlew.bat") ? ".\\gradlew.bat" : "gradle";
+    checks.push({
+      id: "gradle:test",
+      name: "gradle test",
+      kind: "test",
+      command: `${gradle} test`,
+      description: "Run Gradle tests",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
+    });
+  }
+  if (files.has("Gemfile") && (files.has("spec") || files.has("test"))) {
+    checks.push({
+      id: "ruby:rspec",
+      name: "bundle exec rspec",
+      kind: "test",
+      command: files.has("spec") ? "bundle exec rspec" : "bundle exec rake test",
+      description: "Run Ruby tests",
+      source: "auto",
+      enabled: true,
+      diagnostic: false,
     });
   }
   const hasPython = signals.files.some((f) => f.endsWith(".py"));
@@ -212,6 +333,10 @@ export function resolveChecks(config: DevtoolsConfig, autoChecks: readonly Check
   for (const [id, entry] of Object.entries(config.checks.commands)) {
     const existing = map.get(id);
     const kind = entry.kind ?? existing?.kind ?? "custom";
+    const timeoutSec = entry.timeoutSec ?? existing?.timeoutSec;
+    const network = entry.network ?? existing?.network;
+    const cwd = entry.cwd ?? existing?.cwd;
+    const env = entry.env ?? existing?.env;
     map.set(id, {
       id,
       name: existing?.name ?? id,
@@ -221,13 +346,51 @@ export function resolveChecks(config: DevtoolsConfig, autoChecks: readonly Check
       source: "config",
       enabled: entry.enabled ?? true,
       diagnostic: entry.diagnostic ?? (kind === "typecheck" || kind === "lint" || kind === "check" || kind === "build" ? true : false),
-      ...(entry.timeoutSec !== undefined ? { timeoutSec: entry.timeoutSec } : {}),
-      ...(entry.network !== undefined ? { network: entry.network } : {}),
-      ...(entry.cwd !== undefined ? { cwd: entry.cwd } : {}),
-      ...(entry.env !== undefined ? { env: entry.env } : {}),
+      ...(timeoutSec !== undefined ? { timeoutSec } : {}),
+      ...(network !== undefined ? { network } : {}),
+      ...(cwd !== undefined ? { cwd } : {}),
+      ...(env !== undefined ? { env } : {}),
     });
   }
   return [...map.values()];
+}
+
+async function collectPackages(workspace: string): Promise<ProjectPackage[]> {
+  const out: ProjectPackage[] = [];
+  const queue: { dir: string; depth: number }[] = [{ dir: ".", depth: 0 }];
+  let scanned = 0;
+  while (queue.length > 0 && out.length < MAX_PACKAGE_MANIFESTS && scanned < MAX_SCANNED_DIRS) {
+    const item = queue.shift();
+    if (!item) break;
+    scanned += 1;
+    const abs = item.dir === "." ? workspace : join(workspace, item.dir);
+    let entries;
+    try {
+      entries = await readdir(abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    if (entries.some((entry) => entry.isFile() && entry.name === "package.json")) {
+      try {
+        const parsed: unknown = JSON.parse(await readFile(join(abs, "package.json"), "utf8"));
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+          out.push({ dir: item.dir, packageJson: parsed as Record<string, unknown> });
+        }
+      } catch {
+        // Ignore malformed package manifests and keep scanning siblings.
+      }
+    }
+    if (item.depth >= MAX_PACKAGE_DEPTH) continue;
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith(".") || IGNORED_SCAN_DIRS.has(entry.name)) continue;
+      queue.push({
+        dir: item.dir === "." ? entry.name : `${item.dir}/${entry.name}`,
+        depth: item.depth + 1,
+      });
+    }
+  }
+  return out;
 }
 
 export async function discoverChecks(
@@ -244,14 +407,8 @@ export async function discoverChecks(
   } catch {
     // unreadable workspace
   }
-  let packageJson: Record<string, unknown> | undefined;
-  if (files.includes("package.json")) {
-    try {
-      packageJson = JSON.parse(await readFile(join(workspace, "package.json"), "utf8")) as Record<string, unknown>;
-    } catch {
-      packageJson = undefined;
-    }
-  }
+  const packages = config.checks.auto ? await collectPackages(workspace) : [];
+  const packageJson = packages.find((pkg) => pkg.dir === ".")?.packageJson;
   let makefileContent: string | undefined;
   if (files.includes("Makefile") || files.includes("makefile")) {
     try {
@@ -260,7 +417,7 @@ export async function discoverChecks(
       makefileContent = undefined;
     }
   }
-  const auto = config.checks.auto ? detectChecks({ files, packageJson, makefileContent }) : [];
+  const auto = config.checks.auto ? detectChecks({ files, packageJson, makefileContent, packages }) : [];
   // This repo validates itself; only offer the check when the workspace is the
   // config repo (the script path is relative to it).
   if (config.checks.auto && existsSync(join(workspace, "agent", "bin", "pi-extensions-ci.mjs"))) {
@@ -316,7 +473,18 @@ export async function executeCheck(options: RunCheckOptions): Promise<CheckRunRe
     if (!isInside(resolved, workspace)) {
       throw new Error(`Check "${check.id}" cwd is outside workspace: ${check.cwd}`);
     }
-    cwd = resolved;
+    try {
+      const real = await resolveWritableDir(resolved, options.runtime.policy);
+      if (!isInside(real, workspace)) {
+        throw new Error(`Check "${check.id}" cwd escapes workspace: ${check.cwd}`);
+      }
+      cwd = real;
+    } catch (err) {
+      throw new Error(
+        `Check "${check.id}" cwd is not a writable workspace directory: ${check.cwd} (${err instanceof Error ? err.message : String(err)})`,
+        { cause: err },
+      );
+    }
   }
   const timeoutSec = options.timeoutOverrideSec ?? check.timeoutSec ?? config.checks.timeoutSec;
   const network = check.network ?? config.checks.network;
@@ -371,7 +539,8 @@ export function formatCheckList(checks: readonly CheckDefinition[]): string {
     .map((c) => {
       const state = c.enabled ? "" : " [disabled]";
       const diag = c.diagnostic ? " [diagnostic]" : "";
-      return `- ${c.id}${state}${diag}: ${c.command} (${c.kind}, ${c.source})${c.description ? ` — ${c.description}` : ""}`;
+      const cwd = c.cwd ? ` [cwd: ${c.cwd}]` : "";
+      return `- ${c.id}${state}${diag}${cwd}: ${c.command} (${c.kind}, ${c.source})${c.description ? ` — ${c.description}` : ""}`;
     })
     .join("\n");
 }

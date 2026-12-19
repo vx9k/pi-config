@@ -1,6 +1,7 @@
 // config.ts — devtools config loader (pure Node).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DiagnosticPattern, DiagnosticSeverity } from "./parsers.ts";
 
 export type CheckKind = "typecheck" | "lint" | "test" | "build" | "check" | "custom";
 
@@ -54,6 +55,8 @@ export interface DiagnosticsConfig {
   includeLsp: boolean;
   includeChecks: boolean;
   maxItems: number;
+  /** Extra line-based regex parsers for tools without a built-in format. */
+  patterns: DiagnosticPattern[];
 }
 
 export interface ReviewConfig {
@@ -105,6 +108,7 @@ export const DEFAULT_DEVTOOLS_CONFIG: DevtoolsConfig = {
     includeLsp: true,
     includeChecks: true,
     maxItems: 250,
+    patterns: [],
   },
   review: {
     enabled: true,
@@ -145,6 +149,7 @@ function stringRecord(value: unknown, fallback: Record<string, string>): Record<
 }
 
 const CHECK_KINDS: ReadonlySet<string> = new Set(["typecheck", "lint", "test", "build", "check", "custom"]);
+const DIAGNOSTIC_SEVERITIES: ReadonlySet<string> = new Set(["error", "warning", "info", "hint"]);
 
 function parseCommandEntry(raw: unknown): CommandCheckConfig | undefined {
   const r = asRecord(raw);
@@ -182,6 +187,19 @@ export function parseDevtoolsConfig(raw: unknown): DevtoolsConfig {
     const parsed = parseCommandEntry(entry);
     if (parsed) commands[id] = parsed;
   }
+  const patterns: DiagnosticPattern[] = [];
+  for (const entry of Array.isArray(diagnostics["patterns"]) ? diagnostics["patterns"] : []) {
+    const r = asRecord(entry);
+    const pattern = typeof r["pattern"] === "string" ? r["pattern"] : "";
+    if (!pattern) continue;
+    const name = typeof r["name"] === "string" && r["name"].trim() !== "" ? r["name"].trim() : "custom";
+    const severityRaw = typeof r["severity"] === "string" ? r["severity"].toLowerCase() : undefined;
+    const severity =
+      severityRaw !== undefined && DIAGNOSTIC_SEVERITIES.has(severityRaw)
+        ? (severityRaw as DiagnosticSeverity)
+        : undefined;
+    patterns.push({ name, pattern, ...(severity ? { severity } : {}) });
+  }
   return {
     enabled: bool(root["enabled"], d.enabled),
     git: {
@@ -217,6 +235,7 @@ export function parseDevtoolsConfig(raw: unknown): DevtoolsConfig {
       includeLsp: bool(diagnostics["includeLsp"], d.diagnostics.includeLsp),
       includeChecks: bool(diagnostics["includeChecks"], d.diagnostics.includeChecks),
       maxItems: numberInRange(diagnostics["maxItems"], d.diagnostics.maxItems, 1, 2000),
+      patterns,
     },
     review: {
       enabled: bool(review["enabled"], d.review.enabled),

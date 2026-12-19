@@ -32,6 +32,48 @@ test("devtools config defaults and validation", () => {
   assert.equal(cfg.checks.commands["fmt"]?.command, "prettier --check .");
   assert.equal(cfg.checks.commands["bad"], undefined);
   assert.equal(cfg.diagnostics.maxItems, 10);
+  assert.deepEqual(cfg.diagnostics.patterns, []);
+});
+
+test("diagnostic patterns are parsed and invalid entries are ignored", () => {
+  const cfg = parseDevtoolsConfig({
+    diagnostics: {
+      patterns: [
+        { name: "go", pattern: "^(?<file>\\S+):(?<line>\\d+): (?<message>.+)$", severity: "warning" },
+        { pattern: "^plain (?<file>\\S+) (?<message>.+)$" },
+        { name: "empty", pattern: "" },
+        { name: "bad-severity", pattern: "x", severity: "fatal" },
+      ],
+    },
+  });
+  assert.equal(cfg.diagnostics.patterns.length, 3);
+  assert.deepEqual(cfg.diagnostics.patterns[0], {
+    name: "go",
+    pattern: "^(?<file>\\S+):(?<line>\\d+): (?<message>.+)$",
+    severity: "warning",
+  });
+  const plain = cfg.diagnostics.patterns[1];
+  assert.ok(plain);
+  assert.equal(plain.name, "custom");
+  assert.equal(plain.severity, undefined);
+  const badSeverity = cfg.diagnostics.patterns[2];
+  assert.ok(badSeverity);
+  assert.equal(badSeverity.name, "bad-severity");
+  assert.equal(badSeverity.severity, undefined);
+});
+
+test("auto detects Go, Swift, Maven, Gradle and Ruby checks", () => {
+  const checks = detectChecks({
+    files: ["go.mod", "Package.swift", "pom.xml", "gradlew", "Gemfile", "spec"],
+  });
+  const ids = checks.map((check) => check.id);
+  assert.ok(ids.includes("go:test"));
+  assert.ok(ids.includes("go:vet"));
+  assert.ok(ids.includes("swift:test"));
+  assert.ok(ids.includes("maven:test"));
+  assert.ok(ids.includes("gradle:test"));
+  assert.ok(ids.includes("ruby:rspec"));
+  assert.equal(checks.find((check) => check.id === "gradle:test")?.command, "./gradlew test");
 });
 
 test("auto detects package scripts, cargo, nix, make and python checks", () => {
@@ -66,6 +108,32 @@ test("auto detects package scripts, cargo, nix, make and python checks", () => {
   assert.match(formatCheckList(checks), /pnpm:typecheck.*tsc --noEmit/);
 });
 
+test("monorepo package scripts get path-scoped ids and cwd", () => {
+  const checks = detectChecks({
+    files: ["package.json", "pnpm-lock.yaml"],
+    packages: [
+      { dir: ".", packageJson: { scripts: { test: "node --test" } } },
+      { dir: "packages/app", packageJson: { scripts: { test: "jest", typecheck: "tsc --noEmit" } } },
+    ],
+  });
+  const ids = checks.map((check) => check.id);
+  assert.ok(ids.includes("pnpm:test"));
+  assert.ok(ids.includes("packages/app:pnpm:test"));
+  const nested = checks.find((check) => check.id === "packages/app:pnpm:typecheck");
+  assert.ok(nested);
+  assert.equal(nested.cwd, "packages/app");
+  assert.match(nested.name, /packages\/app: pnpm script "typecheck"/);
+  assert.equal(checks.find((check) => check.id === "pnpm:test")?.cwd, undefined);
+
+  const resolved = resolveChecks(
+    parseDevtoolsConfig({
+      checks: { commands: { "packages/app:pnpm:test": { command: "pnpm test -- --runInBand" } } },
+    }),
+    checks,
+  );
+  assert.equal(resolved.find((check) => check.id === "packages/app:pnpm:test")?.cwd, "packages/app");
+});
+
 test("the repo self-check is discovered only in the config repo", async () => {
   const config = parseDevtoolsConfig(undefined);
   const repo = await mkdtemp(join(tmpdir(), "devtools-checks-repo-"));
@@ -73,8 +141,17 @@ test("the repo self-check is discovered only in the config repo", async () => {
   try {
     await mkdir(join(repo, "agent", "bin"), { recursive: true });
     await writeFile(join(repo, "agent", "bin", "pi-extensions-ci.mjs"), "", "utf8");
+    await mkdir(join(repo, "packages", "app"), { recursive: true });
+    await writeFile(join(repo, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }), "utf8");
+    await writeFile(join(repo, "pnpm-lock.yaml"), "", "utf8");
+    await writeFile(
+      join(repo, "packages", "app", "package.json"),
+      JSON.stringify({ scripts: { test: "jest" } }),
+      "utf8",
+    );
     const repoChecks = await discoverChecks(repo, config);
     assert.ok(repoChecks.some((check) => check.id === "pi:extensions-ci"));
+    assert.ok(repoChecks.some((check) => check.id === "packages/app:pnpm:test"));
     const plainChecks = await discoverChecks(plain, config);
     assert.equal(plainChecks.some((check) => check.id === "pi:extensions-ci"), false);
   } finally {

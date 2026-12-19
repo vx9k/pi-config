@@ -6,8 +6,10 @@ import type { DevtoolsConfig } from "./config.ts";
 import {
   parseGitBranches,
   parseGitStatusPorcelain,
+  parseNumstat,
   type GitBranchInfo,
   type GitStatus,
+  type NumstatEntry,
 } from "./parsers.ts";
 
 export interface GitContext {
@@ -73,6 +75,66 @@ export function isGitOk(result: RunResult): boolean {
   return result.ok && !result.error && !result.timedOut && !result.aborted;
 }
 
+export interface UntrackedReview {
+  files: NumstatEntry[];
+  diff: string;
+  truncated: boolean;
+}
+
+const MAX_UNTRACKED_REVIEW_FILES = 100;
+
+/** Build diff/numstat data for untracked files with `git diff --no-index` (no index mutation). */
+export async function collectUntrackedReview(
+  ctx: GitContext,
+  untracked: readonly string[],
+  safePaths: readonly string[],
+  budget: number,
+  runner: typeof runGit = runGit,
+): Promise<UntrackedReview> {
+  const nullDevice = ctx.runtime.platform.isWindows ? "NUL" : "/dev/null";
+  const matchesFilter = (path: string) =>
+    safePaths.length === 0 ||
+    safePaths.some(
+      (filter) => filter === "." || path === filter || path.startsWith(filter.endsWith("/") ? filter : `${filter}/`),
+    );
+  const files: NumstatEntry[] = [];
+  const chunks: string[] = [];
+  let used = 0;
+  let truncated = false;
+  let processed = 0;
+  for (const path of untracked) {
+    if (!matchesFilter(path)) continue;
+    if (processed >= MAX_UNTRACKED_REVIEW_FILES) {
+      truncated = true;
+      break;
+    }
+    if (used >= budget) {
+      truncated = true;
+      break;
+    }
+    processed += 1;
+    const statResult = await runner(ctx, ["diff", "--no-index", "--numstat", "--", nullDevice, path], {
+      network: false,
+      maxOutputBytes: 4096,
+    });
+    if (statResult.error || (statResult.exitCode !== null && statResult.exitCode > 1)) continue;
+    const [entry] = parseNumstat(statResult.stdout);
+    files.push(entry ? { ...entry, path } : { path, insertions: 0, deletions: 0, binary: false });
+    const remaining = Math.max(1024, budget - used);
+    const diffResult = await runner(ctx, ["diff", "--no-index", "--", nullDevice, path], {
+      network: false,
+      maxOutputBytes: remaining,
+    });
+    if (diffResult.error || (diffResult.exitCode !== null && diffResult.exitCode > 1)) continue;
+    const text = diffResult.stdout.trimEnd();
+    if (!text) continue;
+    chunks.push(text);
+    used += Buffer.byteLength(text);
+    if (diffResult.truncated) truncated = true;
+  }
+  return { files, diff: chunks.join("\n"), truncated };
+}
+
 function isDenied(path: string, runtime: SandboxRuntime): boolean {
   return [...runtime.policy.denyLexical, ...runtime.policy.denyCanonical].some((d) => isInside(path, d));
 }
@@ -130,6 +192,34 @@ export async function getGitBranches(ctx: GitContext): Promise<{ result: RunResu
   ]);
   if (!isGitOk(result)) throw gitFailure(result, "branch --list");
   return { result, branches: parseGitBranches(result.stdout) };
+}
+
+/** Recursive untracked file list (unlike porcelain status, which collapses new directories). */
+export async function getUntrackedFiles(ctx: GitContext): Promise<string[]> {
+  const result = await runGit(ctx, ["ls-files", "--others", "--exclude-standard", "-z"], { network: false });
+  if (!isGitOk(result)) return [];
+  return result.stdout.split("\0").filter((path) => path !== "");
+}
+
+/** Best-effort default review base: upstream, origin/HEAD, then origin/main|master|local main|master. */
+export async function detectDefaultBase(
+  ctx: GitContext,
+  runner: typeof runGit = runGit,
+): Promise<string | undefined> {
+  const upstream = await runner(ctx, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], {
+    network: false,
+  });
+  if (isGitOk(upstream) && upstream.stdout.trim() !== "") return upstream.stdout.trim();
+  const originHead = await runner(ctx, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"], { network: false });
+  if (isGitOk(originHead)) {
+    const ref = originHead.stdout.trim();
+    if (ref.startsWith("refs/remotes/")) return ref.slice("refs/remotes/".length);
+  }
+  for (const candidate of ["origin/main", "origin/master", "main", "master"]) {
+    const verify = await runner(ctx, ["rev-parse", "--verify", "--quiet", candidate], { network: false });
+    if (isGitOk(verify)) return candidate;
+  }
+  return undefined;
 }
 
 export function formatGitStatus(status: GitStatus): string {

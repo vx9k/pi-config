@@ -46,8 +46,9 @@ The tool resolves the host token from `GH_TOKEN`/`GITHUB_TOKEN` or `gh auth toke
 Discover and run project checks in the sandbox:
 
 - `action: "list"` — auto-detected checks plus configured commands
-- `action: "run"` (`name`, `names`, `timeoutSec`) — run selected checks sequentially
-- Auto-detection: `package.json` scripts (`typecheck`, `type-check`, `lint`, `test`, `build`, `check`, and `name:*` variants) with npm/pnpm/yarn/bun detection; `Cargo.toml` (`cargo check`, `cargo test`, `cargo clippy`); Python `pytest` when configured/tests exist; `flake.nix` (`nix flake check`); `Makefile` with a `check:` target.
+- `action: "run"` (`name`, `names`, `concurrency`, `timeoutSec`) — run selected checks sequentially by default; `concurrency` (1-8) enables bounded parallel runs for independent checks and streams progress/output tails
+- Auto-detection: `package.json` scripts (`typecheck`, `type-check`, `lint`, `test`, `build`, `check`, and `name:*` variants) with npm/pnpm/yarn/bun detection, including nested monorepo packages (path-scoped ids such as `packages/app:pnpm:test` and `cwd`); `Cargo.toml` (`cargo check`, `cargo test`, `cargo clippy`); Go (`go test ./...`, `go vet ./...`); Swift (`swift test`); Maven/Gradle; Ruby (`bundle exec rspec`/`rake test`); Python `pytest` when configured/tests exist; `flake.nix` (`nix flake check`); `Makefile` with a `check:` target; `pi-extensions-ci` in this repo.
+- Monorepo scanning walks up to 4 levels / 50 `package.json` files and skips `node_modules`, build outputs, caches and vendored trees.
 - Each run captures exit code, timeout/abort state, duration, output (truncated), and pass/fail summary. Timeouts/aborts terminate gracefully (SIGTERM -> grace -> SIGKILL) and, when available, kill the whole systemd scope cgroup.
 - This repo configures `pi-extensions-ci` under `checks.commands` (non-diagnostic, 300s timeout) so `checks list` is never empty and `checks run name=pi-extensions-ci` validates every extension.
 
@@ -56,15 +57,16 @@ Project diagnostics aggregator:
 
 - collects diagnostics from the `lsp` extension when available (`lsp` tool nested call, `includeLsp`)
 - runs diagnostic checks (`typecheck`/`lint`/`check` kinds, `diagnostic: true`) in the sandbox and parses compiler/linter output into structured diagnostics
-- parsers support TypeScript, Rust/cargo, clang/gcc, pyright, mypy, flake8/ruff, common LSP-style lines, and eslint compact output
-- filters by `path`, deduplicates, sorts by file/line/column/severity, and reports check summaries + any LSP error
+- automatically recognizes JSON diagnostics, SARIF, ESLint JSON, LSP `Diagnostic[]`, Ruff/golangci-lint JSON, and text formats including TypeScript/dotnet, Rust/cargo, clang/gcc, pyright, mypy, flake8/ruff, Go, PHPStan/Psalm, Stylelint and common LSP-style lines
+- `diagnostics.patterns` adds line-based regex parsers (named groups `file`, `line`, `column`, `severity`, `message`, `code`) for new tools without code changes; invalid patterns are ignored
+- filters by `path`, deduplicates, sorts by file/line/column/severity, and reports severity totals, check summaries + any LSP error
 
 ### `review`
 Code review/diff helper:
 
-- `action: "diff"` — summary + patch for working tree, staged (`staged: true`), or branch range (`base`)
+- `action: "diff"` — summary + patch for working tree, staged (`staged: true`), or branch range (`base`; use `base: "auto"` to resolve upstream, `origin/HEAD`, `origin/main`, or `main`/`master`)
 - `action: "review"` — adds risk analysis: added-line secret patterns (private keys, API tokens), sensitive filenames (`.env`, keys, credential/secret files), large changes, lockfiles, and tests touched
-- includes untracked files from `git status` for working-tree reviews
+- includes untracked files from `git status` in working-tree diffs (via `git diff --no-index`, size-capped) and works in repositories without commits by diffing against the empty tree
 
 ## Config
 
@@ -113,7 +115,14 @@ Code review/diff helper:
     "enabled": true,
     "includeLsp": true,
     "includeChecks": true,
-    "maxItems": 250
+    "maxItems": 250,
+    "patterns": [
+      {
+        "name": "my-linter",
+        "pattern": "^(?<file>\\S+):(?<line>\\d+):(?<column>\\d+): (?<message>.+)$",
+        "severity": "warning"
+      }
+    ]
   },
   "review": { "enabled": true, "maxDiffBytes": 40960 }
 }

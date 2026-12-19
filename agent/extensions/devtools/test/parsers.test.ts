@@ -63,6 +63,90 @@ test("git status, branches and numstat parsers", () => {
   assert.equal(stats[1]?.binary, true);
 });
 
+test("parses JSON, SARIF, LSP, ESLint and Ruff diagnostics", () => {
+  const sarif = JSON.stringify({
+    runs: [
+      {
+        results: [
+          {
+            level: "warning",
+            ruleId: "R1",
+            message: { text: "bad thing" },
+            locations: [
+              { physicalLocation: { artifactLocation: { uri: "src/a.ts" }, region: { startLine: 3, startColumn: 4 } } },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const fromSarif = parseDiagnostics(sarif, "sarif", "/workspace");
+  assert.ok(fromSarif.some((d) => d.file === "src/a.ts" && d.line === 3 && d.column === 4 && d.severity === "warning" && d.code === "R1"));
+
+  const eslint = JSON.stringify([
+    { filePath: "/workspace/src/b.ts", messages: [{ line: 2, column: 1, severity: 2, message: "bad", ruleId: "no-x" }] },
+  ]);
+  const fromEslint = parseDiagnostics(eslint, "eslint", "/workspace");
+  assert.ok(fromEslint.some((d) => d.file === "src/b.ts" && d.line === 2 && d.code === "no-x"));
+
+  const lsp = JSON.stringify([
+    { uri: "file:///workspace/src/c.ts", range: { start: { line: 0, character: 2 } }, severity: 2, message: "warn", code: "C1" },
+  ]);
+  const fromLsp = parseDiagnostics(lsp, "lsp", "/workspace");
+  assert.ok(fromLsp.some((d) => d.file === "src/c.ts" && d.line === 1 && d.column === 3 && d.severity === "warning"));
+
+  const ruff = JSON.stringify([
+    { filename: "src/d.py", code: "E501", message: "too long", location: { row: 5, column: 7 } },
+  ]);
+  const fromRuff = parseDiagnostics(ruff, "ruff", "/workspace");
+  assert.ok(fromRuff.some((d) => d.file === "src/d.py" && d.line === 5 && d.column === 7 && d.code === "E501"));
+
+  const golangci = JSON.stringify({
+    Issues: [
+      { FromLinter: "govet", Text: "unused variable", Pos: { Filename: "src/g.go", Line: 9, Column: 4 } },
+    ],
+  });
+  const fromGoLint = parseDiagnostics(golangci, "golangci", "/workspace");
+  assert.ok(fromGoLint.some((d) => d.file === "src/g.go" && d.line === 9 && d.column === 4 && d.code === "govet"));
+
+  const jsonl = [
+    JSON.stringify({ file: "src/h.ts", line: 1, message: "first" }),
+    JSON.stringify({ file: "src/i.ts", line: 2, message: "second" }),
+  ].join("\n");
+  const fromJsonl = parseDiagnostics(jsonl, "jsonl", "/workspace");
+  assert.equal(fromJsonl.length, 2);
+
+  const prefixed = `npm warn using config\n${eslint}`;
+  const fromPrefixed = parseDiagnostics(prefixed, "eslint", "/workspace");
+  assert.ok(fromPrefixed.some((d) => d.file === "src/b.ts" && d.code === "no-x"));
+});
+
+test("parses Go, dotnet and PHPStan text plus custom patterns", () => {
+  const text = [
+    "src/main.go:4:2: undefined: value",
+    "src/App.cs(10,5): error CS1002: ; expected",
+    "src/legacy.php:12: Missing return type",
+  ].join("\n");
+  const parsed = parseDiagnostics(text, "build", "/workspace");
+  assert.ok(parsed.some((d) => d.file === "src/main.go" && d.line === 4 && d.column === 2 && d.severity === "error"));
+  assert.ok(parsed.some((d) => d.file === "src/App.cs" && d.code === "CS1002"));
+  assert.ok(parsed.some((d) => d.file === "src/legacy.php" && d.line === 12));
+
+  const custom = parseDiagnostics("BUG src/e.ts:8:3: broken", "lint", "/workspace", {
+    patterns: [
+      {
+        name: "bug",
+        pattern: "^BUG (?<file>\\S+):(?<line>\\d+):(?<column>\\d+): (?<message>.+)$",
+        severity: "warning",
+      },
+    ],
+  });
+  assert.ok(custom.some((d) => d.file === "src/e.ts" && d.line === 8 && d.column === 3 && d.severity === "warning" && d.code === "bug"));
+  assert.doesNotThrow(() =>
+    parseDiagnostics("anything", "lint", "/workspace", { patterns: [{ name: "bad", pattern: "[" }] }),
+  );
+});
+
 test("diff risk scanner and test path classifier", () => {
   const diff = [
     "+++ b/src/config.ts",

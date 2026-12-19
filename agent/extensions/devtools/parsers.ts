@@ -63,11 +63,346 @@ function extractCode(message: string): { message: string; code?: string | undefi
   return { message: message.trim() };
 }
 
+export interface DiagnosticPattern {
+  /** Label used as the diagnostic code when the pattern has no `code` group. */
+  name: string;
+  /** Line-based regex with optional named groups: file, line, column, severity, message, code. */
+  pattern: string;
+  severity?: DiagnosticSeverity | undefined;
+}
+
+export interface DiagnosticParseOptions {
+  patterns?: readonly DiagnosticPattern[] | undefined;
+}
+
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function arrayValue(value: unknown): unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function numberValue(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function messageText(value: unknown): string | undefined {
+  const direct = stringValue(value);
+  if (direct) return direct;
+  const rec = recordValue(value);
+  if (!rec) return undefined;
+  return stringValue(rec["text"]) ?? stringValue(rec["message"]) ?? stringValue(rec["description"]);
+}
+
+function severityFromValue(value: unknown, fallback: DiagnosticSeverity = "error"): DiagnosticSeverity {
+  if (typeof value === "number") {
+    if (value === 2) return "warning";
+    if (value === 3) return "info";
+    if (value === 4) return "hint";
+    return "error";
+  }
+  if (typeof value === "string") return normalizeSeverity(value);
+  return fallback;
+}
+
+function normalizeDiagnosticFile(file: string, workspace: string | undefined): string {
+  return file.startsWith("<") ? file : normalizeFilePath(file, workspace);
+}
+
+interface RawLocation {
+  file: string;
+  line: number;
+  column: number;
+}
+
+function locationFromRecord(rec: Record<string, unknown>): RawLocation | undefined {
+  const directFile =
+    stringValue(rec["file"]) ??
+    stringValue(rec["filename"]) ??
+    stringValue(rec["Filename"]) ??
+    stringValue(rec["filePath"]) ??
+    stringValue(rec["uri"]);
+  const range = recordValue(rec["range"]);
+  const start = recordValue(range?.["start"]);
+  const location = recordValue(rec["location"]);
+  const pos = recordValue(rec["pos"]) ?? recordValue(rec["Pos"]);
+  const pathValue = rec["path"];
+  const pathText = stringValue(pathValue) ?? stringValue(recordValue(pathValue)?.["file"]);
+  const locationPath =
+    stringValue(location?.["path"]) ??
+    stringValue(recordValue(location?.["path"])?.["file"]) ??
+    stringValue(location?.["file"]);
+  const file = directFile ?? pathText ?? locationPath ?? stringValue(pos?.["Filename"]);
+  if (!file) return undefined;
+  if (start) {
+    return {
+      file,
+      line: Math.max(1, (numberValue(start["line"]) ?? 0) + 1),
+      column: Math.max(1, (numberValue(start["character"]) ?? 0) + 1),
+    };
+  }
+  const line =
+    numberValue(rec["line"]) ??
+    numberValue(rec["startLine"]) ??
+    numberValue(location?.["line"]) ??
+    numberValue(location?.["row"]) ??
+    numberValue(pos?.["line"]) ??
+    numberValue(pos?.["Line"]);
+  const column =
+    numberValue(rec["column"]) ??
+    numberValue(rec["startColumn"]) ??
+    numberValue(location?.["column"]) ??
+    numberValue(location?.["col"]) ??
+    numberValue(pos?.["column"]) ??
+    numberValue(pos?.["Column"]);
+  return {
+    file,
+    line: Math.max(1, line ?? 1),
+    column: Math.max(1, column ?? 1),
+  };
+}
+
+function diagnosticFromRecord(
+  rec: Record<string, unknown>,
+  source: string,
+  workspace: string | undefined,
+): ProjectDiagnostic | undefined {
+  const location = locationFromRecord(rec);
+  const message = messageText(rec["message"]) ?? stringValue(rec["text"]) ?? stringValue(rec["Text"]) ?? stringValue(rec["description"]);
+  if (!location || !message) return undefined;
+  const code =
+    stringValue(rec["code"]) ??
+    stringValue(rec["ruleId"]) ??
+    stringValue(rec["rule"]) ??
+    stringValue(rec["category"]) ??
+    stringValue(rec["FromLinter"]);
+  return {
+    file: normalizeDiagnosticFile(location.file, workspace),
+    line: location.line,
+    column: location.column,
+    severity: severityFromValue(rec["severity"] ?? rec["level"] ?? rec["kind"]),
+    message: message.trim(),
+    ...(code ? { code } : {}),
+    source,
+  };
+}
+
+function sarifDiagnostics(
+  raw: unknown,
+  source: string,
+  workspace: string | undefined,
+): ProjectDiagnostic[] | undefined {
+  const runs = arrayValue(recordValue(raw)?.["runs"]);
+  if (!runs) return undefined;
+  const out: ProjectDiagnostic[] = [];
+  for (const runRaw of runs) {
+    const run = recordValue(runRaw);
+    const results = arrayValue(run?.["results"]);
+    if (!results) continue;
+    for (const resultRaw of results) {
+      const result = recordValue(resultRaw);
+      const message = messageText(result?.["message"]);
+      if (!result || !message) continue;
+      const locations = arrayValue(result["locations"]);
+      const location = recordValue(locations?.[0]);
+      const physical = recordValue(location?.["physicalLocation"]);
+      const artifact = recordValue(physical?.["artifactLocation"]);
+      const region = recordValue(physical?.["region"]);
+      const file = stringValue(artifact?.["uri"]) ?? "<sarif>";
+      const ruleId =
+        stringValue(result["ruleId"]) ??
+        stringValue(recordValue(result["rule"])?.["id"]);
+      out.push({
+        file: normalizeDiagnosticFile(file, workspace),
+        line: Math.max(1, numberValue(region?.["startLine"]) ?? 1),
+        column: Math.max(1, numberValue(region?.["startColumn"]) ?? 1),
+        severity: severityFromValue(result["level"]),
+        message,
+        ...(ruleId ? { code: ruleId } : {}),
+        source,
+      });
+    }
+  }
+  return out;
+}
+
+function eslintJsonDiagnostics(
+  raw: unknown,
+  source: string,
+  workspace: string | undefined,
+): ProjectDiagnostic[] | undefined {
+  const items = arrayValue(raw);
+  if (!items) return undefined;
+  let recognized = false;
+  const out: ProjectDiagnostic[] = [];
+  for (const itemRaw of items) {
+    const item = recordValue(itemRaw);
+    const messages = arrayValue(item?.["messages"]);
+    const file = stringValue(item?.["filePath"]) ?? stringValue(item?.["file"]);
+    if (!item || !messages || !file) continue;
+    recognized = true;
+    for (const messageRaw of messages) {
+      const message = recordValue(messageRaw);
+      const text = messageText(message?.["message"]);
+      if (!message || !text) continue;
+      const severityRaw = message["severity"];
+      const severity: DiagnosticSeverity =
+        severityRaw === 1 ? "warning" : severityRaw === 2 ? "error" : severityFromValue(severityRaw);
+      const ruleId = stringValue(message["ruleId"]) ?? stringValue(message["rule"]);
+      out.push({
+        file: normalizeDiagnosticFile(file, workspace),
+        line: Math.max(1, numberValue(message["line"]) ?? 1),
+        column: Math.max(1, numberValue(message["column"]) ?? 1),
+        severity,
+        message: text,
+        ...(ruleId ? { code: ruleId } : {}),
+        source,
+      });
+    }
+  }
+  return recognized ? out : undefined;
+}
+
+function lspJsonDiagnostics(
+  raw: unknown,
+  source: string,
+  workspace: string | undefined,
+): ProjectDiagnostic[] | undefined {
+  const items = arrayValue(raw);
+  if (!items) return undefined;
+  const out: ProjectDiagnostic[] = [];
+  for (const itemRaw of items) {
+    const item = recordValue(itemRaw);
+    const range = recordValue(item?.["range"]);
+    const start = recordValue(range?.["start"]);
+    const file = stringValue(item?.["uri"]) ?? stringValue(item?.["file"]);
+    const message = messageText(item?.["message"]);
+    if (!item || !start || !file || !message) continue;
+    const code = stringValue(item["code"]);
+    out.push({
+      file: normalizeDiagnosticFile(file, workspace),
+      line: Math.max(1, (numberValue(start["line"]) ?? 0) + 1),
+      column: Math.max(1, (numberValue(start["character"]) ?? 0) + 1),
+      severity: severityFromValue(item["severity"]),
+      message,
+      ...(code ? { code } : {}),
+      source,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function jsonDiagnostics(
+  raw: unknown,
+  source: string,
+  workspace: string | undefined,
+): ProjectDiagnostic[] | undefined {
+  const sarif = sarifDiagnostics(raw, source, workspace);
+  if (sarif) return sarif;
+  const eslint = eslintJsonDiagnostics(raw, source, workspace);
+  if (eslint) return eslint;
+  const lsp = lspJsonDiagnostics(raw, source, workspace);
+  if (lsp) return lsp;
+
+  const rec = recordValue(raw);
+  if (rec) {
+    for (const key of ["diagnostics", "messages", "errors", "Issues", "issues", "results"]) {
+      const items = arrayValue(rec[key]);
+      if (!items) continue;
+      const out: ProjectDiagnostic[] = [];
+      for (const itemRaw of items) {
+        const item = recordValue(itemRaw);
+        const diagnostic = item ? diagnosticFromRecord(item, source, workspace) : undefined;
+        if (diagnostic) out.push(diagnostic);
+      }
+      return out;
+    }
+    const single = diagnosticFromRecord(rec, source, workspace);
+    return single ? [single] : undefined;
+  }
+
+  const items = arrayValue(raw);
+  if (items) {
+    const out: ProjectDiagnostic[] = [];
+    for (const itemRaw of items) {
+      const item = recordValue(itemRaw);
+      const diagnostic = item ? diagnosticFromRecord(item, source, workspace) : undefined;
+      if (diagnostic) out.push(diagnostic);
+    }
+    return out.length > 0 ? out : undefined;
+  }
+  return undefined;
+}
+
+function parseJsonValue(text: string): { value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(text) as unknown };
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseStructuredDiagnostics(
+  output: string,
+  source: string,
+  workspace?: string,
+): ProjectDiagnostic[] | undefined {
+  const trimmed = output.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const parsed = parseJsonValue(trimmed);
+    if (parsed) {
+      const diagnostics = jsonDiagnostics(parsed.value, source, workspace);
+      if (diagnostics) return diagnostics;
+    }
+  }
+  // Tools often print a banner before a JSON document; try the outer JSON slice.
+  const starts = [trimmed.indexOf("{"), trimmed.indexOf("[")].filter((index) => index >= 0);
+  if (starts.length > 0) {
+    const start = Math.min(...starts);
+    const end = Math.max(trimmed.lastIndexOf("}"), trimmed.lastIndexOf("]"));
+    if (end > start) {
+      const parsed = parseJsonValue(trimmed.slice(start, end + 1));
+      if (parsed) {
+        const diagnostics = jsonDiagnostics(parsed.value, source, workspace);
+        if (diagnostics) return diagnostics;
+      }
+    }
+  }
+  const jsonLines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("{") || line.startsWith("["));
+  if (jsonLines.length === 0) return undefined;
+  const merged: ProjectDiagnostic[] = [];
+  let recognized = false;
+  for (const line of jsonLines) {
+    const parsed = parseJsonValue(line);
+    if (!parsed) return undefined;
+    const diagnostics = jsonDiagnostics(parsed.value, source, workspace);
+    if (diagnostics) {
+      recognized = true;
+      merged.push(...diagnostics);
+    }
+  }
+  return recognized ? merged : undefined;
+}
+
 export function parseDiagnostics(
   output: string,
   source: string,
   workspace?: string,
+  options: DiagnosticParseOptions = {},
 ): ProjectDiagnostic[] {
+  const structured = parseStructuredDiagnostics(output, source, workspace);
+  if (structured) return structured;
   const diagnostics: ProjectDiagnostic[] = [];
   const seen = new Set<string>();
   const add = (
@@ -78,7 +413,7 @@ export function parseDiagnostics(
     message: string,
     code?: string,
   ) => {
-    const cleanFile = normalizeFilePath(file, workspace);
+    const cleanFile = normalizeDiagnosticFile(file, workspace);
     const cleanMessage = message.trim();
     if (!cleanFile || !cleanMessage) return;
     const key = `${cleanFile}:${line}:${column}:${severityRaw}:${code ?? ""}:${cleanMessage}`;
@@ -97,9 +432,38 @@ export function parseDiagnostics(
 
   let pendingRust: { severity: string; code?: string; message: string } | undefined;
   const lines = stripAnsi(output).split(/\r?\n/);
+  const customPatterns: { regex: RegExp; name: string; severity?: DiagnosticSeverity }[] = [];
+  for (const pattern of options.patterns ?? []) {
+    try {
+      customPatterns.push({
+        regex: new RegExp(pattern.pattern),
+        name: pattern.name,
+        ...(pattern.severity !== undefined ? { severity: pattern.severity } : {}),
+      });
+    } catch {
+      // Ignore invalid user patterns; built-in parsing still runs.
+    }
+  }
 
   for (const rawLine of lines) {
     const line = rawLine;
+    let matchedCustom = false;
+    for (const pattern of customPatterns) {
+      const match = pattern.regex.exec(line);
+      if (!match) continue;
+      const groups = match.groups;
+      const file = groups?.["file"] ?? group(match, 1);
+      if (!file) continue;
+      const message = groups?.["message"] ?? group(match, 5);
+      const lineNo = Number(groups?.["line"] ?? group(match, 2)) || 1;
+      const column = Number(groups?.["column"] ?? group(match, 3)) || 1;
+      const severity = groups?.["severity"] ?? pattern.severity ?? "error";
+      const code = groups?.["code"] ?? pattern.name;
+      add(file, lineNo, column, severity, message, code);
+      matchedCustom = true;
+      break;
+    }
+    if (matchedCustom) continue;
     // Rust cargo: "error[E0308]: mismatched types" followed by " --> src/main.rs:3:5"
     const rustHead = /^\s*(error|warning)(?:\[([A-Z]\d+)\])?:\s*(.+)$/.exec(line);
     if (rustHead && !/^\s*\d/.test(line)) {
@@ -114,14 +478,14 @@ export function parseDiagnostics(
       continue;
     }
 
-    // TypeScript: path(line,col): error TS1234: message
-    let m = /^(.+?)\((\d+),(\d+)\):\s+(error|warning|info)\s+(TS\d+):\s*(.*)$/.exec(line);
+    // TypeScript/dotnet: path(line,col): error CODE: message
+    let m = /^(.+?)\((\d+),(\d+)\):\s+(error|warning|info)\s+([A-Za-z]+\d+):\s*(.*)$/.exec(line);
     if (m) {
       add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
     }
     // TypeScript pretty: path:line:col - error TS1234: message
-    m = /^(.+?):(\d+):(\d+)\s+-\s+(error|warning|info)\s+(TS\d+):\s*(.*)$/.exec(line);
+    m = /^(.+?):(\d+):(\d+)\s+-\s+(error|warning|info)\s+([A-Za-z]+\d+):\s*(.*)$/.exec(line);
     if (m) {
       add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
@@ -164,10 +528,23 @@ export function parseDiagnostics(
       add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), group(m, 4), group(m, 6), group(m, 5));
       continue;
     }
+    // Go/Ruby/PHP/Stylelint and similar: path:line:col: message (no severity)
+    m = /^(.+?):(\d+):(\d+):\s+(.+)$/.exec(line);
+    if (m && !group(m, 1).includes("://") && /\.[A-Za-z0-9]+$/.test(group(m, 1))) {
+      add(group(m, 1), Number(group(m, 2)), Number(group(m, 3)), "error", group(m, 4));
+      continue;
+    }
+    // PHPStan/Psalm and similar: path:line: message (no column/severity)
+    m = /^(.+?):(\d+):\s+(.+)$/.exec(line);
+    if (m && !group(m, 1).includes("://") && !group(m, 1).startsWith(" ") && /\.[A-Za-z0-9]+$/.test(group(m, 1))) {
+      add(group(m, 1), Number(group(m, 2)), 1, "error", group(m, 3));
+      continue;
+    }
     // eslint stylish-ish: "  12:4  error  message  rule"
     const eslint = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$/.exec(line);
     if (eslint) {
       add("<eslint>", Number(group(eslint, 1)), Number(group(eslint, 2)), group(eslint, 3), group(eslint, 4), group(eslint, 5));
+      continue;
     }
   }
   diagnostics.sort(
