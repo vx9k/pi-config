@@ -133,8 +133,9 @@ pi-sandbox           # normal pi arguments work
 ```
 
 Inside the sandbox:
-- **minimal read-only root**: only `/nix`, `/etc`, `/run/current-system`,
-  `/run/wrappers`, DNS resolver sockets, and `/sys` are exposed
+- **minimal read-only root**: `/etc`, `/usr`, `/bin`, `/lib*`, `/sbin`,
+  DNS resolver sockets, `/sys`, and optional distro roots (`/nix`,
+  `/run/current-system`, `/run/wrappers`, …) when they exist
   (host `/root`, `/var`, other `/run` sockets, etc. are not mounted)
 - **private namespaces**: user, mount, pid, ipc, uts, cgroup; network is shared
   for model provider calls; nested user namespaces stay available for the
@@ -160,7 +161,7 @@ sandbox deny/mask them), so do not expose extra secrets unless needed; git SSH
 push signing needs explicit `SSH_AUTH_SOCK`/`/run/user` forwarding.
 
 If `bwrap` is not on `PATH`, the script falls back to a Nix store bubblewrap;
-add `pkgs.bubblewrap` to your system/profile for a stable install.
+install bubblewrap with your package manager for a stable install.
 
 All process-spawning extension tools use the same shared runtime
 (`agent/extensions/shared/sandbox.ts`): LSP servers, git/checks commands,

@@ -20,7 +20,8 @@
 #   MCP_SANDBOX_ENV=VAR1:VAR2
 #
 # Security model:
-#   • minimal read-only root (/nix, /etc, /run/current-system, /run/wrappers, ...)
+#   • minimal read-only root (/etc, /usr, /bin, /lib*, /sbin plus optional distro
+#     roots such as /nix and /run/current-system when present)
 #   • cleared environment; only safe defaults + explicitly requested variables
 #   • private tmpfs $HOME, /tmp, /var/tmp; private user/mount/pid/ipc/uts/cgroup
 #   • no capabilities, --disable-userns, --die-with-parent, --new-session
@@ -81,7 +82,7 @@ find_bwrap() {
 BWRAP="$(find_bwrap || true)"
 if [[ -z "$BWRAP" || ! -x "$BWRAP" ]]; then
   echo "pi-mcp-sandbox: bubblewrap (bwrap) not found." >&2
-  echo "Add pkgs.bubblewrap to your system/profile, or set it on PATH." >&2
+  echo "Install bubblewrap with your package manager, or set it on PATH." >&2
   exit 127
 fi
 
@@ -294,6 +295,38 @@ for deny in \
   add_mask_if_mounted "$deny"
 done
 
+# Build a PATH from host directories that exist and are bound below; Nix paths
+# are optional so the wrapper also works on non-NixOS distros.
+SANDBOX_PATH=""
+add_path_dir() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  case ":$SANDBOX_PATH:" in
+    *":$dir:"*) return 0 ;;
+  esac
+  SANDBOX_PATH="${SANDBOX_PATH:+$SANDBOX_PATH:}$dir"
+}
+add_path_dir /run/current-system/sw/bin
+add_path_dir /run/wrappers/bin
+add_path_dir "/etc/profiles/per-user/$USER_NAME/bin"
+add_path_dir /nix/var/nix/profiles/default/bin
+add_path_dir /usr/local/sbin
+add_path_dir /usr/local/bin
+add_path_dir /usr/sbin
+add_path_dir /usr/bin
+add_path_dir /sbin
+add_path_dir /bin
+SANDBOX_PATH="${SANDBOX_PATH:-/usr/bin:/bin}"
+
+SANDBOX_SHELL=""
+for candidate in /bin/bash /usr/bin/bash /run/current-system/sw/bin/bash /bin/sh /usr/bin/sh /run/current-system/sw/bin/sh; do
+  if [[ -x "$candidate" ]]; then
+    SANDBOX_SHELL="$candidate"
+    break
+  fi
+done
+SANDBOX_SHELL="${SANDBOX_SHELL:-/bin/sh}"
+
 args=(
   --die-with-parent
   --new-session
@@ -308,10 +341,12 @@ args+=(
   --disable-userns
   --cap-drop ALL
   --hostname pi-mcp
-  --ro-bind /nix /nix
   --ro-bind /etc /etc
 )
-for p in /bin /usr /lib64 /sys /run/current-system /run/wrappers; do
+if [[ -e /nix ]]; then
+  args+=(--ro-bind /nix /nix)
+fi
+for p in /bin /usr /lib /lib32 /lib64 /sbin /sys /run/current-system /run/wrappers; do
   if [[ -e "$p" ]]; then
     args+=(--ro-bind "$p" "$p")
   fi
@@ -355,8 +390,8 @@ args+=(
   --setenv HOME "$HOME_REAL"
   --setenv USER "$USER_NAME"
   --setenv LOGNAME "$USER_NAME"
-  --setenv SHELL /run/current-system/sw/bin/bash
-  --setenv PATH "/run/current-system/sw/bin:/run/wrappers/bin:/etc/profiles/per-user/${USER_NAME}/bin:/nix/var/nix/profiles/default/bin"
+  --setenv SHELL "$SANDBOX_SHELL"
+  --setenv PATH "$SANDBOX_PATH"
   --setenv TMPDIR /tmp
   --setenv XDG_RUNTIME_DIR /tmp/pi-runtime
 )

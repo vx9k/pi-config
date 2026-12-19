@@ -16,18 +16,18 @@ Sandboxed language-server tooling for pi. A single compact `lsp` tool exposes di
 | Bash | `.sh .bash .zsh` | `bash-language-server` | `.shellcheckrc` |
 | Nix | `.nix` | `nixd` (fallback `nil`) | `flake.nix`, `default.nix`, `shell.nix` |
 
-Servers are selected by file extension; the project root is the nearest ancestor containing one of the preset markers (falling back to the workspace). Install the server binaries you need (for example via `nix profile install`):
+Servers are selected by file extension; the project root is the nearest ancestor containing one of the preset markers (falling back to the workspace). Install the server binaries you need through your platform's package manager (Rust uses `rustup`, several JS servers use `npm`, and clangd ships with LLVM/clang-tools):
 
 | Preset | Install hint |
 |---|---|
-| `clangd` | `nixpkgs#clang-tools` |
-| `rust-analyzer` | `nixpkgs#rust-analyzer` |
-| `python` | `nixpkgs#pyright` |
-| `typescript` | `nixpkgs#'nodePackages.typescript-language-server'` |
-| `css` / `html` | `nixpkgs#vscode-langservers-extracted` |
-| `markdown` | `nixpkgs#marksman` |
-| `bash` | `nixpkgs#bash-language-server` |
-| `nix` | `nixpkgs#nixd` (fallback `nixpkgs#nil`) |
+| `clangd` | `clangd` (LLVM / clang-tools) |
+| `rust-analyzer` | `rustup component add rust-analyzer` |
+| `python` | `npm install -g pyright` |
+| `typescript` | `npm install -g typescript typescript-language-server` |
+| `css` / `html` | `npm install -g vscode-langservers-extracted` |
+| `markdown` | `marksman` (or `cargo install marksman`) |
+| `bash` | `npm install -g bash-language-server` |
+| `nix` | `nixd` (fallback `nil`) |
 
 `lsp status` and `/lsp` show which ones are available and print the install
 hint for missing presets. Missing servers are only started/needed when a file

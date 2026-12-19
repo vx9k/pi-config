@@ -2,8 +2,9 @@
 # pi-sandbox — run pi (and all its tools/extensions) inside a hardened bubblewrap sandbox.
 #
 # Security model (see pi's docs/containerization.md + docs/security.md):
-#   • Minimal read-only root: only /nix, /etc, /run/current-system, /run/wrappers,
-#     DNS resolver sockets, /sys and /run/current-system are exposed.
+#   • Minimal read-only root: /etc, /usr, /bin, /lib*, /sbin and optional
+#     distro roots (/nix, /run/current-system, /run/wrappers, ...) when present.
+#     DNS resolver sockets and /sys are exposed read-only.
 #   • Private namespaces: user, mount, pid, ipc, uts, cgroup; network is shared
 #     so pi can reach model providers. Nested user namespaces remain available
 #     for the sandbox extension's per-bash sandbox (which disables further nesting).
@@ -71,7 +72,7 @@ find_bwrap() {
 BWRAP="$(find_bwrap || true)"
 if [[ -z "$BWRAP" || ! -x "$BWRAP" ]]; then
   echo "pi-sandbox: bubblewrap (bwrap) not found." >&2
-  echo "Add pkgs.bubblewrap to your system/profile, or set it on PATH." >&2
+  echo "Install bubblewrap with your package manager, or set it on PATH." >&2
   exit 127
 fi
 
@@ -144,6 +145,13 @@ add_rw() {
 # Default read-only convenience paths, if present.
 if [[ -e "$HOME_REAL/.gitconfig" ]]; then add_ro "$HOME_REAL/.gitconfig"; fi
 if [[ -d "$HOME_REAL/.config/git" ]]; then add_ro "$HOME_REAL/.config/git"; fi
+# Managed installs keep node under ~/.local/share/pi-node; the launcher adds it
+# to PATH itself, so it only needs to be visible inside the private home.
+if [[ -d "$HOME_REAL/.local/share/pi-node" ]]; then add_ro "$HOME_REAL/.local/share/pi-node"; fi
+# pi may live in a user prefix (e.g. ~/.local/bin or ~/bin); resolve symlinks and
+# bind its directory so the executable is reachable wherever it was installed.
+PI_BIN="$(realpath -e "$PI_BIN" 2>/dev/null || printf '%s' "$PI_BIN")"
+add_ro "$(dirname "$PI_BIN")"
 
 # Default writable paths: the workspace and pi's config dir.
 add_rw "$WORKSPACE"
@@ -175,6 +183,39 @@ if (( ${#RO_BINDS[@]} > 0 && ${#RW_BINDS[@]} > 0 )); then
   RO_BINDS=("${FILTERED_RO[@]}")
 fi
 
+# Build a PATH from host directories that exist and are bound below. This keeps
+# the sandbox usable on non-NixOS distros without assuming Nix paths.
+USER_NAME="${USER:-$(id -un)}"
+SANDBOX_PATH=""
+add_path_dir() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  case ":$SANDBOX_PATH:" in
+    *":$dir:"*) return 0 ;;
+  esac
+  SANDBOX_PATH="${SANDBOX_PATH:+$SANDBOX_PATH:}$dir"
+}
+add_path_dir /run/current-system/sw/bin
+add_path_dir /run/wrappers/bin
+add_path_dir "/etc/profiles/per-user/$USER_NAME/bin"
+add_path_dir /nix/var/nix/profiles/default/bin
+add_path_dir /usr/local/sbin
+add_path_dir /usr/local/bin
+add_path_dir /usr/sbin
+add_path_dir /usr/bin
+add_path_dir /sbin
+add_path_dir /bin
+SANDBOX_PATH="${SANDBOX_PATH:-/usr/bin:/bin}"
+
+SANDBOX_SHELL=""
+for candidate in /bin/bash /usr/bin/bash /run/current-system/sw/bin/bash /bin/sh /usr/bin/sh /run/current-system/sw/bin/sh; do
+  if [[ -x "$candidate" ]]; then
+    SANDBOX_SHELL="$candidate"
+    break
+  fi
+done
+SANDBOX_SHELL="${SANDBOX_SHELL:-/bin/sh}"
+
 # Environment allowlist: do not inherit the host environment (secrets, SSH
 # agent, API keys, ...). Add explicit extra names via PI_SANDBOX_ENV if needed.
 args=(
@@ -187,10 +228,10 @@ args=(
   --hostname pi-sandbox
   --new-session
   --setenv HOME "$HOME_REAL"
-  --setenv USER "${USER:-$(id -un)}"
-  --setenv LOGNAME "${LOGNAME:-${USER:-$(id -un)}}"
-  --setenv SHELL /run/current-system/sw/bin/bash
-  --setenv PATH "/run/current-system/sw/bin:/run/wrappers/bin:/etc/profiles/per-user/${USER:-$(id -un)}/bin:/nix/var/nix/profiles/default/bin"
+  --setenv USER "$USER_NAME"
+  --setenv LOGNAME "${LOGNAME:-$USER_NAME}"
+  --setenv SHELL "$SANDBOX_SHELL"
+  --setenv PATH "$SANDBOX_PATH"
   --setenv TMPDIR /tmp
   --setenv XDG_RUNTIME_DIR /tmp/pi-runtime
 )
@@ -225,9 +266,13 @@ if [[ -n "${PI_SANDBOX_ENV:-}" ]]; then
   done
 fi
 
-# Minimal read-only host filesystem (not the whole host root).
-args+=(--ro-bind /nix /nix --ro-bind /etc /etc)
-for p in /bin /usr /lib64 /sys /run/current-system /run/wrappers /run/systemd/resolve /run/nscd; do
+# Minimal read-only host filesystem (not the whole host root). Nix paths are
+# optional so the same wrapper works on non-NixOS distros.
+args+=(--ro-bind /etc /etc)
+if [[ -e /nix ]]; then
+  args+=(--ro-bind /nix /nix)
+fi
+for p in /bin /usr /lib /lib32 /lib64 /sbin /sys /run/current-system /run/wrappers /run/systemd/resolve /run/nscd; do
   if [[ -e "$p" ]]; then
     args+=(--ro-bind "$p" "$p")
   fi

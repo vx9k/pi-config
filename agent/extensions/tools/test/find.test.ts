@@ -85,7 +85,7 @@ test("fuzzyRank filters, sorts and caps", () => {
 });
 
 test("shellQuote quotes only what needs it", () => {
-  assert.equal(shellQuote("/nix/store/x/rg"), "/nix/store/x/rg");
+  assert.equal(shellQuote("/opt/tools/rg"), "/opt/tools/rg");
   assert.equal(shellQuote("--glob=**/*.ts"), "'--glob=**/*.ts'");
   assert.equal(shellQuote("a b"), "'a b'");
   assert.equal(shellQuote("it's"), `'it'\\''s'`);

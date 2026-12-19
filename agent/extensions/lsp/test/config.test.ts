@@ -73,12 +73,15 @@ test("missing preset servers expose install hints", () => {
   const config = parseLspConfig(undefined);
   const rust = config.servers.find((s) => s.id === "rust-analyzer");
   assert.ok(rust);
-  assert.match(serverInstallHint(rust, linux) ?? "", /nix profile install nixpkgs#rust-analyzer/);
+  assert.match(serverInstallHint(rust, linux) ?? "", /rustup component add rust-analyzer/);
   assert.match(serverInstallHint(rust, mac) ?? "", /rustup component add rust-analyzer/);
   assert.match(serverInstallHint(rust, win) ?? "", /rustup component add rust-analyzer/);
   const nix = config.servers.find((s) => s.id === "nix");
   assert.ok(nix);
   assert.match(serverInstallHint(nix, linux) ?? "", /nixd/);
+  const clangd = config.servers.find((s) => s.id === "clangd");
+  assert.ok(clangd);
+  assert.doesNotMatch(serverInstallHint(clangd, linux) ?? "", /nix profile/);
   const typescript = config.servers.find((s) => s.id === "typescript");
   assert.ok(typescript);
   assert.match(serverInstallHint(typescript, win) ?? "", /npm install -g/);

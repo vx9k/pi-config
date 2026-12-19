@@ -28,13 +28,13 @@ async function withTemp(fn: (dir: string) => Promise<void>) {
 }
 
 test("memory file paths are project-scoped and deterministic", () => {
-  const a = memoryFiles("/agent", "/home/vx/project-a");
-  const b = memoryFiles("/agent", "/home/vx/project-a");
-  const c = memoryFiles("/agent", "/home/vx/project-b");
+  const a = memoryFiles("/agent", "/home/tester/project-a");
+  const b = memoryFiles("/agent", "/home/tester/project-a");
+  const c = memoryFiles("/agent", "/home/tester/project-b");
   assert.equal(a.projectFile, b.projectFile);
   assert.notEqual(a.projectFile, c.projectFile);
   assert.equal(a.globalFile, c.globalFile);
-  assert.match(a.projectFile, /project-home-vx-project-a-[0-9a-f]{8}\.json$/);
+  assert.match(a.projectFile, /project-home-tester-project-a-[0-9a-f]{8}\.json$/);
   // Platform-safe: join() produces `\agent\memory` on Windows.
   assert.equal(a.dir, join("/agent", "memory"));
   assert.equal(a.globalFile, join("/agent", "memory", "global.json"));

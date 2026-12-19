@@ -37,9 +37,9 @@ test("parseToolsConfig: unknown enum values fall back", () => {
 
 test("detectBinaries reports absolute paths or null", () => {
   const found = detectBinaries((name) =>
-    name === "rg" ? "/nix/store/x/ripgrep/bin/rg" : name === "fd" ? "/nix/store/y/fd/bin/fd" : undefined,
+    name === "rg" ? "/opt/tools/ripgrep/bin/rg" : name === "fd" ? "/opt/tools/fd/bin/fd" : undefined,
   );
-  assert.deepEqual(found, { rg: "/nix/store/x/ripgrep/bin/rg", fd: "/nix/store/y/fd/bin/fd", fzf: null, eza: null });
+  assert.deepEqual(found, { rg: "/opt/tools/ripgrep/bin/rg", fd: "/opt/tools/fd/bin/fd", fzf: null, eza: null });
   assert.deepEqual(detectBinaries(() => undefined), { rg: null, fd: null, fzf: null, eza: null });
 });
 

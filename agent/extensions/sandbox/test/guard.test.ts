@@ -54,9 +54,9 @@ function windowsInfo(): PlatformInfo {
 
 test("expandTilde and isInside basics", () => {
   const linux = detectPlatform({ platform: "linux", env: { HOME: "/home/alice" } });
-  assert.equal(expandTilde("~/x", "/home/vx", linux), "/home/vx/x");
-  assert.equal(expandTilde("~", "/home/vx", linux), "/home/vx");
-  assert.equal(expandTilde("/tmp/x", "/home/vx", linux), "/tmp/x");
+  assert.equal(expandTilde("~/x", "/home/tester", linux), "/home/tester/x");
+  assert.equal(expandTilde("~", "/home/tester", linux), "/home/tester");
+  assert.equal(expandTilde("/tmp/x", "/home/tester", linux), "/tmp/x");
   assert.equal(
     expandHomeAndEnv("$XDG_RUNTIME_DIR/ssh.sock", "/home/alice", { XDG_RUNTIME_DIR: "/run/user/1001" }, linux),
     "/run/user/1001/ssh.sock",

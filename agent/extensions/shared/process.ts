@@ -99,7 +99,7 @@ export function buildSystemdKillArgs(unit: string, signal: NodeJS.Signals = "SIG
 }
 
 /** Arguments for `systemd-run` used to probe whether a user manager works. */
-export function buildSystemdProbeArgs(trueBinary = "/run/current-system/sw/bin/true"): string[] {
+export function buildSystemdProbeArgs(trueBinary = "true"): string[] {
   return ["--user", "--scope", "--quiet", "--collect", "--", trueBinary];
 }
 

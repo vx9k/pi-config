@@ -362,15 +362,15 @@ export function serverById(config: LspConfig, id: string): LspServerConfig | und
 }
 
 const INSTALL_HINTS: Record<string, string> = {
-  clangd: "nix profile install nixpkgs#clang-tools",
-  "rust-analyzer": "nix profile install nixpkgs#rust-analyzer",
-  python: "nix profile install nixpkgs#pyright",
-  typescript: "nix profile install nixpkgs#'nodePackages.typescript-language-server'",
-  css: "nix profile install nixpkgs#vscode-langservers-extracted",
-  html: "nix profile install nixpkgs#vscode-langservers-extracted",
-  markdown: "nix profile install nixpkgs#marksman",
-  bash: "nix profile install nixpkgs#bash-language-server",
-  nix: "nix profile install nixpkgs#nixd (or nixpkgs#nil)",
+  clangd: "install clangd (clang-tools / LLVM)",
+  "rust-analyzer": "rustup component add rust-analyzer",
+  python: "npm install -g pyright",
+  typescript: "npm install -g typescript typescript-language-server",
+  css: "npm install -g vscode-langservers-extracted",
+  html: "npm install -g vscode-langservers-extracted",
+  markdown: "cargo install marksman (or use your package manager)",
+  bash: "npm install -g bash-language-server",
+  nix: "install nixd or nil (e.g. nix profile install nixpkgs#nixd)",
 };
 
 const WINDOWS_INSTALL_HINTS: Record<string, string> = {

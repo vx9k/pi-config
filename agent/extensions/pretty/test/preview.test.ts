@@ -76,17 +76,17 @@ test("updatePreview ignores unrelated tool calls", () => {
 test("tool labels, paths, and elapsed formatting", () => {
   assert.equal(summarizeToolCall("write", { path: "src/x.ts" }), "src/x.ts");
   assert.equal(
-    summarizeToolCall("write", { path: "/home/vx/project/src/x.ts" }, "/home/vx/project", "/home/vx"),
+    summarizeToolCall("write", { path: "/home/tester/project/src/x.ts" }, "/home/tester/project", "/home/tester"),
     "src/x.ts",
   );
   assert.equal(summarizeToolCall("bash", { command: "echo   hello\nworld" }), "echo hello world");
   assert.equal(
-    summarizeToolCall("bash", { command: "cd /home/vx/project && ls" }, "/home/vx/project", "/home/vx"),
+    summarizeToolCall("bash", { command: "cd /home/tester/project && ls" }, "/home/tester/project", "/home/tester"),
     "cd . && ls",
   );
   assert.equal(summarizeToolCall("read", { path: "a.ts", offset: 10, limit: 5 }), "a.ts @10+5");
-  assert.equal(displayPath("/home/vx/project/src/a.ts", "/home/vx/project", "/home/vx"), "src/a.ts");
-  assert.equal(displayPath("/home/vx/other/a.ts", "/home/vx/project", "/home/vx"), "~/other/a.ts");
+  assert.equal(displayPath("/home/tester/project/src/a.ts", "/home/tester/project", "/home/tester"), "src/a.ts");
+  assert.equal(displayPath("/home/tester/other/a.ts", "/home/tester/project", "/home/tester"), "~/other/a.ts");
   assert.equal(formatElapsed(250), "250ms");
   assert.equal(formatElapsed(1250), "1.3s");
   assert.equal(formatElapsed(65_000), "1m 5s");

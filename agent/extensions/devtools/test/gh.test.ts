@@ -40,11 +40,11 @@ test("gh token resolves from env then host gh auth token", () => {
 });
 
 test("gh validators reject option-like/unsafe inputs", () => {
-  assert.equal(validateGhRepo("vx9k/hemalith"), "vx9k/hemalith");
+  assert.equal(validateGhRepo("octocat/Hello-World"), "octocat/Hello-World");
   assert.equal(validateGhTarget(42), "42");
-  assert.equal(validateGhTarget("https://github.com/vx9k/hemalith/pull/1"), "https://github.com/vx9k/hemalith/pull/1");
-  assert.equal(validateGhEndpoint("repos/vx9k/hemalith"), "/repos/vx9k/hemalith");
-  assert.equal(validateGhEndpoint("/search/issues?q=repo:vx9k/hemalith"), "/search/issues?q=repo:vx9k/hemalith");
+  assert.equal(validateGhTarget("https://github.com/octocat/Hello-World/pull/1"), "https://github.com/octocat/Hello-World/pull/1");
+  assert.equal(validateGhEndpoint("repos/octocat/Hello-World"), "/repos/octocat/Hello-World");
+  assert.equal(validateGhEndpoint("/search/issues?q=repo:octocat/Hello-World"), "/search/issues?q=repo:octocat/Hello-World");
   assert.equal(validateGhFieldKey("body"), "body");
   assert.equal(validateGhHeader("Accept: application/vnd.github+json"), "Accept: application/vnd.github+json");
   assert.throws(() => validateGhRepo("-bad"), /Invalid/);
@@ -59,25 +59,25 @@ test("gh validators reject option-like/unsafe inputs", () => {
 
 test("gh command builders cover structured actions without shell interpolation", () => {
   assert.deepEqual(buildGhArgs({ action: "auth_status" }), ["auth", "status"]);
-  assert.deepEqual(buildGhArgs({ action: "repo_view", repo: "vx9k/hemalith" }), [
+  assert.deepEqual(buildGhArgs({ action: "repo_view", repo: "octocat/Hello-World" }), [
     "repo",
     "view",
-    "vx9k/hemalith",
+    "octocat/Hello-World",
   ]);
   assert.deepEqual(
     buildGhArgs({
       action: "pr_list",
-      repo: "vx9k/hemalith",
+      repo: "octocat/Hello-World",
       state: "open",
       limit: 15,
       search: "is:draft",
     }),
-    ["pr", "list", "--repo", "vx9k/hemalith", "--state", "open", "--limit", "15", "--search", "is:draft"],
+    ["pr", "list", "--repo", "octocat/Hello-World", "--state", "open", "--limit", "15", "--search", "is:draft"],
   );
   assert.deepEqual(
     buildGhArgs({
       action: "pr_create",
-      repo: "vx9k/hemalith",
+      repo: "octocat/Hello-World",
       title: "Add thing",
       body: "Body text",
       base: "main",
@@ -88,7 +88,7 @@ test("gh command builders cover structured actions without shell interpolation",
       "pr",
       "create",
       "--repo",
-      "vx9k/hemalith",
+      "octocat/Hello-World",
       "--title",
       "Add thing",
       "--body",
@@ -112,7 +112,7 @@ test("gh command builders cover structured actions without shell interpolation",
     buildGhArgs({
       action: "api",
       method: "POST",
-      endpoint: "/repos/vx9k/hemalith/issues/1/comments",
+      endpoint: "/repos/octocat/Hello-World/issues/1/comments",
       fields: { body: "hi", n: 2, flag: true, nothing: null },
       headers: ["Accept: application/vnd.github+json"],
     }),
@@ -130,7 +130,7 @@ test("gh command builders cover structured actions without shell interpolation",
       "flag=true",
       "-F",
       "nothing=null",
-      "/repos/vx9k/hemalith/issues/1/comments",
+      "/repos/octocat/Hello-World/issues/1/comments",
     ],
   );
   assert.deepEqual(buildGhArgs({ action: "raw", args: ["api", "user"] }), ["api", "user"]);

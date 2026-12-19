@@ -379,12 +379,14 @@ into docs or tests.
   still cleans up the process group via SIGTERM->SIGKILL and the exit hook).
   `bwrap` args include `--new-session`; `/sandbox status` reports the effective
   backend and limits.
-- Minimal root binds: `/nix`, `/etc`, `/run/current-system`, `/run/wrappers`,
-  optional `/run/systemd/resolve`, `/run/nscd`, `/sys`, `/bin`,
-  `/usr`, `/lib64`; minimal `/dev`, private `/tmp`, `/var/tmp`, `/dev/shm`,
-  private tmpfs `$HOME`. Do not go back to `--ro-bind / /` (it exposes host
-  `/root`, `/var`, sockets, etc.). If a new host service/socket is needed, bind
-  its narrow path explicitly.
+- Minimal root binds: `/etc`, `/usr`, `/bin`, `/lib*`, `/sbin`, `/sys`, plus
+  optional distro roots (`/nix`, `/run/current-system`, `/run/wrappers`,
+  `/run/systemd/resolve`, `/run/nscd`) only when they exist; minimal `/dev`,
+  private `/tmp`, `/var/tmp`, `/dev/shm`, private tmpfs `$HOME`. PATH/SHELL for
+  the scripts and the bash sandbox are built from existing host directories, so
+  nothing assumes NixOS or a particular distro layout. Do not go back to
+  `--ro-bind / /` (it exposes host `/root`, `/var`, sockets, etc.). If a new
+  host service/socket is needed, bind its narrow path explicitly.
 - If the workspace is `$HOME` or `/`, the script refuses rather than exposing
   the whole home directory. Use `PI_SANDBOX_WORKSPACE` or `cd` into a project.
 - Extra mounts: `PI_SANDBOX_RO` / `PI_SANDBOX_RW` (colon-separated, `~` expands);

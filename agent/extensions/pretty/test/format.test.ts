@@ -25,10 +25,10 @@ test("compact token formatting", () => {
 });
 
 test("cwd home shortening", () => {
-  assert.equal(formatCwd("/home/vx/project", "/home/vx"), "~/project");
-  assert.equal(formatCwd("/home/vx", "/home/vx"), "~");
-  assert.equal(formatCwd("/tmp/x", "/home/vx"), "/tmp/x");
-  assert.equal(formatCwd("/home/vx2/foo", "/home/vx"), "/home/vx2/foo");
+  assert.equal(formatCwd("/home/tester/project", "/home/tester"), "~/project");
+  assert.equal(formatCwd("/home/tester", "/home/tester"), "~");
+  assert.equal(formatCwd("/tmp/x", "/home/tester"), "/tmp/x");
+  assert.equal(formatCwd("/home/tester2/foo", "/home/tester"), "/home/tester2/foo");
 });
 
 test("cost formatting", () => {

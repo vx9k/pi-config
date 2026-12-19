@@ -471,15 +471,19 @@ function linuxSandboxPath(runtime: SandboxRuntime): string {
     "/run/wrappers/bin",
     `/etc/profiles/per-user/${runtime.user}/bin`,
     "/nix/var/nix/profiles/default/bin",
+    "/usr/local/sbin",
     "/usr/local/bin",
+    "/usr/sbin",
     "/usr/bin",
+    "/sbin",
     "/bin",
   ];
   for (const root of [...runtime.policy.writableRoots, ...runtime.policy.readableRoots]) {
     entries.unshift(`${root}/bin`);
     entries.unshift(`${root}/node_modules/.bin`);
   }
-  return [...new Set(entries)].join(":");
+  const existing = [...new Set(entries)].filter((entry) => existsSync(entry));
+  return existing.length > 0 ? existing.join(":") : "/usr/bin:/bin";
 }
 
 function hostSandboxPath(runtime: SandboxRuntime): string {
@@ -599,8 +603,8 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
   });
 
   const bridgeSourcePath = fileURLToPath(new URL("../sandbox/net-bridge.mjs", import.meta.url));
-  const nodePath = findExecutable("node") ?? "/run/current-system/sw/bin/node";
-  const sshBinary = findExecutable("ssh") ?? "/run/current-system/sw/bin/ssh";
+  const nodePath = findExecutable("node") ?? process.execPath;
+  const sshBinary = findExecutable("ssh") ?? "ssh";
   const netPlan = useAllowlistNetwork
     ? await prepareAllowlistNetwork(config.network, bridgeSourcePath, { nodePath, sshPath: sshBinary })
     : undefined;
@@ -642,7 +646,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
   );
   for (const [key, value] of Object.entries(netPlan?.env ?? {})) envMap.set(key, value);
   if (netPlan !== undefined) {
-    const currentPath = envMap.get("PATH") ?? "/run/current-system/sw/bin";
+    const currentPath = envMap.get("PATH") ?? "/usr/bin:/bin";
     envMap.set("PATH", `${netPlan.stateDir}/bin:${currentPath}`);
   }
   for (const [key, value] of Object.entries(sshPlan.env)) envMap.set(key, value);
@@ -685,7 +689,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
     const bwrap = resolveBwrapPath(config, runtime.user);
     if (bwrap === undefined) {
       throw new Error(
-        "Sandbox: bubblewrap (bwrap) not found. Install bubblewrap (e.g. `nix profile install nixpkgs#bubblewrap`) or set bwrapPath in agent/sandbox.json.",
+        "Sandbox: bubblewrap (bwrap) not found. Install bubblewrap (e.g. apt/pacman/dnf) or set bwrapPath in agent/sandbox.json.",
       );
     }
     let argv = [...requestedArgv];
@@ -711,7 +715,7 @@ export async function prepareSandboxLaunch(options: SandboxLaunchOptions): Promi
       network: useHostNetwork,
       hostname: options.hostname ?? "pi-tool",
     });
-    const spawnEnv: NodeJS.ProcessEnv = { PATH: "/run/current-system/sw/bin:/run/wrappers/bin" };
+    const spawnEnv: NodeJS.ProcessEnv = { PATH: platform.env["PATH"] ?? "/usr/bin:/bin" };
     let executable = bwrap;
     let finalArgs = args;
     let unit: string | undefined;

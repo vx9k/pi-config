@@ -46,7 +46,7 @@ Two independent layers; neither is meant to be relied on alone.
 1. **Whole-process sandbox: `agent/bin/pi-sandbox` (optional, bubblewrap).**
    Runs all of pi with `--clearenv` plus an explicit env allowlist,
    `--unshare-all --share-net`, `--cap-drop ALL`, `--die-with-parent`,
-   `--new-session`, a read-only minimal root (`/nix`, `/etc`, … not `/`),
+   `--new-session`, a read-only minimal root (`/etc`, `/usr`, `/bin`, … not `/`),
    private tmpfs `$HOME`/`/tmp`, and only the workspace and `~/.pi` writable.
    It refuses a workspace or any read-write mount that resolves to `/` or
    `$HOME`. The network is shared because pi needs its model providers.
@@ -105,6 +105,10 @@ backstop, not a boundary.
   `hosts.yml` is not mounted.
 - SSH signing and auth (opt-in, enabled here) forward the host agent socket and
   mount the key directory **read-only**, with the system `ssh_config` masked.
+- The host global git config (`~/.gitconfig` or `$XDG_CONFIG_HOME/git`) is
+  mounted **read-only** into sandboxed processes so commits and tags inherit the
+  user's identity and signing settings. It carries configuration (including key
+  paths), not key material; the private keys stay in the read-only key dir.
 - Secrets are never committed: `.gitignore` covers auth/model stores,
   sessions, memory, `.env*`, keys, caches and logs. The maintainer's
   machine-wide git hooks (`core.hooksPath`) also scan each commit for secrets;

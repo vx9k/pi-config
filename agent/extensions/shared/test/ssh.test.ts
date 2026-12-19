@@ -12,7 +12,7 @@ import {
 // The POSIX expectations below are the Linux backend's behaviour, so pin the
 // platform instead of inheriting the host (Windows has no /dev/null or unix
 // agent sockets).
-const linux = detectPlatform({ platform: "linux", env: { HOME: "/home/vx" } });
+const linux = detectPlatform({ platform: "linux", env: { HOME: "/home/tester" } });
 
 function config(overrides: Partial<SshSandboxConfig> = {}): SshSandboxConfig {
   return {
@@ -31,7 +31,7 @@ function plan(options: Omit<SshForwardingOptions, "platform">) {
 test("ssh forwarding disabled produces no mounts/env/mask", () => {
   const result = plan({
     config: config({ enabled: false }),
-    home: "/home/vx",
+    home: "/home/tester",
     sourceEnv: { SSH_AUTH_SOCK: "/run/user/1000/gcr/ssh" },
     uid: 1000,
     pathExists: () => true,
@@ -41,18 +41,18 @@ test("ssh forwarding disabled produces no mounts/env/mask", () => {
 });
 
 test("ssh forwarding mounts key dir and forwards agent from env", () => {
-  const existing = new Set(["/home/vx/.ssh", "/home/vx/.ssh/id_ed25519", "/run/user/1000/gcr/ssh"]);
+  const existing = new Set(["/home/tester/.ssh", "/home/tester/.ssh/id_ed25519", "/run/user/1000/gcr/ssh"]);
   const sockets = new Set(["/run/user/1000/gcr/ssh"]);
   const result = plan({
     config: config(),
-    home: "/home/vx",
+    home: "/home/tester",
     sourceEnv: { SSH_AUTH_SOCK: "/run/user/1000/gcr/ssh" },
     uid: 1000,
     pathExists: (p) => existing.has(p),
     isSocket: (p) => sockets.has(p),
   });
-  assert.deepEqual(result.extraReadOnly, ["/home/vx/.ssh", "/run/user/1000/gcr/ssh"]);
-  assert.equal(result.keyDir, "/home/vx/.ssh");
+  assert.deepEqual(result.extraReadOnly, ["/home/tester/.ssh", "/run/user/1000/gcr/ssh"]);
+  assert.equal(result.keyDir, "/home/tester/.ssh");
   assert.equal(result.agentSocket, "/run/user/1000/gcr/ssh");
   assert.equal(result.env["SSH_AUTH_SOCK"], "/run/user/1000/gcr/ssh");
   assert.equal(result.env["GIT_SSH_COMMAND"], "ssh -F /dev/null -o BatchMode=yes");
@@ -61,39 +61,39 @@ test("ssh forwarding mounts key dir and forwards agent from env", () => {
 });
 
 test("ssh forwarding uses user ssh config and falls back to runtime agent candidates", () => {
-  const existing = new Set(["/home/vx/.ssh", "/home/vx/.ssh/config", "/run/user/1000/gcr/ssh"]);
+  const existing = new Set(["/home/tester/.ssh", "/home/tester/.ssh/config", "/run/user/1000/gcr/ssh"]);
   const sockets = new Set(["/run/user/1000/gcr/ssh"]);
   const result = plan({
     config: config(),
-    home: "/home/vx",
+    home: "/home/tester",
     sourceEnv: { XDG_RUNTIME_DIR: "/run/user/1000" },
     uid: 1000,
     pathExists: (p) => existing.has(p),
     isSocket: (p) => sockets.has(p),
   });
   assert.equal(result.agentSocket, "/run/user/1000/gcr/ssh");
-  assert.match(result.env["GIT_SSH_COMMAND"] ?? "", /^ssh -F \/home\/vx\/\.ssh\/config -o BatchMode=yes$/);
+  assert.match(result.env["GIT_SSH_COMMAND"] ?? "", /^ssh -F \/home\/tester\/\.ssh\/config -o BatchMode=yes$/);
   assert.ok(
     sshAgentCandidates({
       config: config({ agentSocket: "$HOME/custom.sock" }),
-      home: "/home/vx",
-      sourceEnv: { HOME: "/home/vx", SSH_AUTH_SOCK: "/tmp/ignored" },
+      home: "/home/tester",
+      sourceEnv: { HOME: "/home/tester", SSH_AUTH_SOCK: "/tmp/ignored" },
       uid: 1000,
       platform: linux,
-    }).includes("/home/vx/custom.sock"),
+    }).includes("/home/tester/custom.sock"),
   );
 });
 
 test("ssh forwarding can disable agent and system config bypass", () => {
-  const existing = new Set(["/home/vx/.ssh"]);
+  const existing = new Set(["/home/tester/.ssh"]);
   const result = plan({
     config: config({ forwardAgent: false, bypassSystemConfig: false }),
-    home: "/home/vx",
+    home: "/home/tester",
     sourceEnv: { SSH_AUTH_SOCK: "/run/user/1000/gcr/ssh" },
     pathExists: (p) => existing.has(p),
     isSocket: () => true,
   });
-  assert.deepEqual(result.extraReadOnly, ["/home/vx/.ssh"]);
+  assert.deepEqual(result.extraReadOnly, ["/home/tester/.ssh"]);
   assert.deepEqual(result.env, {});
   assert.equal(result.agentSocket, undefined);
   assert.equal(result.maskSystemSshConfig, false);
@@ -102,7 +102,7 @@ test("ssh forwarding can disable agent and system config bypass", () => {
 test("ignores missing or non-socket agent paths and resolves symlinked ssh config target", () => {
   const result = plan({
     config: config(),
-    home: "/home/vx",
+    home: "/home/tester",
     sourceEnv: { SSH_AUTH_SOCK: "/run/user/1000/ssh-agent" },
     uid: 1000,
     pathExists: (p) => p === "/run/user/1000/ssh-agent",
