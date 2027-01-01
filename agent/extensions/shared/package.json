@@ -1,0 +1,10 @@
+{
+  "name": "pi-shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared runtime for pi extensions (sandbox, process supervision, network proxy, SSH, gh auth). Not an extension itself: no \"pi\" entry, so it is never auto-loaded.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

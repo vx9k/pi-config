@@ -1,0 +1,23 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/x/all",
+      "description": "All hosted GitHub MCP toolsets (actions, repos, issues, pull requests, code security, dependabot, discussions, projects, …). Read-only; authenticates with the host `gh` token (no OAuth prompt).",
+      "hostAuth": "gh-cli",
+      "headers": {
+        "X-MCP-Readonly": "true"
+      },
+      "exposure": "deferred",
+      "enabled": true,
+      "keepAlive": true
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp/oauth",
+      "description": "Up-to-date, version-specific library documentation and code examples (resolve-library-id, query-docs). Prefer it over web search for questions about a library's API.",
+      "exposure": "direct",
+      "enabled": true,
+      "keepAlive": true
+    }
+  }
+}

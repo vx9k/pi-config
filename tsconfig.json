@@ -1,0 +1,42 @@
+{
+  // Single source of truth for type checking the pi extensions.
+  // Maximal strictness on purpose: the codebase is maintained by coding agents,
+  // and precise compile errors are a much cheaper feedback loop than runtime
+  // surprises. Do not relax a flag to make an error go away; fix the code.
+  //
+  // The repo has no node_modules. agent/bin/pi-extensions-ci installs the pinned
+  // toolchain (agent/ci/package.json) into agent/.cache/pi-extensions-ci and
+  // compiles through a scratch root that symlinks node_modules next to agent/,
+  // which is why preserveSymlinks is set.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "preserveSymlinks": true,
+    // pi's published .d.ts files fail lib checking (JSON imports without
+    // import attributes in @earendil-works/pi-ai); our own code is fully checked.
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedSideEffectImports": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false
+  },
+  "include": ["agent/extensions/**/*.ts"],
+  "exclude": ["**/node_modules"]
+}

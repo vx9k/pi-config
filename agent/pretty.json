@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "titlebarSpinner": true,
+  "hideFooter": true,
+  "hideWorkingRow": true,
+  "showRoute": true,
+  "phaseColors": true,
+  "sidePanel": {
+    "enabled": true,
+    "width": 51,
+    "minTerminalWidth": 100,
+    "compactWriteEdit": true
+  },
+  "terminal": {
+    "vt": "auto"
+  },
+  "lockedIn": false
+}

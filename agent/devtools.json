@@ -1,0 +1,41 @@
+{
+  "enabled": true,
+  "git": {
+    "enabled": true,
+    "network": true,
+    "timeoutSec": 60,
+    "extraReadOnly": [],
+    "extraWritable": [],
+    "env": {}
+  },
+  "gh": {
+    "enabled": true,
+    "network": true,
+    "timeoutSec": 60,
+    "configDir": "~/.config/gh",
+    "tokenFromHost": true,
+    "extraReadOnly": [],
+    "extraWritable": [],
+    "env": {}
+  },
+  "checks": {
+    "enabled": true,
+    "auto": true,
+    "network": true,
+    "timeoutSec": 180,
+    "extraReadOnly": [],
+    "extraWritable": [],
+    "env": {},
+    "commands": {}
+  },
+  "diagnostics": {
+    "enabled": true,
+    "includeLsp": true,
+    "includeChecks": true,
+    "maxItems": 250
+  },
+  "review": {
+    "enabled": true,
+    "maxDiffBytes": 40960
+  }
+}

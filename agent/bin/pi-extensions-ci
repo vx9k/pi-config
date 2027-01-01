@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# pi-extensions-ci — thin shim for the cross-platform Node implementation.
+#
+# The real runner is pi-extensions-ci.mjs, which works on Linux, macOS, and
+# Windows (it resolves PATH/PATHEXT, wraps .cmd shims, and uses junctions for
+# the static-analysis scratch root). Keep this file so existing docs, shell
+# aliases, and devtools check configs keep working.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec node "$here/pi-extensions-ci.mjs" "$@"

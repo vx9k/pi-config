@@ -1,0 +1,68 @@
+{
+  "lastChangelogVersion": "1.12.0",
+  "showHardwareCursor": true,
+  "terminal": {
+    "clearOnShrink": true,
+    "showTerminalProgress": true
+  },
+  "markdown": {
+    "mermaid": "final"
+  },
+  "defaultProjectTrust": "always",
+  "doubleEscapeAction": "tree",
+  "treeFilterMode": "default",
+  "tuiMode": "fullscreen",
+  "theme": "system/system",
+  "outputPad": 1,
+  "transport": "auto",
+  "extensions": [
+    "-builtin:mcp"
+  ],
+  "cacheWarming": "idle",
+  "modelThinkingLevels": {
+    "openrouter/deepseek/deepseek-v4.1-flash-1214": "high",
+    "openrouter/~z-ai/glm-latest": "high"
+  },
+  "providers": {
+    "openrouter": {
+      "models": [
+        {
+          "id": "deepseek/deepseek-flash-latest",
+          "contextWindow": 300000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "~z-ai/glm-latest",
+          "contextWindow": 300000,
+          "maxTokens": 32768
+        }
+      ]
+    }
+  },
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 0,
+    "keepRecentTokens": 12000
+  },
+  "retry": {
+    "enabled": true,
+    "maxRetries": 5,
+    "baseDelayMs": 3000,
+    "provider": {
+      "maxRetryDelayMs": 30000
+    }
+  },
+  "fullscreenExitOutput": "resume-hint",
+  "defaultThinkingLevel": "max",
+  "editorPaddingX": 1,
+  "defaultProvider": "openrouter",
+  "defaultModel": "moonshotai/kimi-k2.7-code",
+  "defaultTools": [
+    "+codemode",
+    "+powershell",
+    "+tool_search"
+  ],
+  "hideThinkingBlock": false,
+  "collapseChangelog": true,
+  "quietStartup": "header"
+}

@@ -1,0 +1,39 @@
+# --- credenciales ---
+auth.json
+**/auth*.json
+*.key
+*.pem
+.env
+.env.*
+
+**/sessions/
+
+agent/git/
+agent/npm/
+agent/install/
+agent/bin/pi
+**/node_modules/
+
+**/.cache/
+**/*.log
+**/tmp/
+*.swp
+*~
+agent/models-store.json
+
+# --- extension runtime state ---
+agent/memory/
+agent/mcp-auth.json
+agent/mcp.log
+agent/mcp.log.*
+# MCP client runtime state: OAuth token fallback, locks, spilled payloads
+agent/mcp/
+# Runtime permission grants and folder trust (deny-by-default state)
+agent/permissions-state.json
+agent/tmp/
+# Persistent sandbox home: toolchain caches/installs reused across commands
+agent/sandbox/
+# Repo-map parse cache (content-addressed, rebuilt on demand)
+agent/repo-map/
+# Uncaught-exception log written by pi's crash logger (runtime artifact)
+agent/crashes.json
